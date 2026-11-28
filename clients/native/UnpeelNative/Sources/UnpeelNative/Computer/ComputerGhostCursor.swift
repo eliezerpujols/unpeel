@@ -7,20 +7,22 @@ final class ComputerGhostCursor {
         override var canBecomeMain: Bool { false }
     }
 
-    private var panel: Panel?
+    private var panel: NSPanel?
     private var dismiss: Task<Void, Never>?
 
     var windowID: CGWindowID? { panel.flatMap { CGWindowID(exactly: $0.windowNumber) } }
 
     func show(at point: CGPoint, over window: CGWindowID?) {
-        let screenTop = CGDisplayBounds(CGMainDisplayID()).maxY
-        let destination = CGPoint(x: point.x, y: screenTop - point.y - 22)
-        guard destination.x.isFinite, destination.y.isFinite else { return }
+        guard let frame = Self.frame(at: point, on: NSScreen.screens.map(\.frame)) else {
+            clear()
+            return
+        }
         dismiss?.cancel()
-        let panel = self.panel ?? makePanel()
+        let panel = self.panel ?? Self.makePanel(frame: frame)
         self.panel = panel
-        if !panel.isVisible {
-            panel.setFrameOrigin(CGPoint(x: destination.x - 14, y: destination.y + 12))
+        let wasVisible = panel.isVisible
+        if !wasVisible {
+            panel.setFrameOrigin(frame.origin)
         }
         panel.alphaValue = 0.76
         if let window {
@@ -28,9 +30,11 @@ final class ComputerGhostCursor {
         } else {
             panel.orderFrontRegardless()
         }
-        NSAnimationContext.runAnimationGroup { animation in
-            animation.duration = 0.15
-            panel.animator().setFrameOrigin(destination)
+        if wasVisible {
+            NSAnimationContext.runAnimationGroup { animation in
+                animation.duration = 0.15
+                panel.animator().setFrameOrigin(frame.origin)
+            }
         }
         dismiss = Task { @MainActor [weak self, weak panel] in
             try? await Task.sleep(for: .milliseconds(310))
@@ -50,17 +54,25 @@ final class ComputerGhostCursor {
         panel?.orderOut(nil)
     }
 
-    private func makePanel() -> Panel {
-        let frame = CGRect(x: 0, y: 0, width: 24, height: 24)
-        let panel = Panel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    static func frame(at point: CGPoint, on screens: [CGRect]) -> CGRect? {
+        guard let primary = screens.first, point.x.isFinite, point.y.isFinite else { return nil }
+        let anchor = CGPoint(x: point.x, y: primary.maxY - point.y)
+        guard screens.contains(where: { NSMouseInRect(anchor, $0, false) }) else { return nil }
+        return CGRect(x: anchor.x, y: anchor.y - 22, width: 24, height: 24)
+    }
+
+    static func makePanel(frame: CGRect) -> NSPanel {
+        let panel = Panel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.isExcludedFromWindowsMenu = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.sharingType = .none
-        let image = NSImageView(frame: frame)
+        let image = NSImageView(frame: NSRect(origin: .zero, size: frame.size))
         image.image = AppIcon.cursor.tintedImage(.systemOrange, size: 18, weight: .semibold)
         panel.contentView = image
         return panel

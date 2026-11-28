@@ -238,7 +238,6 @@ final class ComputerPlatformAdapter {
                     appName: recipient.target.name,
                     targetPoint: recipient.points?.start
                 )
-                control.show(activity)
                 response.deliveredVia = try await post(request, to: recipient, generation: generation, activity: activity)
             }
         } else {
@@ -393,6 +392,11 @@ final class ComputerPlatformAdapter {
     private func post(
         _ request: ComputerRequest, to recipient: Recipient, generation: String, activity: ComputerControl.Activity
     ) async throws -> ComputerClickMethod? {
+        var activity = activity
+        func showActivity(over windowBounds: CGRect? = nil) {
+            activity.targetWindowBounds = windowBounds
+            control.show(activity)
+        }
         func check(_ actual: ComputerTarget) throws {
             try control.requireRunning(generation: generation)
             try ComputerAppTier.require(request.name, in: actual, unrestricted: request.unrestricted)
@@ -404,6 +408,7 @@ final class ComputerPlatformAdapter {
         switch recipient {
         case let .launch(launch):
             try check(launch.target)
+            showActivity()
             try await launch.open()
         case .window:
             break
@@ -422,6 +427,7 @@ final class ComputerPlatformAdapter {
             guard ComputerAXTree.contains(element, in: liveWindow) else {
                 throw ComputerError("The element is no longer in this window. Call get_app_state again.")
             }
+            showActivity(over: liveWindow.bounds)
             let bounds = ComputerAXTree.bounds(of: element)?.intersection(liveWindow.bounds)
             if action.operation == .press || action.operation == .perform(kAXPressAction) {
                 method = try await ComputerWebClick.press(
@@ -442,7 +448,8 @@ final class ComputerPlatformAdapter {
             func checkKeyboard() throws {
                 let current = try ComputerTargetLookup.keyboard(app: request.keyboardApp)
                 try check(current)
-                try ComputerWindows.requireKeyboardInput(to: current, captured: frames[request.sessionID]?.window)
+                let bounds = try ComputerWindows.requireKeyboardInput(to: current, captured: frames[request.sessionID]?.window)
+                showActivity(over: bounds)
             }
             switch request.action {
             case let .type(text): try await input.type(text, to: pid, checkTarget: checkKeyboard)
@@ -461,6 +468,7 @@ final class ComputerPlatformAdapter {
             guard actual.window == target.window else {
                 throw ComputerError("The window under the point changed. Take a new screenshot and retry.")
             }
+            showActivity(over: actual.window?.bounds)
             method = try await postPointer(
                 request, target: actual, point: point, end: end, activity: activity, checkPoint: checkPoint
             )

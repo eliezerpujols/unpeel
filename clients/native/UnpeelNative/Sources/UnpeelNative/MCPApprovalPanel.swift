@@ -16,45 +16,22 @@ import SwiftUI
 final class FloatingPromptPanelController {
     private var panel: NonactivatingPromptPanel?
 
-    func show<Content: View>(_ root: Content) {
+    func show<Content: View>(_ root: Content) -> Bool {
+        let mouse = NSEvent.mouseLocation
+        guard let visible = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })?.visibleFrame else {
+            dismiss()
+            return false
+        }
         let panel = self.panel ?? NonactivatingPromptPanel()
         self.panel = panel
-        let content = NonactivatingPromptHostingView(rootView: root)
-        panel.contentView = content
-        let size = content.fittingSize
-        panel.setContentSize(size)
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        if let visible = screen?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: visible.maxX - size.width - 16, y: visible.maxY - size.height - 16))
+        return panel.present(root, in: visible) { size in
+            NSPoint(x: visible.maxX - size.width - 16, y: visible.maxY - size.height - 16)
         }
-        panel.orderFrontRegardless()
     }
 
     func dismiss() {
-        panel?.orderOut(nil)
-        panel?.contentView = nil
+        panel?.dismiss()
     }
-}
-
-final class NonactivatingPromptPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-
-    init() {
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        isOpaque = false
-        backgroundColor = .clear
-        isFloatingPanel = true
-        level = .floating
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-    }
-}
-
-final class NonactivatingPromptHostingView<Content: View>: NSHostingView<Content> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// In-pane card for one pending MCP approval. Return and Escape are

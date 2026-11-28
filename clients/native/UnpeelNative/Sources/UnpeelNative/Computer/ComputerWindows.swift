@@ -90,22 +90,25 @@ enum ComputerWindows {
 
     /// Exact captured or AX target. Always query again before posting input.
     @MainActor
-    static func requireInput(to window: ComputerWindow) throws {
+    @discardableResult
+    static func requireInput(to window: ComputerWindow) throws -> CGRect {
         guard let row = window.matchingRow(in: ComputerWindow.windowInfo(window.id)),
               let bounds = ComputerWindow.bounds(in: row) else {
             throw ComputerError("The app window changed or closed. Refresh its screenshot or app state.")
         }
         let listed = onscreenIDs().contains(window.id)
         let onscreen = row[kCGWindowIsOnscreen as String] as? Bool
-        if Space(listed: listed, onscreen: onscreen) == .current { return }
+        if Space(listed: listed, onscreen: onscreen) == .current { return bounds }
         let live = ComputerWindow(id: window.id, title: window.title, bounds: bounds, app: window.app)
         let minimized = (try? ComputerAXTree.windowElement(for: live)).map(isMinimized) ?? false
         try Space(listed: listed, onscreen: onscreen, minimized: minimized).requireInput(to: window.app)
+        return bounds
     }
 
     @MainActor
-    static func requireKeyboardInput(to app: ComputerTarget, captured: ComputerWindow?) throws {
-        guard let pid = app.pid else { return }
+    @discardableResult
+    static func requireKeyboardInput(to app: ComputerTarget, captured: ComputerWindow?) throws -> CGRect? {
+        guard let pid = app.pid else { return nil }
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.25)
         let focused = ComputerAccessibility.elementAttribute(kAXFocusedWindowAttribute, of: application, in: pid)
@@ -128,10 +131,10 @@ enum ComputerWindows {
         let frame = focused.flatMap(ComputerAXTree.bounds(of:))
         let title = focused.flatMap { ComputerAccessibility.attribute(kAXTitleAttribute, of: $0) as? String }
         if let captured, captured.app.matches(app), focused == nil {
-            try requireInput(to: captured)
-            return
+            return try requireInput(to: captured)
         }
         try keyboardSpace(frame: frame, title: title, windows: windows).requireInput(to: app)
+        return frame ?? (windows.count == 1 ? windows.first?.bounds : nil)
     }
 
     static func keyboardSpace(frame: CGRect?, title: String?, windows: [ComputerWindow]) -> Space {

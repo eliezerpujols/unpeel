@@ -204,13 +204,13 @@ extension UnpeelStore {
             return
         }
         guard presentedComputerApprovalID != approval.id else { return }
-        presentedComputerApprovalID = approval.id
         let message = mcpApprovalMessage(approval)
-        computerApprovalPanel.show(
+        let presented = computerApprovalPanel.show(
             McpApprovalCard(approval: approval, title: message.title, message: message.body) { [weak self] approved, remember in
                 self?.answerMcpApproval(id: approval.id, approved: approved, remember: remember)
             }
         )
+        presentedComputerApprovalID = presented ? approval.id : nil
     }
 
     private func dismissComputerApproval() {

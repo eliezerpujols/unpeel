@@ -28,6 +28,7 @@ final class ComputerControl: ObservableObject {
         let sessionName: String
         let appName: String
         let targetPoint: CGPoint?
+        var targetWindowBounds: CGRect?
 
         var message: String { "\(sessionName) is controlling \(appName)" }
     }
