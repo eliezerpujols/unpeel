@@ -38,7 +38,7 @@ struct ViewerInfo: Identifiable, Equatable {
 @MainActor
 final class ViewerPresenceStore: ObservableObject {
     static let shared = ViewerPresenceStore(onConnection: { name in
-        ToastCenter.shared.show("\(name) connected", systemImage: "person.crop.circle.badge.checkmark")
+        ToastCenter.shared.show("\(name) connected", icon: .personConnected)
     })
 
     /// Session id → current viewers, already de-staled and sorted.

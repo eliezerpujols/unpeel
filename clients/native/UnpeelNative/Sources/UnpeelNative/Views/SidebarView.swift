@@ -896,13 +896,13 @@ private struct SidebarEmptyProjectsView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            ChromeIconView(icon: .folderClosed, size: 40)
+            AppIconView(icon: .folderClosed, size: 40)
                 .foregroundStyle(Theme.foreground)
 
             Button {
                 onAddProject()
             } label: {
-                Label("Add Project", systemImage: "folder")
+                Label("Add Project", appIcon: .folder)
                     .font(.system(size: 13, weight: .semibold))
             }
             .buttonStyle(.borderedProminent)
@@ -2200,7 +2200,7 @@ struct ProjectRowView: View {
         .background(RemoveConfirmDismissMonitor(onCancel: onCancelRemove))
     }
 
-    /// Leading mark: Phosphor folder (open/closed by expansion) for plain
+    /// Leading mark: glass folder (open/closed by expansion) for plain
     /// projects; worktree children lead with the disclosure chevron in the
     /// parent's folder tint instead (TUI parity). The mark remains stable on
     /// hover even though the whole row is a drag source.
@@ -2217,7 +2217,7 @@ struct ProjectRowView: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(.easeInOut(duration: 0.15), value: isExpanded)
             } else {
-                ChromeIconView(icon: isExpanded ? .folderOpen : .folderClosed, size: 16)
+                AppIconView(icon: isExpanded ? .folderOpen : .folderClosed, size: 16)
                     .foregroundStyle(folderTint)
             }
         }
@@ -2477,9 +2477,7 @@ struct ProjectRowView: View {
                         Label {
                             Text(LocalSiteMenu.compactLabel(url))
                         } icon: {
-                            if let image = ChromeIconStore.image(for: .globe) {
-                                Image(nsImage: image)
-                            }
+                            Image(appIcon: .globe)
                         }
                     }
                 }
@@ -2510,7 +2508,7 @@ struct ProjectRowView: View {
                                         Image(nsImage: icon)
                                             .renderingMode(.original)
                                     } else {
-                                        Image(systemName: target.fallbackSymbol)
+                                        Image(appIcon: target.fallbackIcon)
                                     }
                                 }
                             }
@@ -2611,15 +2609,8 @@ private enum FolderColorMenuSwatch {
         chip.stroke()
 
         if selected {
-            let check = NSBezierPath()
-            check.move(to: NSPoint(x: 6.1, y: 8.8))
-            check.line(to: NSPoint(x: 8.0, y: 6.7))
-            check.line(to: NSPoint(x: 12.2, y: 11.4))
-            check.lineWidth = 1.8
-            check.lineCapStyle = .round
-            check.lineJoinStyle = .round
-            NSColor.white.setStroke()
-            check.stroke()
+            let check = AppIcon.check.tintedImage(.white, size: 9, weight: .bold)
+            check.draw(in: NSRect(x: 4.5, y: 4.5, width: 9, height: 9))
         }
 
         image.isTemplate = false
@@ -2703,7 +2694,7 @@ struct QuickPresetStrip: View {
         } label: {
             // plusIcon (icons.ts:21) at 16px, centered in the same 22×22
             // radius-8 hover chip as QuickPresetButton so hover matches.
-            ChromeIconView(icon: .plus, size: 16)
+            AppIconView(icon: .plus, size: 16)
                 .foregroundStyle(plusHovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 22, height: 22)
         }
@@ -3582,7 +3573,7 @@ struct SessionRowView: View {
 /// this non-interactive avoids reintroducing an unpinned hover affordance.
 private struct SidebarPinnedIndicator: View {
     var body: some View {
-        ChromeIconView(icon: .pin, size: 12)
+        AppIconView(icon: .pin, size: 12)
             .foregroundStyle(Theme.foreground.opacity(0.88))
             .frame(width: 14, height: 18)
             .fixedSize()
@@ -3619,36 +3610,17 @@ private struct StopActionButton: View {
 
     @State private var hovering = false
 
-    /// Phosphor-light stop square, same SVG→template pipeline as ChromeIcons.
-    @MainActor private static let stopImage: NSImage? = {
-        let svg = ##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="#FFFFFF" viewBox="0 0 256 256"><path fill-rule="evenodd" d="M56,42H200A14,14,0,0,1,214,56V200A14,14,0,0,1,200,214H56A14,14,0,0,1,42,200V56A14,14,0,0,1,56,42ZM56,54A2,2,0,0,0,54,56V200A2,2,0,0,0,56,202H200A2,2,0,0,0,202,200V56A2,2,0,0,0,200,54Z"></path></svg>"##
-        let image = NSImage(data: Data(svg.utf8))
-        image?.isTemplate = true
-        return image
-    }()
-
     var body: some View {
         Button {
             action()
         } label: {
-            Group {
-                if let image = Self.stopImage {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 13, height: 13)
-                } else {
-                    Image(systemName: "stop")
-                        .font(.system(size: 11, weight: .medium))
-                }
-            }
-            .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
-            .frame(width: 22, height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hovering ? Theme.hoverRow : .clear)
-            )
+            AppIconView(icon: .stop, size: 13)
+                .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
+                .frame(width: 22, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? Theme.hoverRow : .clear)
+                )
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -3669,8 +3641,7 @@ private struct RemoveActionButton: View {
         Button {
             action()
         } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 11, weight: .medium))
+            AppIconView(icon: .close, size: 11, weight: .medium)
                 .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 22, height: 22)
                 .background(
@@ -3685,43 +3656,24 @@ private struct RemoveActionButton: View {
 }
 
 /// 22×22 radius-6 restart button shown when an exited row is hovered: 13px
-/// Phosphor "arrow-clockwise" glyph, muted →
-/// foreground + fg-10% bg on hover (same treatment as StopActionButton).
+/// clockwise arrow, muted → foreground + fg-10% bg on hover.
 private struct RestartActionButton: View {
     var help = "Resume session (continues the conversation)"
     let action: () -> Void
 
     @State private var hovering = false
 
-    @MainActor private static let restartImage: NSImage? = {
-        let svg = ##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="#FFFFFF" viewBox="0 0 256 256"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,86V56a8,8,0,0,1,16,0Z"></path></svg>"##
-        let image = NSImage(data: Data(svg.utf8))
-        image?.isTemplate = true
-        return image
-    }()
-
     var body: some View {
         Button {
             action()
         } label: {
-            Group {
-                if let image = Self.restartImage {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 13, height: 13)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .medium))
-                }
-            }
-            .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
-            .frame(width: 22, height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hovering ? Theme.hoverRow : .clear)
-            )
+            AppIconView(icon: .refresh, size: 13)
+                .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
+                .frame(width: 22, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? Theme.hoverRow : .clear)
+                )
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -4176,7 +4128,7 @@ struct SidebarBranchLabel: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            ChromeIconView(icon: .branch, size: 12)
+            AppIconView(icon: .branch, size: 12)
             if branch != projectName {
                 Text(branch)
                     .font(.system(size: 10, design: .monospaced))
@@ -4251,7 +4203,7 @@ struct SidebarFooter: View {
                 // One "+" for both create verbs. Add Project is a
                 // Controller-local filesystem verb, so its row hides while a
                 // remote Host is scoped; Add Workspace always applies.
-                FooterButton(icon: .addProjectPlus, help: "Add project or workspace") {
+                FooterButton(icon: .plusBold, help: "Add project or workspace") {
                     addMenuPresented = true
                 }
                 // arrowEdge .top = the arrow sits on the button's top edge,
@@ -4260,7 +4212,7 @@ struct SidebarFooter: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if localVerbsVisible {
                             FooterAddMenuRow(
-                                icon: "folder.badge.plus",
+                                icon: .folderAdd,
                                 label: "Add Project…"
                             ) {
                                 addMenuPresented = false
@@ -4268,7 +4220,7 @@ struct SidebarFooter: View {
                             }
                         }
                         FooterAddMenuRow(
-                            icon: "rectangle.stack.badge.plus",
+                            icon: .layersAdd,
                             label: "Add Workspace…"
                         ) {
                             addMenuPresented = false
@@ -4281,7 +4233,7 @@ struct SidebarFooter: View {
             } else if localVerbsVisible {
                 // Release builds (no Host picker, no dots): the plain
                 // Add Project verb.
-                FooterButton(icon: .addProjectPlus, help: "Add Project", action: onAddProject)
+                FooterButton(icon: .plusBold, help: "Add Project", action: onAddProject)
             }
             Spacer()
             // Collapse-all moved to the menu bar (Session ▸ Collapse All
@@ -4296,7 +4248,7 @@ struct SidebarFooter: View {
 /// than a Button, matching the workspace picker's rows — a plain Button
 /// draws a keyboard focus ring inside the popover.
 private struct FooterAddMenuRow: View {
-    let icon: String
+    let icon: AppIcon
     let label: String
     let action: () -> Void
 
@@ -4304,8 +4256,7 @@ private struct FooterAddMenuRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 11))
+            AppIconView(icon: icon, size: 11)
                 .foregroundStyle(Theme.mutedForeground)
                 .frame(width: 18)
             Text(label)
@@ -4326,7 +4277,7 @@ private struct FooterAddMenuRow: View {
 }
 
 private struct FooterButton: View {
-    let icon: ChromeIcon
+    let icon: AppIcon
     /// Optional text next to the icon (the remote button shows the selected
     /// Host's name off-Local); nil keeps the square icon-only button.
     var label: String?
@@ -4344,7 +4295,7 @@ private struct FooterButton: View {
         } label: {
             // Footer icons render at 14px (Sidebar.svelte:811-814).
             HStack(spacing: 5) {
-                ChromeIconView(icon: icon, size: 14)
+                AppIconView(icon: icon, size: 14)
                 if let label {
                     Text(label)
                         .font(.system(size: 11, weight: .medium))

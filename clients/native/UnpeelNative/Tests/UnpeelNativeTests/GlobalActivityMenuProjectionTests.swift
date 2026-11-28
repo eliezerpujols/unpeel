@@ -71,7 +71,7 @@ struct GlobalActivityMenuProjectionTests {
 
     private func workspace(_ key: String, current: Bool = false) -> WorkspaceListRowModel {
         WorkspaceListRowModel(
-            id: key, name: key, detail: "", icon: "", badge: nil,
+            id: key, name: key, detail: "", icon: .desktop, badge: nil,
             home: "/tmp/\(key)", tint: .none,
             kind: .local(record: nil, isDefault: current, isCurrentInstance: current, isRunning: true)
         )

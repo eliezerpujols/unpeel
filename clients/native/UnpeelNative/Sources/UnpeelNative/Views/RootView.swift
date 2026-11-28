@@ -727,7 +727,7 @@ private struct CollapsedNewSessionControl: View {
 /// 28×28 radius-6 titlebar icon button (App.svelte .pane-titlebar-sidebar-toggle):
 /// 16px icon, muted → foreground on hover, fg-10% hover background.
 struct TitlebarIconButton: View {
-    let icon: ChromeIcon
+    let icon: AppIcon
     var help: String = ""
     let action: () -> Void
 
@@ -735,7 +735,7 @@ struct TitlebarIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            ChromeIconView(icon: icon, size: 16)
+            AppIconView(icon: icon, size: 16)
                 .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 28, height: 28)
                 .background(
@@ -761,7 +761,7 @@ struct TitlebarWindowPinButton: View {
         Button {
             model.toggle()
         } label: {
-            ChromeIconView(icon: model.isPinned ? .windowPinFill : .windowPin, size: 16.5)
+            AppIconView(icon: model.isPinned ? .windowPinFill : .pin, size: 16.5)
                 // Same gray on and off (as designed): only the fill changes.
                 .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 28, height: 28)
@@ -805,7 +805,7 @@ struct TitlebarNewSessionMenu: View {
         } label: {
             // Thin plusIcon, not the heavier plusBold (matches the project-item
             // "+" in SidebarView.newSessionMenu).
-            ChromeIconView(icon: .plus, size: 16)
+            AppIconView(icon: .plus, size: 16)
                 .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 28, height: 28)
         }
@@ -918,7 +918,7 @@ struct TitlebarActivityMenuButton: View {
                 if !activity.jobs.isEmpty {
                     TitlebarBrailleSpinner(color: glyphColor)
                 } else {
-                    ChromeIconView(icon: .bell, size: 16)
+                    AppIconView(icon: .activityBell, size: 16)
                         .foregroundStyle(glyphColor)
                         .frame(width: 16, height: 16)
                 }
@@ -1042,14 +1042,14 @@ struct ActivityMenuList: View {
             if let onMarkAllRead, !finished.isEmpty {
                 ActivityMenuFooterRow(
                     title: "Mark all as read",
-                    systemImage: "checkmark",
+                    icon: .check,
                     onSelect: onMarkAllRead
                 )
             }
             if let onShowAll {
                 ActivityMenuFooterRow(
                     title: "All recent",
-                    systemImage: "chevron.right",
+                    icon: .chevronRight,
                     onSelect: onShowAll
                 )
             }
@@ -1083,7 +1083,7 @@ struct ActivityMenuList: View {
 /// clears the Done group while it has rows.
 private struct ActivityMenuFooterRow: View {
     let title: String
-    let systemImage: String
+    let icon: AppIcon
     let onSelect: () -> Void
 
     @State private var hovering = false
@@ -1095,8 +1095,7 @@ private struct ActivityMenuFooterRow: View {
                     .font(.system(size: 13))
                     .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 Spacer(minLength: 0)
-                Image(systemName: systemImage)
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconView(icon: icon, size: 10, weight: .semibold)
                     .foregroundStyle(Theme.mutedForeground)
             }
             .padding(.horizontal, 14)

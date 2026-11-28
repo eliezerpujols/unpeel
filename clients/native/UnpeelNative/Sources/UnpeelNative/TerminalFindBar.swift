@@ -62,16 +62,16 @@ final class TerminalFindBar: NSView, NSTextFieldDelegate {
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         countLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let previousButton = Self.symbolButton(
-            "chevron.up", label: "Previous Match",
+        let previousButton = Self.iconButton(
+            .chevronUp, label: "Previous Match",
             action: #selector(previousPressed), target: self
         )
-        let nextButton = Self.symbolButton(
-            "chevron.down", label: "Next Match",
+        let nextButton = Self.iconButton(
+            .chevronDown, label: "Next Match",
             action: #selector(nextPressed), target: self
         )
-        let closeButton = Self.symbolButton(
-            "xmark", label: "Done",
+        let closeButton = Self.iconButton(
+            .close, label: "Done",
             action: #selector(closePressed), target: self
         )
 
@@ -101,16 +101,15 @@ final class TerminalFindBar: NSView, NSTextFieldDelegate {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("not supported") }
 
-    private static func symbolButton(
-        _ symbol: String,
+    private static func iconButton(
+        _ icon: AppIcon,
         label: String,
         action: Selector,
         target: AnyObject
     ) -> NSButton {
-        let image = NSImage(
-            systemSymbolName: symbol, accessibilityDescription: label
-        ) ?? NSImage()
+        let image = icon.image(size: 13, weight: .medium)
         let button = NSButton(image: image, target: target, action: action)
+        button.setAccessibilityLabel(label)
         button.isBordered = false
         button.bezelStyle = .regularSquare
         button.imageScaling = .scaleProportionallyDown

@@ -59,8 +59,7 @@ struct RemoteHostPairingSheet: View {
 
             if store.remoteHostPairingCompleted {
                 HStack(spacing: 14) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 34))
+                    AppIconView(icon: .checkCircleFilled, size: 34)
                         .foregroundStyle(.green)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Device added to \(hostName)")
@@ -342,14 +341,14 @@ struct AddWorkspaceSheet: View {
                     candidateRow(
                         name: "Use pairing code only",
                         detail: nil,
-                        icon: "qrcode",
+                        icon: .qrCode,
                         selected: selectedCandidateID == nil
                     ) { selectedCandidateID = nil }
                     ForEach(browser.candidates) { candidate in
                         candidateRow(
                             name: candidate.name,
                             detail: candidate.hostID,
-                            icon: "server.rack",
+                            icon: .serverRack,
                             selected: selectedCandidateID == candidate.hostID
                         ) { selectedCandidateID = candidate.hostID }
                     }
@@ -477,13 +476,13 @@ struct AddWorkspaceSheet: View {
     private func candidateRow(
         name: String,
         detail: String?,
-        icon: String,
+        icon: AppIcon,
         selected: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack {
-                Image(systemName: icon)
+                AppIconView(icon: icon)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
                     if let detail {
@@ -494,7 +493,7 @@ struct AddWorkspaceSheet: View {
                 }
                 Spacer()
                 if selected {
-                    Image(systemName: "checkmark.circle.fill")
+                    AppIconView(icon: .checkCircleFilled)
                         .foregroundStyle(Theme.accent)
                 }
             }

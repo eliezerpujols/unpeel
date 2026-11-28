@@ -153,7 +153,7 @@ struct WorktreesSettingsPanel: View {
             Button {
                 store.promptCreateWorktree(projectID: parent.id)
             } label: {
-                Label("New worktree…", systemImage: "plus")
+                Label("New worktree…", appIcon: .plus)
             }
         } else {
             Menu {
@@ -163,14 +163,14 @@ struct WorktreesSettingsPanel: View {
                     }
                 }
             } label: {
-                Label("New worktree…", systemImage: "plus")
+                Label("New worktree…", appIcon: .plus)
             }
         }
     }
 
     private func worktreeRow(_ row: WorktreeRow) -> some View {
         HStack(spacing: 10) {
-            ChromeIconView(icon: .branch, size: 13)
+            AppIconView(icon: .branch, size: 13)
                 .foregroundStyle(Theme.mutedForeground)
                 .frame(width: 18)
 
@@ -219,8 +219,7 @@ struct WorktreesSettingsPanel: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .semibold))
+                    AppIconView(icon: .more, size: 13, weight: .semibold)
                         .foregroundStyle(Theme.mutedForeground)
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())

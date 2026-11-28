@@ -67,7 +67,7 @@ struct GitSettingsPanel: View {
                         Text("Install GitHub CLI on \(hostName)")
                         Spacer()
                         Button("Check installation") { perform(.init(action: "refresh")) }.disabled(busy)
-                        Button { installerSessionID = nil; updateTerminal() } label: { Image(systemName: "xmark") }
+                        Button { installerSessionID = nil; updateTerminal() } label: { AppIconView(icon: .close, size: 12) }
                             .accessibilityLabel("Hide setup terminal")
                     }.font(.system(size: 12)).padding(12)
                     if let pane = runtime.terminalPane(for: sessionID) {
@@ -154,7 +154,7 @@ struct GitSettingsPanel: View {
                 }
                 if settings.github.state == "connected" {
                     if settings.github.gitConfigured {
-                        Label("Git HTTPS access configured", systemImage: "checkmark.circle")
+                        Label("Git HTTPS access configured", appIcon: .checkCircle)
                             .foregroundStyle(Theme.mutedForeground)
                     } else {
                         Button("Configure Git access") { perform(.init(action: "setupGit")) }

@@ -244,7 +244,7 @@ extension UnpeelStore {
                 } catch {
                     ToastCenter.shared.show(
                         "Couldn’t answer the approval",
-                        systemImage: "exclamationmark.triangle"
+                        icon: .warning
                     )
                 }
                 self.hostMcpApprovalAnswersInFlight.remove(id)
@@ -273,7 +273,7 @@ extension UnpeelStore {
                 } catch {
                     ToastCenter.shared.show(
                         "Couldn’t answer the approval",
-                        systemImage: "exclamationmark.triangle"
+                        icon: .warning
                     )
                 }
                 await backend?.close()

@@ -865,7 +865,7 @@ final class UnpeelStore: ObservableObject {
             .prefix(while: { $0 != "/" })
         ToastCenter.shared.show(
             "\(compact) is running — tap to open",
-            chromeIcon: .globe
+            icon: .globe
         ) {
             LocalSiteMenu.open(url)
         }
@@ -4845,7 +4845,7 @@ final class UnpeelStore: ObservableObject {
         guard editScopedAppStateAnnouncing(mutate) else {
             ToastCenter.shared.show(
                 "Couldn’t save computer use settings",
-                systemImage: "exclamationmark.triangle"
+                icon: .warning
             )
             return false
         }
@@ -10620,7 +10620,7 @@ final class UnpeelStore: ObservableObject {
                 switched
                     ? "Moved \(outcome.rootProjectName) to \(dest.name)"
                     : "Moved \(outcome.rootProjectName) to \(dest.name). Open that workspace to see it.",
-                systemImage: "arrow.right.square"
+                icon: .arrowRightSquare
             )
         }
     }

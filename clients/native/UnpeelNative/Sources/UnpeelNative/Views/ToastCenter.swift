@@ -17,10 +17,7 @@ final class ToastCenter: ObservableObject {
     struct Toast: Equatable {
         let id: UUID
         let text: String
-        let systemImage: String
-        /// Set → the toast leads with this app-chrome icon instead of the
-        /// SF Symbol (e.g. the Phosphor globe for local-site links).
-        let chromeIcon: ChromeIcon?
+        let icon: AppIcon
         /// Optional tap action (e.g. open the detected local site). A tap
         /// always dismisses; with an action it also runs it.
         let onTap: (() -> Void)?
@@ -34,16 +31,14 @@ final class ToastCenter: ObservableObject {
     /// Show a toast for `seconds`, replacing any current one.
     func show(
         _ text: String,
-        systemImage: String = "iphone",
-        chromeIcon: ChromeIcon? = nil,
+        icon: AppIcon = .phone,
         seconds: Double = 3.2,
         onTap: (() -> Void)? = nil
     ) {
         current = Toast(
             id: UUID(),
             text: text,
-            systemImage: systemImage,
-            chromeIcon: chromeIcon,
+            icon: icon,
             onTap: onTap
         )
         dismissTask?.cancel()
@@ -70,14 +65,8 @@ struct ToastOverlayView: View {
         VStack {
             if let toast = center.current {
                 HStack(spacing: 8) {
-                    if let chromeIcon = toast.chromeIcon {
-                        ChromeIconView(icon: chromeIcon, size: 15)
-                            .foregroundStyle(Theme.accent)
-                    } else {
-                        Image(systemName: toast.systemImage)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.accent)
-                    }
+                    AppIconView(icon: toast.icon, size: 15, weight: .medium)
+                        .foregroundStyle(Theme.accent)
                     Text(toast.text)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.foreground)

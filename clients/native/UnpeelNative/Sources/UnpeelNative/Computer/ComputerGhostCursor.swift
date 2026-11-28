@@ -61,9 +61,7 @@ final class ComputerGhostCursor {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.sharingType = .none
         let image = NSImageView(frame: frame)
-        image.image = NSImage(systemSymbolName: "cursorarrow", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 18, weight: .semibold))
-        image.contentTintColor = .systemOrange
+        image.image = AppIcon.cursor.tintedImage(.systemOrange, size: 18, weight: .semibold)
         panel.contentView = image
         return panel
     }

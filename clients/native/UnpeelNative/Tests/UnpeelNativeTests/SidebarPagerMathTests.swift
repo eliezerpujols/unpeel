@@ -294,7 +294,7 @@ final class SidebarPagerMathTests: XCTestCase {
             id: "host-b",
             name: "Host B",
             detail: "",
-            icon: "server.rack",
+            icon: .serverRack,
             badge: nil,
             home: nil,
             tint: .none,

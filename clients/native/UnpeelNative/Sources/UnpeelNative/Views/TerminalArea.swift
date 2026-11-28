@@ -577,8 +577,7 @@ struct RestartRecommendedBar: View {
             if let action = recommendation.action {
                 Button(action: onRestart) {
                     HStack(spacing: 5) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10, weight: .semibold))
+                        AppIconView(icon: .refresh, size: 10, weight: .semibold)
                         Text(action.label)
                             .font(.system(size: 11, weight: .semibold))
                     }
@@ -600,8 +599,7 @@ struct RestartRecommendedBar: View {
             }
 
             Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconView(icon: .close, size: 10, weight: .semibold)
                     .foregroundStyle(dismissHovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: 24, height: 24)
                     .background(
@@ -653,8 +651,7 @@ struct ResumeFailedBar: View {
             Spacer(minLength: 8)
             Button(action: onStartFresh) {
                 HStack(spacing: 5) {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 10, weight: .semibold))
+                    AppIconView(icon: .plusCircle, size: 10, weight: .semibold)
                     Text("Start fresh")
                         .font(.system(size: 11, weight: .semibold))
                 }
@@ -675,8 +672,7 @@ struct ResumeFailedBar: View {
             .accessibilityLabel("Start a fresh session")
 
             Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconView(icon: .close, size: 10, weight: .semibold)
                     .foregroundStyle(dismissHovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: 24, height: 24)
                     .background(
@@ -1174,8 +1170,7 @@ struct TerminalScrollToBottomButton: View {
     }
 
     private var chevron: some View {
-        Image(systemName: "chevron.down")
-            .font(.system(size: 13, weight: .semibold))
+        AppIconView(icon: .chevronDown, size: 13, weight: .semibold)
             .foregroundStyle(Theme.foreground.opacity(0.9))
     }
 }

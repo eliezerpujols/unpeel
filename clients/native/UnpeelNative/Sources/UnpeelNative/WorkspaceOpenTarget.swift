@@ -124,18 +124,18 @@ enum WorkspaceOpenTarget: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var fallbackSymbol: String {
+    var fallbackIcon: AppIcon {
         switch self {
-        case .finder: return "folder"
+        case .finder: return .folder
         case .terminal, .iterm2, .ghostty, .warp, .wezterm, .kitty,
                 .alacritty, .tabby, .hyper, .rio, .wave:
-            return "terminal"
-        case .xcode: return "hammer.fill"
+            return .terminal
+        case .xcode: return .hammer
         case .vscode, .cursor, .zed, .idea, .webstorm:
-            return "chevron.left.forwardslash.chevron.right"
+            return .code
         case .githubDesktop, .fork, .tower, .sourcetree, .gitkraken,
                 .sublimeMerge:
-            return "arrow.triangle.branch"
+            return .gitBranch
         }
     }
 
@@ -344,8 +344,7 @@ struct WorkspaceAppIconView: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
         } else {
-            Image(systemName: target.fallbackSymbol)
-                .font(.system(size: size * 0.82, weight: .semibold))
+            AppIconView(icon: target.fallbackIcon, size: size * 0.82, weight: .semibold)
                 .foregroundStyle(Theme.mutedForeground)
                 .frame(width: size, height: size)
         }

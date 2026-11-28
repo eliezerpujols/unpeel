@@ -1,0 +1,187 @@
+# macOS icon mapping
+
+The Mac app uses artwork from [Hugeicons Stroke Rounded](https://hugeicons.com/icons/stroke-rounded),
+pinned to [`@hugeicons/core-free-icons@4.4.0`](https://www.npmjs.com/package/@hugeicons/core-free-icons/v/4.4.0).
+The generated Swift is checked in. To regenerate it, unpack the npm archive into
+a temporary directory and pass the extracted package to the generator.
+
+```sh
+work=$(mktemp -d)
+npm pack @hugeicons/core-free-icons@4.4.0 --pack-destination "$work"
+tar -xzf "$work/hugeicons-core-free-icons-4.4.0.tgz" -C "$work"
+node scripts/generate-hugeicons.mjs "$work/package"
+```
+
+The table also serves as the generator's input. `glass` uses the titlebar and
+sidebar opacity ramp on the strokes. `glass-fill` also fills the folder body
+with a softer version of the same gradient. The expanded project folder fills
+only the front flap to keep the open silhouette clear. This ramp reverses in
+light mode, as it did before.
+
+`filled` uses the free glyph's own shapes for the silhouette and transparent
+cutouts, so filled states stay legible when the template is tinted. Numbers
+select zero-based elements from the Hugeicons export. `compact` adjusts the
+view box for short chevrons and small checkmarks. `bold` preserves heavier
+chrome affordances.
+
+## Former chrome and inline art
+
+| Original | AppIcon | Hugeicons export | Treatment | Reason |
+| --- | --- | --- | --- | --- |
+| `ChromeIcon.folderClosed` | `folderClosed` | `Folder01Icon` | `glass-fill:0` | Closed project folder with a tinted glass body. |
+| `ChromeIcon.folderOpen` | `folderOpen` | `FolderOpenIcon` | `glass-fill:0` | Angled front flap reads as an expanded project. |
+| `ChromeIcon.folderSimple` | `folder` | `Folder01Icon` | `line` | Plain folder outline for child rows. |
+| `ChromeIcon.branch` | `branch` | `GitForkIcon` | `line` | Fork distinguishes a worktree from a regular branch. |
+| `ChromeIcon.gitBranch` | `gitBranch` | `GitBranchIcon` | `line` | Branch and commit nodes identify a Git branch. |
+| `ChromeIcon.pin` | `pin` | `PinIcon` | `line` | Angled pushpin marks pinned sessions. |
+| `ChromeIcon.pinSlash` | `pinSlash` | `PinOffIcon` | `line` | Slashed pushpin preserves the unpin action. |
+| `ChromeIcon.paneUnpin` | `paneUnpin` | `ArrowLeftToLineIcon` | `line` | Left arrow and boundary preserve the detach direction. |
+| `ChromeIcon.pushPin` | `pushPin` | `Pin02Icon` | `line` | Upright pushpin preserves the pane pin affordance. |
+| `ChromeIcon.windowPin` | `pin` | `PinIcon` | `line` | Outlined angled pushpin shows Keep on Top is off. |
+| `ChromeIcon.windowPinFill` | `windowPinFill` | `PinIcon` | `filled:1` | The matching silhouette fills in when Keep on Top is on. |
+| `ChromeIcon.settings` | `settings` | `Settings02Icon` | `glass` | Glass-tinted gear opens Settings. |
+| `ChromeIcon.addProjectPlus` | `plusBold` | `PlusSignIcon` | `bold` | Heavier plus for the add-project button. |
+| `ChromeIcon.plus` | `plus` | `PlusSignIcon` | `line` | Standard rounded plus for adding items. |
+| `ChromeIcon.plusBold` | `plusBold` | `PlusSignIcon` | `bold` | Heavier plus for collapsed-sidebar controls. |
+| `ChromeIcon.collapseAll` | `collapseAll` | `UnfoldLessIcon` | `line` | Inward chevrons retain the collapse motion. |
+| `ChromeIcon.mobile` | `mobile` | `SmartPhone01Icon` | `glass` | Glass-tinted phone frame marks mobile controls. |
+| `ChromeIcon.sidebarToggle` | `sidebarToggle` | `SidebarLeftIcon` | `glass` | The left panel marks the main sidebar. |
+| `ChromeIcon.projectSidebar` | `projectSidebar` | `SidebarRightIcon` | `glass` | The right panel marks the project sidebar. |
+| `ChromeIcon.back` | `back` | `ArrowLeft02Icon` | `line` | Left arrow returns from Settings. |
+| `ChromeIcon.bell` | `activityBell` | `Notification01Icon` | `glass` | Glass-tinted bell marks finished sessions. |
+| `ChromeIcon.orchestrator` | `orchestrator` | `HierarchySquare02Icon` | `line` | Connected square nodes represent an orchestrator. |
+| `ChromeIcon.broadcast` | `broadcast` | `RadioTowerIcon` | `glass` | Radiating signal marks remote connections. |
+| `ChromeIcon.splitPanes` | `splitPanes` | `LayoutTwoColumnIcon` | `filled:0/1` | Two filled columns distinguish the split-session status mark. |
+| `ChromeIcon.splitPane` | `splitPane` | `LayoutTwoColumnIcon` | `line` | Vertical divider creates side-by-side panes. |
+| `ChromeIcon.splitPaneDown` | `splitPaneDown` | `LayoutTwoRowIcon` | `line` | Horizontal divider creates stacked panes. |
+| `ChromeIcon.globe` | `globe` | `Globe02Icon` | `line` | Latitude and longitude lines mark local-site links. |
+| `ChromeIcon.settingsAppearance` | `settingsAppearance` | `ContrastIcon` | `glass` | Half-tone circle represents appearance and themes. |
+| `ChromeIcon.settingsPresets` | `settingsPresets` | `InputTextIcon` | `glass` | Framed text input suggests configurable command presets. |
+| `ChromeIcon.quickPreset` | `cursorClick` | `MousePointerClickIcon` | `line` | Pointer and click rays suggest a one-click preset. |
+| `ChromeIcon.settingsAgents` | `settingsAgents` | `SparklesIcon` | `glass` | Sparkles preserve the Agents motif. |
+| `ChromeIcon.settingsGit` | `settingsGit` | `GitBranchIcon` | `glass` | A branch marks Git configuration. |
+| `ChromeIcon.settingsPlugins` | `settingsPlugins` | `LayoutGridIcon` | `glass` | Four tiles represent the plugin collection. |
+| `ChromeIcon.settingsAgentAccess` | `settingsAgentAccess` | `ShieldCheckIcon` | `glass` | Shield and check indicate access policy. |
+| `ChromeIcon.settingsWorkspaces` | `sidebarToggle` | `SidebarLeftIcon` | `glass` | Left sidebar retains the workspace-window motif. |
+| `ChromeIcon.settingsRemote` | `settingsRemote` | `MonitorSmartphoneIcon` | `glass` | Monitor and phone represent remote control. |
+| `ChromeIcon.settingsTranscripts` | `settingsTranscripts` | `FileTextIcon` | `glass` | A lined document represents transcripts. |
+| `ChromeIcon.settingsNotifications` | `activityBell` | `Notification01Icon` | `glass` | Glass-tinted bell represents notifications. |
+| `ChromeIcon.settingsFeatures` | `settingsFeatures` | `FlaskConicalIcon` | `glass` | Lab flask preserves the experimental-features cue. |
+| `ChromeIcon.settingsMCP` | `settingsMCP` | `PlugIcon` | `glass` | Plug represents connected MCP tools. |
+| `ChromeIcon.settingsSessions` | `settingsSessions` | `MessagesSquareIcon` | `glass` | Overlapping conversation bubbles represent sessions. |
+| `ChromeIcon.settingsComputer` | `settingsComputer` | `MousePointerClickIcon` | `glass` | Pointer with click rays represents computer use. |
+| `ChromeIcon.settingsBrowser` | `settingsBrowser` | `Globe02Icon` | `glass` | Glass-tinted globe represents browser use. |
+| `ChromeIcon.settingsWorktrees` | `settingsWorktrees` | `GitForkIcon` | `glass` | Forked nodes represent multiple worktrees. |
+| `ChromeIcon.settingsAdvanced` | `settingsAdvanced` | `ComputerTerminal01Icon` | `glass` | Framed terminal prompt represents advanced settings. |
+| `StopActionButton.stopImage` | `stop` | `StopIcon` | `line` | Rounded stop square preserves the session action. |
+| `RestartActionButton.restartImage` | `refresh` | `Refresh01Icon` | `line` | Clockwise arrow preserves the resume action. |
+| `FilesAppMark` | `fileTree` | `FolderTreeIcon` | `line` | Folder hierarchy identifies Files in the Mac launcher. |
+| `WorkspaceMenuSwatch.check` | `check` | `Tick02Icon` | `compact` | White check continues to mark the selected swatch. |
+| `FolderColorMenuSwatch.check` | `check` | `Tick02Icon` | `compact` | White check continues to mark the selected swatch. |
+
+## Former SF Symbols
+
+| Original | AppIcon | Hugeicons export | Treatment | Reason |
+| --- | --- | --- | --- | --- |
+| `airplane` | `airplane` | `Airplane01Icon` | `line` | Airplane signals offline mode. |
+| `antenna.radiowaves.left.and.right` | `antenna` | `RadioTowerIcon` | `line` | Radiating antenna signals remote access. |
+| `app.badge` | `appBadge` | `AppWindowIcon` | `line` | Closest free match is a framed app window without a badge. |
+| `archivebox` | `archive` | `ArchiveIcon` | `line` | Archive box identifies compressed files. |
+| `arrow.clockwise` | `refresh` | `Refresh01Icon` | `line` | Clockwise arrow represents refresh or retry. |
+| `arrow.down.doc` | `fileDownload` | `FileDownloadIcon` | `line` | Down arrow and document indicate a download. |
+| `arrow.right.square` | `arrowRightSquare` | `SquareArrowRight02Icon` | `line` | Right-pointing arrow in a square preserves the transition cue. |
+| `arrow.triangle.branch` | `gitBranch` | `GitBranchIcon` | `line` | Git branch marks source control app fallbacks. |
+| `arrow.up` | `arrowUp` | `ArrowUp02Icon` | `line` | Up arrow navigates to the parent directory. |
+| `arrow.up.forward.app` | `externalLink` | `ExternalLinkIcon` | `line` | Arrow leaving a square represents opening externally. |
+| `arrow.up.left.and.arrow.down.right` | `expand` | `ArrowExpandDiagonal02Icon` | `line` | Outward northwest and southeast arrows indicate expansion. |
+| `arrow.up.right` | `arrowUpRight` | `ArrowUpRight01Icon` | `line` | Northeast arrow represents the arrow markup tool. |
+| `arrow.uturn.backward` | `undo` | `Undo02Icon` | `line` | Curved back arrow indicates undo. |
+| `bell` | `bell` | `Notification01Icon` | `line` | Outlined bell identifies the activity list. |
+| `book.closed` | `bookClosed` | `Book02Icon` | `line` | Closed book identifies the docs folder glyph. |
+| `checkmark` | `check` | `Tick02Icon` | `compact` | Rounded tick marks selection and confirmation. |
+| `checkmark.circle` | `checkCircle` | `CheckmarkCircle02Icon` | `line` | Outlined check circle confirms a completed setup. |
+| `checkmark.circle.fill` | `checkCircleFilled` | `CheckmarkCircle02Icon` | `filled:0/1` | Filled circle and cutout check preserve selected or verified emphasis. |
+| `checkmark.seal` | `checkSeal` | `CheckmarkBadge01Icon` | `line` | Check in a scalloped seal identifies license files. |
+| `checkmark.seal.fill` | `checkSealFilled` | `CheckmarkBadge01Icon` | `filled:0/1` | Filled seal with a cutout check marks an active license. |
+| `chevron.down` | `chevronDown` | `ArrowDown01Icon` | `compact` | Down chevron preserves disclosure direction. |
+| `chevron.left` | `chevronLeft` | `ArrowLeft01Icon` | `compact` | Left chevron goes to the previous item. |
+| `chevron.left.forwardslash.chevron.right` | `code` | `CodeXmlIcon` | `line` | Angle brackets and slash identify source code and editors. |
+| `chevron.right` | `chevronRight` | `ArrowRight01Icon` | `compact` | Right chevron marks forward navigation or a closed disclosure. |
+| `chevron.up` | `chevronUp` | `ArrowUp01Icon` | `compact` | Up chevron preserves Previous Match direction. |
+| `chevron.up.chevron.down` | `chevronUpDown` | `UnfoldMoreIcon` | `compact` | Stacked chevrons distinguish a picker from disclosure menus. |
+| `cloud` | `cloud` | `CloudIcon` | `line` | Outlined cloud identifies the Cloud folder glyph. |
+| `crop` | `crop` | `CropIcon` | `line` | Intersecting right angles identify the crop tool. |
+| `curlybraces` | `braces` | `BracesIcon` | `line` | Unframed braces identify script files. |
+| `curlybraces.square` | `fileBraces` | `FileBracesIcon` | `line` | File frame and braces distinguish JSON from scripts. |
+| `cursorarrow` | `cursor` | `MousePointerIcon` | `line` | Pointer silhouette identifies the computer-use ghost cursor. |
+| `cursorarrow.rays` | `cursorClick` | `MousePointerClickIcon` | `line` | Pointer and rays signal active computer use. |
+| `cylinder` | `database` | `DatabaseIcon` | `line` | Stacked disks identify database files. |
+| `cylinder.split.1x2` | `database` | `DatabaseIcon` | `line` | Stacked disks preserve the Database folder glyph. |
+| `desktopcomputer` | `desktop` | `ComputerIcon` | `line` | Standing monitor represents a desktop Mac. |
+| `display` | `display` | `MonitorIcon` | `line` | Monitor represents full-screen capture. |
+| `doc` | `file` | `FileEmpty01Icon` | `line` | Blank page is the generic file fallback. |
+| `doc.plaintext` | `fileText` | `FileTextIcon` | `line` | Lined file represents plain text and Markdown. |
+| `doc.richtext` | `filePDF` | `Pdf01Icon` | `line` | PDF document is specific to this file type. |
+| `doc.text` | `fileText` | `FileTextIcon` | `line` | Lined file identifies the Document folder glyph. |
+| `ellipsis` | `more` | `MoreHorizontalIcon` | `line` | Three horizontal dots indicate additional actions. |
+| `exclamationmark.shield` | `shieldWarning` | `ShieldAlertIcon` | `line` | Shield and exclamation denote a trust or pairing issue. |
+| `exclamationmark.triangle` | `warning` | `Alert02Icon` | `line` | Outline warning triangle signals attention. |
+| `exclamationmark.triangle.fill` | `warningFilled` | `Alert02Icon` | `filled:0/1,2` | Filled triangle keeps revocation visually prominent. |
+| `film` | `film` | `Film01Icon` | `line` | Filmstrip identifies video files. |
+| `flask` | `flask` | `FlaskConicalIcon` | `line` | Lab flask retains the Experiments folder glyph. |
+| `folder` | `folder` | `Folder01Icon` | `line` | Closed outline folder covers menus, pickers, and file rows. |
+| `folder.badge.plus` | `folderAdd` | `FolderAddIcon` | `line` | Folder with plus identifies the Add Project action. |
+| `folder.fill` | `folderExpanded` | `FolderOpenIcon` | `line` | Open flap distinguishes expanded file-tree folders. |
+| `gearshape` | `gear` | `Settings02Icon` | `line` | Standard gear represents configuration. |
+| `globe` | `globe` | `Globe02Icon` | `line` | Longitude and latitude lines represent web content. |
+| `hammer.fill` | `hammer` | `HammerIcon` | `line` | Hammer preserves the Xcode fallback's build-tool cue. |
+| `info.circle` | `infoCircle` | `InformationCircleIcon` | `line` | Circled information glyph presents an explanatory notice. |
+| `iphone` | `phone` | `SmartPhone01Icon` | `line` | Phone outline identifies paired devices. |
+| `key` | `key` | `Key01Icon` | `line` | Key identifies environment and secret files. |
+| `laptopcomputer` | `laptop` | `LaptopIcon` | `line` | Laptop outline identifies MacBooks. |
+| `lock` | `lock` | `LockKeyholeIcon` | `line` | Padlock denotes a private folder or lock file. |
+| `lock.fill` | `lockFilled` | `LockKeyholeIcon` | `filled:1/2` | Filled padlock body preserves restricted-state emphasis. |
+| `macmini` | `compactDesktop` | `HardDriveIcon` | `line` | Closest free hardware match is a low-profile enclosure. |
+| `macpro.gen3` | `towerDesktop` | `ServerStack03Icon` | `line` | Closest free hardware match is a tall stack of enclosures. |
+| `macstudio` | `studioDesktop` | `ServerIcon` | `line` | Closest free hardware match is a thicker stacked enclosure. |
+| `macwindow` | `macWindow` | `AppWindowMacIcon` | `line` | Mac window outline represents window capture. |
+| `magnifyingglass` | `search` | `Search01Icon` | `line` | Magnifier preserves search and reveal affordances. |
+| `minus.circle` | `minusCircle` | `MinusSignCircleIcon` | `line` | Circled minus signals removal. |
+| `paintbrush` | `paintbrush` | `PaintBrush01Icon` | `line` | Brush identifies design folders and style sheets. |
+| `paperclip` | `attachment` | `AttachmentIcon` | `line` | Paperclip represents attaching a screenshot. |
+| `pause.circle.fill` | `pauseCircleFilled` | `PauseCircleIcon` | `filled:0/1` | Filled circle keeps the paused computer-use state distinct. |
+| `person.2` | `people` | `UserMultipleIcon` | `line` | Two people represent separated workspaces. |
+| `person.crop.circle.badge.checkmark` | `personConnected` | `UserCheck01Icon` | `line` | Person and check preserve the connected-viewer meaning. |
+| `photo` | `photo` | `Image01Icon` | `line` | Landscape frame identifies image files. |
+| `photo.on.rectangle` | `gallery` | `ImagesIcon` | `line` | Stacked pictures represent the session gallery. |
+| `plus` | `plus` | `PlusSignIcon` | `line` | Plain plus represents an add action. |
+| `plus.circle` | `plusCircle` | `PlusSignCircleIcon` | `line` | Circled plus distinguishes adding a terminal tab. |
+| `qrcode` | `qrCode` | `QrCodeIcon` | `line` | QR motif identifies device pairing. |
+| `rectangle.dashed` | `captureArea` | `SquareDashedIcon` | `line` | Dashed selection border represents area capture. |
+| `rectangle.stack.badge.plus` | `layersAdd` | `LayersPlusIcon` | `line` | Stacked layers with a plus represent a new workspace. |
+| `server.rack` | `serverRack` | `ServerStack01Icon` | `line` | Rack stack identifies Hosts and server folders. |
+| `shippingbox` | `package` | `PackageIcon` | `line` | Parcel box identifies packages and container build files. |
+| `sparkles` | `sparkles` | `SparklesIcon` | `line` | Sparkles identify agent-powered plugin features. |
+| `stop` | `stop` | `StopIcon` | `line` | Square preserves the stop action. |
+| `stop.circle` | `stopCircle` | `StopCircleIcon` | `line` | Circle around the stop square identifies local-site shutdown. |
+| `swift` | `swiftFile` | `FileCodeIcon` | `line` | No equivalent Swift bird in the free set. A source-code page distinguishes Swift files from generic code glyphs. |
+| `tablecells` | `table` | `GridTableIcon` | `line` | Grid cells represent tables and spreadsheets. |
+| `terminal` | `terminal` | `SquareTerminalIcon` | `line` | Prompt and cursor identify terminal actions and shell files. |
+| `textformat` | `textFont` | `TextFontIcon` | `line` | Letterform motif identifies font files. |
+| `trash` | `trash` | `Delete02Icon` | `line` | Trash can preserves destructive actions. |
+| `waveform` | `waveform` | `AudioWaveformIcon` | `line` | Audio waveform identifies sound files. |
+| `wifi.slash` | `wifiOff` | `WifiOff01Icon` | `line` | Slashed wireless arcs identify connection failure. |
+| `xmark` | `close` | `Cancel01Icon` | `line` | Cross preserves close, clear, and cancel actions. |
+| `xmark.circle.fill` | `closeCircleFilled` | `CancelCircleIcon` | `filled:0/1` | Solid circle and cutout cross retain the clear-field affordance. |
+
+## Native controls
+
+The macOS source has no SF Symbol exceptions.
+
+SwiftUI menu labels use a plain template `Image` with an intrinsic size so
+AppKit can extract it. The screenshot and local-site menus use 14-point
+template images, and Terminal Find uses 13-point template images with
+accessible button labels. The floating computer-use cursor is explicitly
+composited in system orange at 18 points so it has the same tint in a
+transparent, nonactivating panel. The SwiftUI computer-use pill and row
+mark use the template foreground tint.

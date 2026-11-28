@@ -120,7 +120,7 @@ struct SessionLauncherView: View {
                                     if compact && hovering { selectedIndex = 0 }
                                 }
                             ) {
-                                FilesAppMarkView(size: 16)
+                                AppIconView(icon: .fileTree, size: 16)
                                     .foregroundStyle(Theme.foreground)
                             }
                             .id(Self.filesRowID)
@@ -182,8 +182,7 @@ struct SessionLauncherView: View {
 
     private var searchField: some View {
         HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .medium))
+            AppIconView(icon: .search, size: 11, weight: .medium)
                 .foregroundStyle(Theme.mutedForeground)
             TextField("Search presets…", text: $query)
                 .textFieldStyle(.plain)
@@ -309,8 +308,7 @@ private struct LauncherChoiceRow<Icon: View>: View {
                     .foregroundStyle(highlighted ? Theme.foreground : Theme.mutedForeground)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconView(icon: .chevronRight, size: 10, weight: .semibold)
                     .foregroundStyle(Theme.foreground.opacity(highlighted ? 0.5 : 0.25))
             }
             .padding(.horizontal, 8)
@@ -350,8 +348,7 @@ private struct LauncherRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconView(icon: .chevronRight, size: 10, weight: .semibold)
                     .foregroundStyle(Theme.foreground.opacity(highlighted ? 0.5 : 0.25))
             }
             .padding(.horizontal, 8)

@@ -33,12 +33,10 @@ struct ProjectFolderIconView: View {
                 .font(.system(size: size))
                 .frame(width: size + 4, height: size + 4)
         case .glyph(let glyph):
-            Image(systemName: glyph.systemImage)
-                .font(.system(size: size * 0.9))
+            AppIconView(icon: glyph.appIcon, size: size * 0.9)
                 .frame(width: size + 4, height: size + 4)
         case nil:
-            Image(systemName: "folder")
-                .font(.system(size: size * 0.9))
+            AppIconView(icon: .folder, size: size * 0.9)
                 .frame(width: size + 4, height: size + 4)
         }
     }
@@ -46,6 +44,7 @@ struct ProjectFolderIconView: View {
 
 /// Menu label image for an NSMenu-backed SwiftUI context menu: menus render
 /// `Image` reliably but not arbitrary views, so emoji become text labels.
+@MainActor
 private func folderMenuLabel(_ folder: ProjectFolder, isPrimary: Bool) -> some View {
     let title = isPrimary ? "\(folder.displayName) (primary)" : folder.displayName
     return Group {
@@ -53,9 +52,9 @@ private func folderMenuLabel(_ folder: ProjectFolder, isPrimary: Bool) -> some V
         case .emoji(let text):
             Text("\(text)  \(title)")
         case .glyph(let glyph):
-            Label(title, systemImage: glyph.systemImage)
+            Label(title, appIcon: glyph.appIcon)
         case nil:
-            Label(title, systemImage: "folder")
+            Label(title, appIcon: .folder)
         }
     }
 }
@@ -75,7 +74,7 @@ struct ProjectFolderIconMenu: View {
             } label: {
                 Label(
                     current == .glyph(glyph) ? "\(glyph.title) ✓" : glyph.title,
-                    systemImage: glyph.systemImage
+                    appIcon: glyph.appIcon
                 )
             }
         }
@@ -203,7 +202,7 @@ struct ProjectFoldersEditorSheet: View {
                     Button {
                         addFolders()
                     } label: {
-                        Label("Add Folders…", systemImage: "plus")
+                        Label("Add Folders…", appIcon: .plus)
                     }
                     Spacer()
                 }
@@ -389,7 +388,7 @@ private struct FolderEditorRow: View {
             }
             if canRemove {
                 Button(action: onRemove) {
-                    Image(systemName: "minus.circle")
+                    AppIconView(icon: .minusCircle)
                 }
                 .buttonStyle(.borderless)
                 .help("Remove from project")

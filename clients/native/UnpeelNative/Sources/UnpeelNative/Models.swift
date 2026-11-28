@@ -129,8 +129,8 @@ struct ProjectFolder: Codable, Hashable, Sendable {
     var parsedIcon: ProjectFolderIcon? { icon.flatMap(ProjectFolderIcon.init(wire:)) }
 }
 
-/// A folder's icon: an emoji, or one of the built-in glyphs (SF Symbols on
-/// Apple clients). Unknown glyph ids decode to `nil` so the plain folder
+/// A folder's icon: an emoji, or one of the built-in glyphs (Hugeicons on
+/// macOS). Unknown glyph ids decode to `nil` so the plain folder
 /// mark shows instead.
 enum ProjectFolderIcon: Hashable, Sendable {
     case emoji(String)
@@ -183,24 +183,24 @@ enum ProjectFolderGlyph: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    var systemImage: String {
+    var appIcon: AppIcon {
         switch self {
-        case .folder: return "folder"
-        case .code: return "chevron.left.forwardslash.chevron.right"
-        case .terminal: return "terminal"
-        case .server: return "server.rack"
-        case .globe: return "globe"
-        case .app: return "app.badge"
-        case .phone: return "iphone"
-        case .database: return "cylinder.split.1x2"
-        case .package: return "shippingbox"
-        case .book: return "book.closed"
-        case .doc: return "doc.text"
-        case .paint: return "paintbrush"
-        case .gear: return "gearshape"
-        case .flask: return "flask"
-        case .cloud: return "cloud"
-        case .lock: return "lock"
+        case .folder: return .folder
+        case .code: return .code
+        case .terminal: return .terminal
+        case .server: return .serverRack
+        case .globe: return .globe
+        case .app: return .appBadge
+        case .phone: return .phone
+        case .database: return .database
+        case .package: return .package
+        case .book: return .bookClosed
+        case .doc: return .fileText
+        case .paint: return .paintbrush
+        case .gear: return .gear
+        case .flask: return .flask
+        case .cloud: return .cloud
+        case .lock: return .lock
         }
     }
 }

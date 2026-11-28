@@ -134,8 +134,7 @@ private struct WorkspaceOpenSplitButton: View {
             divider
 
             Button(action: onShowMenu) {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                AppIconView(icon: .chevronDown, size: 9, weight: .semibold)
                     .foregroundStyle(rightHovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: 25, height: 26)
                     .background(rightHovering ? Theme.hoverRow : .clear)

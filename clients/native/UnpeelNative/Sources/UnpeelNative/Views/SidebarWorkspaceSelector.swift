@@ -122,8 +122,7 @@ struct WorkspacePickerPanel: View {
     /// the same way).
     private var manageRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 11))
+            AppIconView(icon: .gear, size: 11)
                 .foregroundStyle(Theme.mutedForeground)
                 .frame(width: 18)
             Text("Manage Workspaces…")
@@ -267,16 +266,18 @@ struct WorkspacePickerPanel: View {
             Button {
                 commitRename(target)
             } label: {
-                Image(systemName: "checkmark")
+                AppIconView(icon: .check)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Save workspace name")
             .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button {
                 cancelRename()
             } label: {
-                Image(systemName: "xmark")
+                AppIconView(icon: .close)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Cancel rename")
         }
         .padding(.horizontal, 7)
         .frame(height: 30)
@@ -531,15 +532,8 @@ private enum WorkspaceMenuSwatch {
         dot.stroke()
 
         if selected {
-            let check = NSBezierPath()
-            check.move(to: NSPoint(x: 6.2, y: 9.0))
-            check.line(to: NSPoint(x: 8.1, y: 7.0))
-            check.line(to: NSPoint(x: 12.0, y: 11.4))
-            check.lineWidth = 1.8
-            check.lineCapStyle = .round
-            check.lineJoinStyle = .round
-            NSColor.white.setStroke()
-            check.stroke()
+            let check = AppIcon.check.tintedImage(.white, size: 9, weight: .bold)
+            check.draw(in: NSRect(x: 4.5, y: 4.5, width: 9, height: 9))
         }
 
         image.isTemplate = false

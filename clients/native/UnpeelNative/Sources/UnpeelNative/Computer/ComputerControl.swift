@@ -89,7 +89,7 @@ final class ComputerControl: ObservableObject {
         localStop = paused && !saved
         refresh()
         guard saved else {
-            ToastCenter.shared.show("Couldn’t save the computer use pause setting", systemImage: "exclamationmark.triangle")
+            ToastCenter.shared.show("Couldn’t save the computer use pause setting", icon: .warning)
             return
         }
         let homes = [home] + (home == LaunchConfig.realUnpeelDir

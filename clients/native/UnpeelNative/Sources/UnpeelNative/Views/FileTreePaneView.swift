@@ -12,42 +12,6 @@
 import AppKit
 import SwiftUI
 
-/// The registry mark of the Files App (`protocol/app-registry.json`,
-/// `unpeel.app.filetree`), reused so the native pane reads as "Files".
-enum FilesAppMark {
-    static let svg = ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#FFFFFF"><path d="M160,136v-8H88v64a8,8,0,0,0,8,8h64v-8a16,16,0,0,1,16-16h32a16,16,0,0,1,16,16v32a16,16,0,0,1-16,16H176a16,16,0,0,1-16-16v-8H96a24,24,0,0,1-24-24V80H64A16,16,0,0,1,48,64V32A16,16,0,0,1,64,16H96a16,16,0,0,1,16,16V64A16,16,0,0,1,96,80H88v32h72v-8a16,16,0,0,1,16-16h32a16,16,0,0,1,16,16v32a16,16,0,0,1-16,16H176A16,16,0,0,1,160,136Z"/></svg>"##
-
-    @MainActor private static var cached: NSImage?
-
-    @MainActor
-    static var image: NSImage? {
-        if let cached { return cached }
-        guard let image = NSImage(data: Data(svg.utf8)) else { return nil }
-        image.isTemplate = true
-        image.size = NSSize(width: 16, height: 16)
-        cached = image
-        return image
-    }
-}
-
-struct FilesAppMarkView: View {
-    var size: CGFloat = 16
-
-    var body: some View {
-        if let image = FilesAppMark.image {
-            Image(nsImage: image)
-                .resizable()
-                .renderingMode(.template)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: size, height: size)
-        } else {
-            Image(systemName: "folder")
-                .font(.system(size: size * 0.85))
-                .frame(width: size, height: size)
-        }
-    }
-}
-
 struct FileTreeEntry: Identifiable, Equatable {
     let path: String
     let name: String
@@ -140,34 +104,34 @@ enum FileTreeListing {
             .map(\.entry)
     }
 
-    /// SF Symbol per row: folders open/closed, files by kind.
-    static func symbol(for entry: FileTreeEntry, expanded: Bool) -> String {
-        if entry.isDirectory { return expanded ? "folder.fill" : "folder" }
+    /// Icon per row: folders open/closed, files by kind.
+    static func icon(for entry: FileTreeEntry, expanded: Bool) -> AppIcon {
+        if entry.isDirectory { return expanded ? .folderExpanded : .folder }
         let lower = entry.name.lowercased()
-        if lower == "dockerfile" { return "shippingbox" }
-        if lower.hasPrefix(".env") { return "key" }
-        if lower == "license" || lower.hasPrefix("license.") { return "checkmark.seal" }
+        if lower == "dockerfile" { return .package }
+        if lower.hasPrefix(".env") { return .key }
+        if lower == "license" || lower.hasPrefix("license.") { return .checkSeal }
         switch (lower as NSString).pathExtension {
-        case "swift": return "swift"
-        case "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte": return "curlybraces"
-        case "json", "jsonc": return "curlybraces.square"
+        case "swift": return .swiftFile
+        case "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte": return .braces
+        case "json", "jsonc": return .fileBraces
         case "rs", "go", "py", "rb", "java", "kt", "c", "h", "cc", "cpp", "hpp", "m", "mm", "cs", "php", "zig":
-            return "chevron.left.forwardslash.chevron.right"
-        case "md", "mdx", "markdown", "txt", "rtf": return "doc.plaintext"
-        case "html", "htm": return "globe"
-        case "css", "scss", "sass", "less": return "paintbrush"
-        case "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "heic", "icns", "bmp", "tiff": return "photo"
-        case "mp4", "mov", "m4v", "webm", "avi": return "film"
-        case "mp3", "wav", "m4a", "aac", "flac", "ogg": return "waveform"
-        case "sh", "zsh", "bash", "fish", "command": return "terminal"
-        case "yml", "yaml", "toml", "ini", "conf", "cfg", "plist", "xcconfig": return "gearshape"
-        case "lock", "lockb": return "lock"
-        case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "dmg": return "archivebox"
-        case "pdf": return "doc.richtext"
-        case "csv", "tsv", "xls", "xlsx", "numbers": return "tablecells"
-        case "sql", "db", "sqlite", "sqlite3": return "cylinder"
-        case "ttf", "otf", "woff", "woff2": return "textformat"
-        default: return "doc"
+            return .code
+        case "md", "mdx", "markdown", "txt", "rtf": return .fileText
+        case "html", "htm": return .globe
+        case "css", "scss", "sass", "less": return .paintbrush
+        case "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "heic", "icns", "bmp", "tiff": return .photo
+        case "mp4", "mov", "m4v", "webm", "avi": return .film
+        case "mp3", "wav", "m4a", "aac", "flac", "ogg": return .waveform
+        case "sh", "zsh", "bash", "fish", "command": return .terminal
+        case "yml", "yaml", "toml", "ini", "conf", "cfg", "plist", "xcconfig": return .gear
+        case "lock", "lockb": return .lock
+        case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "dmg": return .archive
+        case "pdf": return .filePDF
+        case "csv", "tsv", "xls", "xlsx", "numbers": return .table
+        case "sql", "db", "sqlite", "sqlite3": return .database
+        case "ttf", "otf", "woff", "woff2": return .textFont
+        default: return .file
         }
     }
 }
@@ -256,7 +220,7 @@ struct FileTreePaneView: View {
                             onChooseFolder(index == 0 ? nil : folder.path)
                         } label: {
                             if folder.path == rootPath {
-                                Label(menuTitle(folder, index: index), systemImage: "checkmark")
+                                Label(menuTitle(folder, index: index), appIcon: .check)
                             } else {
                                 Text(menuTitle(folder, index: index))
                             }
@@ -304,7 +268,7 @@ struct FileTreePaneView: View {
             // Same compact suffix as the titlebar branch.
             if let currentFolder, let branch = branch(of: currentFolder) {
                 HStack(spacing: 3) {
-                    ChromeIconView(icon: .gitBranch, size: 11)
+                    AppIconView(icon: .gitBranch, size: 11)
                     Text(branch)
                         .font(.system(size: 11, weight: .medium))
                         .lineLimit(1)
@@ -314,8 +278,7 @@ struct FileTreePaneView: View {
                 .opacity(0.55)
             }
             if showsChevron {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                AppIconView(icon: .chevronDown, size: 9, weight: .semibold)
                     .foregroundStyle(Theme.mutedForeground)
             }
         }
@@ -333,7 +296,7 @@ struct FileTreePaneView: View {
     /// Same look as Settings ▸ Agents' search bar, sized for a pane.
     private var searchField: some View {
         HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
+            AppIconView(icon: .search)
                 .foregroundStyle(Theme.mutedForeground)
             TextField("Search files", text: $query)
                 .textFieldStyle(.plain)
@@ -342,7 +305,7 @@ struct FileTreePaneView: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    AppIconView(icon: .closeCircleFilled)
                         .foregroundStyle(Theme.mutedForeground)
                 }
                 .buttonStyle(.plain)
@@ -413,8 +376,7 @@ struct FileTreePaneView: View {
             ? ""
             : String(parent.dropFirst(rootPath.count + 1))
         return HStack(spacing: 5) {
-            Image(systemName: FileTreeListing.symbol(for: entry, expanded: false))
-                .font(.system(size: 11))
+            AppIconView(icon: FileTreeListing.icon(for: entry, expanded: false), size: 11)
                 .foregroundStyle(entry.isDirectory ? Theme.foreground.opacity(0.75) : Theme.mutedForeground)
                 .frame(width: 16)
             Text(entry.name)
@@ -528,8 +490,7 @@ struct FileTreePaneView: View {
         return HStack(spacing: 5) {
             Group {
                 if entry.isDirectory {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
+                    AppIconView(icon: .chevronRight, size: 8, weight: .bold)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                         .foregroundStyle(Theme.mutedForeground.opacity(0.8))
                 } else {
@@ -537,8 +498,7 @@ struct FileTreePaneView: View {
                 }
             }
             .frame(width: 10)
-            Image(systemName: FileTreeListing.symbol(for: entry, expanded: isOpen))
-                .font(.system(size: 11))
+            AppIconView(icon: FileTreeListing.icon(for: entry, expanded: isOpen), size: 11)
                 .foregroundStyle(entry.isDirectory ? Theme.foreground.opacity(0.75) : Theme.mutedForeground)
                 .frame(width: 16)
             Text(entry.name)

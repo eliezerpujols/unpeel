@@ -144,9 +144,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Glass-gradient nav icon (ChromeIcons.swift) — same treatment as the
+    /// Glass-gradient nav icon (AppIcons.swift) — same treatment as the
     /// sidebar folder/gear marks.
-    var icon: ChromeIcon {
+    var icon: AppIcon {
         switch self {
         case .appearance: return .settingsAppearance
         case .agents: return .settingsAgents
@@ -155,9 +155,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .agentAccess: return .settingsAgentAccess
         case .presets: return .settingsPresets
         case .mobile: return .settingsRemote
-        case .workspaces: return .settingsWorkspaces
+        case .workspaces: return .sidebarToggle
         case .transcripts: return .settingsTranscripts
-        case .notifications: return .settingsNotifications
+        case .notifications: return .activityBell
         case .computer: return .settingsComputer
         case .worktrees: return .settingsWorktrees
         case .features: return .settingsFeatures
@@ -1928,8 +1928,7 @@ private struct SettingsScopePickerControl: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if WorkspaceFeature.pickerEnabled {
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                    AppIconView(icon: .chevronUpDown, size: 9, weight: .semibold)
                         .foregroundStyle(Theme.mutedForeground)
                 }
             }
@@ -3079,7 +3078,7 @@ struct RemoteSettingsPanel: View {
                 store.beginScopedWorkspacePairing()
                 workspaceSharePresented = true
             } label: {
-                Label("Pair a Device with \(scope.name)…", systemImage: "plus")
+                Label("Pair a Device with \(scope.name)…", appIcon: .plus)
             }
             .sheet(isPresented: $workspaceSharePresented, onDismiss: {
                 store.cancelScopedWorkspacePairing()
@@ -3124,7 +3123,7 @@ struct RemoteSettingsPanel: View {
                 Button {
                     remoteHostSharePresented = true
                 } label: {
-                    Label("Pair a Device with \(scopeName)…", systemImage: "plus")
+                    Label("Pair a Device with \(scopeName)…", appIcon: .plus)
                 }
                 .sheet(isPresented: $remoteHostSharePresented) {
                     RemoteHostPairingSheet(store: store, hostName: scopeName)
@@ -3247,7 +3246,7 @@ struct RemoteSettingsPanel: View {
                     hasMultipleLocalWorkspaces
                         ? "Share This Workspace…"
                         : "Share This Mac…",
-                    systemImage: "plus"
+                    appIcon: .plus
                 )
             }
             .sheet(isPresented: $sharePresented) {
@@ -3384,8 +3383,7 @@ struct ShareThisMacSheet: View {
 
             if store.hostPairingCompleted {
                 HStack(spacing: 14) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 34))
+                    AppIconView(icon: .checkCircleFilled, size: 34)
                         .foregroundStyle(.green)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Controller paired")
@@ -3552,8 +3550,7 @@ struct ShareWorkspaceSheet: View {
                 }
             } else if let pairedDeviceName {
                 HStack(spacing: 14) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 34))
+                    AppIconView(icon: .checkCircleFilled, size: 34)
                         .foregroundStyle(.green)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("\(pairedDeviceName) paired with \(workspaceName)")
@@ -3717,7 +3714,7 @@ private struct LinkEnrollmentSection: View {
 
             ForEach(enrolledDevices) { device in
                 enrollmentRow(
-                    icon: "iphone",
+                    icon: .phone,
                     name: device.name,
                     detail: deviceDetail(device)
                 ) {
@@ -3727,7 +3724,7 @@ private struct LinkEnrollmentSection: View {
 
             ForEach(enrolledHosts) { host in
                 enrollmentRow(
-                    icon: "server.rack",
+                    icon: .serverRack,
                     name: host.name,
                     detail: host.hostID
                 ) {
@@ -3746,18 +3743,18 @@ private struct LinkEnrollmentSection: View {
                     Button {
                         store.setDeviceRelayAllowed(device.id, true)
                     } label: {
-                        Label(device.name, systemImage: "iphone")
+                        Label(device.name, appIcon: .phone)
                     }
                 }
                 ForEach(directOnlyHosts) { host in
                     Button {
                         store.setHostLinkEnabled(host.hostID, true)
                     } label: {
-                        Label(host.name, systemImage: "server.rack")
+                        Label(host.name, appIcon: .serverRack)
                     }
                 }
             } label: {
-                Label("Add to Link…", systemImage: "plus")
+                Label("Add to Link…", appIcon: .plus)
             }
             .disabled(addCandidatesEmpty)
             .help(addCandidatesEmpty
@@ -3772,7 +3769,7 @@ private struct LinkEnrollmentSection: View {
     }
 
     private func enrollmentRow(
-        icon: String,
+        icon: AppIcon,
         name: String,
         detail: String,
         remove: @escaping () -> Void
@@ -3787,8 +3784,7 @@ private struct LinkEnrollmentSection: View {
                 .help("Take this device off Unpeel Link — it then connects only over your own network. Re-add it any time with \u{201C}Add to Link…\u{201D}.")
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 13))
+                AppIconView(icon: icon, size: 13)
                     .foregroundStyle(Theme.mutedForeground)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
@@ -3825,8 +3821,7 @@ private struct TestFlightIconView: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
             } else {
-                Image(systemName: "airplane")
-                    .font(.system(size: 34, weight: .semibold))
+                AppIconView(icon: .airplane, size: 34, weight: .semibold)
                     .foregroundStyle(Theme.accent)
             }
         }
@@ -3855,8 +3850,7 @@ struct PairingQRCodeView: View {
                     .padding(12)
             } else {
                 VStack(spacing: 6) {
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 34, weight: .regular))
+                    AppIconView(icon: .qrCode, size: 34)
                     Text("No Code")
                         .font(.system(size: 12, weight: .medium))
                 }
@@ -4183,7 +4177,7 @@ struct TranscriptsSettingsPanel: View {
 
 private struct SettingsNavRow: View {
     let title: String
-    var leadingIcon: ChromeIcon?
+    var leadingIcon: AppIcon?
     let isActive: Bool
     let action: () -> Void
 
@@ -4194,7 +4188,7 @@ private struct SettingsNavRow: View {
             HStack(spacing: 0) {
                 if let leadingIcon {
                     // .settings-leading: 18×18 slot, margin-right 6.
-                    ChromeIconView(icon: leadingIcon, size: 16)
+                    AppIconView(icon: leadingIcon, size: 16)
                         .frame(width: 18, height: 18)
                         .padding(.trailing, 6)
                 }

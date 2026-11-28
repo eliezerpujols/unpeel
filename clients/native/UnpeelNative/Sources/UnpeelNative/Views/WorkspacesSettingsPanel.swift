@@ -215,7 +215,7 @@ struct WorkspacesSettingsPanel: View {
                         Label(
                             RemoteHostFeature.pickerEnabled
                                 ? "Add Workspace…" : "New Workspace…",
-                            systemImage: "plus"
+                            appIcon: .plus
                         )
                     }
                     Spacer(minLength: 0)
@@ -262,7 +262,7 @@ struct WorkspacesSettingsPanel: View {
             }
 
             if isScoped(row) {
-                Image(systemName: "checkmark.circle.fill")
+                AppIconView(icon: .checkCircleFilled)
                     .foregroundStyle(Theme.accent)
             }
 
@@ -323,8 +323,7 @@ struct WorkspacesSettingsPanel: View {
         Menu {
             rowMenuItems(row)
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
+            AppIconView(icon: .more, size: 13, weight: .semibold)
                 .foregroundStyle(Theme.mutedForeground)
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
@@ -388,7 +387,7 @@ struct WorkspacesSettingsPanel: View {
 
     private func rowLabel(_ row: WorkspaceListRowModel) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: row.icon)
+            AppIconView(icon: row.icon)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
@@ -528,8 +527,7 @@ struct WorkspacesSettingsPanel: View {
     private var proRequiredSection: some View {
         Section {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 12, weight: .medium))
+                AppIconView(icon: .lockFilled, size: 12, weight: .medium)
                     .foregroundStyle(Theme.mutedForeground)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Extra workspaces require Unpeel Link")
@@ -651,7 +649,7 @@ struct WorkspacesSettingsPanel: View {
             id: WorkspaceListOrder.localKey(home: defaultHome.path),
             name: UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal",
             detail: defaultHome.path,
-            icon: "desktopcomputer",
+            icon: .desktop,
             badge: defaultIsCurrent ? "This instance" : defaultRunning ? "Running" : nil,
             home: normalizedDefault,
             // The default instance's tint lives in `.standard` (no UNPEEL_HOME).
@@ -680,7 +678,7 @@ struct WorkspacesSettingsPanel: View {
                 id: WorkspaceListOrder.localKey(home: record.home),
                 name: record.name,
                 detail: record.home,
-                icon: "desktopcomputer",
+                icon: .desktop,
                 badge: isCurrent ? "This instance" : isRunning ? "Running" : nil,
                 home: normalized,
                 tint: isCurrent ? store.appTint : localStoredTint(home: record.home),
@@ -700,7 +698,7 @@ struct WorkspacesSettingsPanel: View {
                 id: WorkspaceListOrder.localKey(home: currentHome),
                 name: URL(fileURLWithPath: currentHome).lastPathComponent,
                 detail: currentHome,
-                icon: "desktopcomputer",
+                icon: .desktop,
                 badge: "This instance",
                 home: currentHome,
                 tint: store.appTint,
@@ -742,7 +740,7 @@ struct WorkspacesSettingsPanel: View {
                 id: WorkspaceListOrder.sshKey(id: host.id),
                 name: host.name,
                 detail: "SSH · \(host.destination)",
-                icon: "terminal",
+                icon: .terminal,
                 badge: "Remote",
                 home: nil,
                 tint: RemoteWorkspaceTint.get(host.id),
@@ -752,18 +750,18 @@ struct WorkspacesSettingsPanel: View {
         return rows
     }
 
-    /// SF Symbol for a remote Host's advertised hardware kind
+    /// Icon for a remote Host's advertised hardware kind
     /// (`RemoteBootstrapSnapshot.hostDeviceKind`). Nil/unknown — including a
     /// paired host with no live bootstrap yet — falls back to the rack icon.
-    private static func hostDeviceIcon(kind: String?) -> String {
+    private static func hostDeviceIcon(kind: String?) -> AppIcon {
         switch kind {
-        case "macbook": return "laptopcomputer"
-        case "macMini": return "macmini"
-        case "macStudio": return "macstudio"
-        case "imac": return "desktopcomputer"
-        case "macPro": return "macpro.gen3"
-        case "linux": return "server.rack"
-        default: return "server.rack"
+        case "macbook": return .laptop
+        case "macMini": return .compactDesktop
+        case "macStudio": return .studioDesktop
+        case "imac": return .desktop
+        case "macPro": return .towerDesktop
+        case "linux": return .serverRack
+        default: return .serverRack
         }
     }
 
@@ -797,7 +795,7 @@ struct WorkspaceListRowModel: Identifiable {
     let id: String
     let name: String
     let detail: String
-    let icon: String
+    let icon: AppIcon
     let badge: String?
     let home: String?
     /// This workspace's stored App color, for the per-row color dot. Local

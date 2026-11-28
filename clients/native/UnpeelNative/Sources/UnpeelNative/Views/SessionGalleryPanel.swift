@@ -42,8 +42,7 @@ struct SessionGalleryButton: View {
                 revealOnOpen = nil
                 showingGallery.toggle()
             } label: {
-                Image(systemName: "photo.on.rectangle")
-                    .font(.system(size: ghost ? 10.5 : 11.5, weight: ghost ? .semibold : .medium))
+                AppIconView(icon: .gallery, size: ghost ? 10.5 : 11.5, weight: ghost ? .semibold : .medium)
                     .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: ghost ? 24 : 32, height: ghost ? 22 : 26)
                     .background(hovering && !ghost ? Theme.hoverRow.opacity(0.45) : .clear)
@@ -78,8 +77,7 @@ struct SessionGalleryButton: View {
                 screenshotMenu.onCapture = { mode in startCapture(mode) }
                 screenshotMenu.present()
             } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: ghost ? 8 : 9, weight: .semibold))
+                AppIconView(icon: .chevronDown, size: ghost ? 8 : 9, weight: .semibold)
                     .foregroundStyle(chevronHovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: ghost ? 16 : 25, height: ghost ? 22 : 26)
                     .background(chevronHovering && !ghost ? Theme.hoverRow.opacity(0.45) : .clear)
@@ -287,8 +285,7 @@ struct SessionGalleryPanel: View {
 
     private var emptyState: some View {
         VStack(spacing: 10) {
-            Image(systemName: "photo.on.rectangle")
-                .font(.system(size: 28, weight: .light))
+            AppIconView(icon: .gallery, size: 28, weight: .light)
                 .foregroundStyle(Theme.mutedForeground)
             Text("No images yet")
                 .font(.system(size: 12, weight: .medium))
@@ -310,8 +307,7 @@ struct SessionGalleryPanel: View {
                 Button {
                     closeDetail()
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
+                    AppIconView(icon: .chevronLeft, size: 11, weight: .semibold)
                         .foregroundStyle(Theme.foreground)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
@@ -347,8 +343,7 @@ struct SessionGalleryPanel: View {
                         .controlSize(.small)
                 } else {
                     VStack(spacing: 6) {
-                        Image(systemName: "arrow.down.doc")
-                            .font(.system(size: 26, weight: .light))
+                        AppIconView(icon: .fileDownload, size: 26, weight: .light)
                         Text((artifact.name as NSString).pathExtension.uppercased())
                             .font(.system(size: 11, weight: .semibold))
                     }
@@ -369,11 +364,11 @@ struct SessionGalleryPanel: View {
                         addToPrompt(artifact)
                     }
                 }
-                GalleryActionButton(title: "Reveal in Finder", systemImage: "magnifyingglass") {
+                GalleryActionButton(title: "Reveal in Finder", icon: .search) {
                     NSWorkspace.shared.activateFileViewerSelecting([artifact.url])
                 }
                 Spacer(minLength: 0)
-                GalleryActionButton(title: "Delete", systemImage: "trash", destructive: true) {
+                GalleryActionButton(title: "Delete", icon: .trash, destructive: true) {
                     delete(artifact)
                 }
             }
@@ -414,10 +409,10 @@ struct SessionGalleryPanel: View {
                         .foregroundStyle(Theme.mutedForeground)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    GalleryActionButton(title: "Undo", systemImage: "arrow.uturn.backward") {
+                    GalleryActionButton(title: "Undo", icon: .undo) {
                         if !arrows.isEmpty { arrows.removeLast() }
                     }
-                    GalleryActionButton(title: "Done", systemImage: "checkmark") {
+                    GalleryActionButton(title: "Done", icon: .check) {
                         arrowMode = false
                     }
                 }
@@ -428,25 +423,25 @@ struct SessionGalleryPanel: View {
                         .foregroundStyle(Theme.mutedForeground)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    GalleryActionButton(title: "Apply", systemImage: "checkmark") {
+                    GalleryActionButton(title: "Apply", icon: .check) {
                         applyCrop()
                     }
-                    GalleryActionButton(title: "Cancel", systemImage: "xmark") {
+                    GalleryActionButton(title: "Cancel", icon: .close) {
                         cropMode = false
                         cropSelection = nil
                     }
                 }
             } else {
                 HStack(spacing: 8) {
-                    GalleryActionButton(title: "Arrows", systemImage: "arrow.up.right") {
+                    GalleryActionButton(title: "Arrows", icon: .arrowUpRight) {
                         arrowMode = true
                     }
-                    GalleryActionButton(title: "Crop", systemImage: "crop") {
+                    GalleryActionButton(title: "Crop", icon: .crop) {
                         cropMode = true
                         cropSelection = nil
                     }
                     if !arrows.isEmpty {
-                        GalleryActionButton(title: "Clear markup", systemImage: "trash") {
+                        GalleryActionButton(title: "Clear markup", icon: .trash) {
                             arrows.removeAll()
                         }
                     }
@@ -576,24 +571,24 @@ struct SessionGalleryPanel: View {
             Button {
                 addToPrompt(artifact)
             } label: {
-                Label("Add to prompt", systemImage: "paperclip")
+                Label("Add to prompt", appIcon: .attachment)
             }
         }
         Button {
             open(artifact)
         } label: {
-            Label("Open", systemImage: "arrow.up.left.and.arrow.down.right")
+            Label("Open", appIcon: .expand)
         }
         Button {
             NSWorkspace.shared.activateFileViewerSelecting([artifact.url])
         } label: {
-            Label("Reveal in Finder", systemImage: "magnifyingglass")
+            Label("Reveal in Finder", appIcon: .search)
         }
         Divider()
         Button(role: .destructive) {
             delete(artifact)
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Delete", appIcon: .trash)
         }
     }
 
@@ -713,8 +708,7 @@ private struct GalleryTile: View {
                     .controlSize(.small)
             } else {
                 VStack(spacing: 4) {
-                    Image(systemName: "arrow.down.doc")
-                        .font(.system(size: 18, weight: .light))
+                    AppIconView(icon: .fileDownload, size: 18, weight: .light)
                     Text((artifact.name as NSString).pathExtension.uppercased())
                         .font(.system(size: 9, weight: .semibold))
                 }
@@ -736,7 +730,7 @@ private struct GalleryTile: View {
 /// Small bordered action button, matching the RestartRecommendedBar anatomy.
 private struct GalleryActionButton: View {
     let title: String
-    let systemImage: String
+    let icon: AppIcon
     var destructive = false
     let action: () -> Void
 
@@ -745,8 +739,7 @@ private struct GalleryActionButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconView(icon: icon, size: 10, weight: .semibold)
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
             }

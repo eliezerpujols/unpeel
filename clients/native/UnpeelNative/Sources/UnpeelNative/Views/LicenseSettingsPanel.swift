@@ -106,7 +106,7 @@ struct LinkLicenseSections: View {
     private func activeSection(_ payload: LicensePayload) -> some View {
         Section {
             HStack(spacing: 8) {
-                Image(systemName: "checkmark.seal.fill")
+                AppIconView(icon: .checkSealFilled)
                     .foregroundStyle(Theme.accent)
                 Text("Unpeel Link is active")
                     .font(.system(size: 13, weight: .semibold))
@@ -141,7 +141,7 @@ struct LinkLicenseSections: View {
     private func revokedSection(_ payload: LicensePayload) -> some View {
         Section {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                AppIconView(icon: .warningFilled)
                     .foregroundStyle(Theme.danger)
                 Text("This Unpeel Link key is no longer active")
                     .font(.system(size: 13, weight: .semibold))
@@ -168,8 +168,7 @@ struct LinkLicenseSections: View {
         Section {
             ForEach(Self.proFeatures, id: \.title) { feature in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: feature.icon)
-                        .font(.system(size: 12, weight: .medium))
+                    AppIconView(icon: feature.icon, size: 12, weight: .medium)
                         .foregroundStyle(Theme.accent)
                         .frame(width: 16)
                     VStack(alignment: .leading, spacing: 1) {
@@ -199,19 +198,19 @@ struct LinkLicenseSections: View {
         }
     }
 
-    private static let proFeatures: [(icon: String, title: String, detail: String)] = [
+    private static let proFeatures: [(icon: AppIcon, title: String, detail: String)] = [
         (
-            "antenna.radiowaves.left.and.right",
+            .antenna,
             "Unpeel Remote",
             "Reach your Macs from anywhere over an end-to-end encrypted relay."
         ),
         (
-            "iphone",
+            .phone,
             "iPhone remote control",
             "Pair the Unpeel iOS app to steer sessions from your phone."
         ),
         (
-            "person.2",
+            .people,
             "Workspaces",
             "Run separate Unpeel instances with their own sessions and settings."
         )

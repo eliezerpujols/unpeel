@@ -236,7 +236,7 @@ struct TitleBarView: View {
             // The value is resolved asynchronously and cached by the store.
             if let branch, !branch.isEmpty {
                 HStack(spacing: 3) {
-                    ChromeIconView(icon: branchIsWorktree ? .branch : .gitBranch, size: 12)
+                    AppIconView(icon: branchIsWorktree ? .branch : .gitBranch, size: 12)
                     Text(branch)
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)

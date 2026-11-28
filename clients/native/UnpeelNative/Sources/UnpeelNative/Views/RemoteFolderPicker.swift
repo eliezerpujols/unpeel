@@ -33,14 +33,14 @@ struct RemoteFolderPicker: View {
             Text("Select project folder").font(.headline)
             HStack {
                 Button { if let parent = page?.parent { load(parent) } } label: {
-                    Image(systemName: "arrow.up")
+                    AppIconView(icon: .arrowUp)
                 }.disabled(busy || page?.parent == nil).accessibilityLabel("Parent folder")
                 TextField("Folder path", text: $path).onSubmit { load(path) }
                 Button("Go") { load(path) }.disabled(busy)
             }
             List(entries) { entry in
                 Button { load(entry.path) } label: {
-                    Label(entry.name, systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading)
+                    Label(entry.name, appIcon: .folder).frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(.plain)
             }
             .overlay { if busy { ProgressView().controlSize(.small) } }

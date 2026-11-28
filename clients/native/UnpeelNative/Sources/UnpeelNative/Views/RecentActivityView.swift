@@ -130,8 +130,7 @@ struct RecentActivityView: View {
 
     private var emptyState: some View {
         VStack(spacing: 10) {
-            Image(systemName: "bell")
-                .font(.system(size: 30, weight: .medium))
+            AppIconView(icon: .bell, size: 30, weight: .medium)
                 .foregroundStyle(Theme.mutedForeground.opacity(0.7))
             Text("No recent activity")
                 .font(.system(size: 14, weight: .medium))

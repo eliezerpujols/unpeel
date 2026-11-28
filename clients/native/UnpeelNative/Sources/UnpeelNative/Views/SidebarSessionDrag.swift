@@ -3443,7 +3443,7 @@ private struct SidebarSessionDragCardView: View {
                 ).equatable()
             } else if let projectName = card.projectName {
                 HStack(spacing: 7) {
-                    ChromeIconView(
+                    AppIconView(
                         icon: card.projectExpanded ? .folderOpen : .folderClosed,
                         size: 16
                     )

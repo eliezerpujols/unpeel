@@ -55,6 +55,12 @@ package, binary reference, and licenses live under
 `clients/native/vendor/libghostty-spm/`. Its release cycle is independent
 of the Host library above.
 
+## macOS icons
+
+The Mac app bundles artwork derived from `@hugeicons/core-free-icons`
+4.4.0 (MIT). The [upstream license](clients/native/licenses/hugeicons-MIT.txt)
+is included in the app's third-party notices.
+
 ## Runtime marks
 
 `runtimes/<slug>/assets/icon.svg` are the marks of third-party agent CLIs

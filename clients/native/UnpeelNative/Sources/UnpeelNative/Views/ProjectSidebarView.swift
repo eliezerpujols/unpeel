@@ -146,8 +146,7 @@ struct ProjectSidebarView: View {
                     Button {
                         store.projectSidebarLauncher = nil
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
+                        AppIconView(icon: .close, size: 10, weight: .semibold)
                             .foregroundStyle(Theme.mutedForeground)
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())

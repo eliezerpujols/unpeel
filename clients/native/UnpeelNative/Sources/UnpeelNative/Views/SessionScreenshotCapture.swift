@@ -39,11 +39,11 @@ enum SessionScreenshotCapture {
             }
         }
 
-        var symbol: String {
+        var icon: AppIcon {
             switch self {
-            case .area: return "rectangle.dashed"
-            case .window: return "macwindow"
-            case .screen: return "display"
+            case .area: return .captureArea
+            case .window: return .macWindow
+            case .screen: return .display
             }
         }
 
@@ -147,12 +147,7 @@ final class SessionScreenshotMenuController: NSObject {
             )
             item.target = self
             item.representedObject = mode.rawValue
-            if let icon = NSImage(
-                systemSymbolName: mode.symbol,
-                accessibilityDescription: mode.title
-            ) {
-                item.image = icon
-            }
+            item.image = mode.icon.image()
             menu.addItem(item)
         }
 

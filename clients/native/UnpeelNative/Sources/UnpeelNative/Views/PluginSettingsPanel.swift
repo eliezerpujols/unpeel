@@ -149,7 +149,7 @@ struct PluginSettingsPanel: View {
                 .padding(20)
             HStack(spacing: 16) {
                 HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedForeground)
+                    AppIconView(icon: .search).foregroundStyle(Theme.mutedForeground)
                     TextField(searchPrompt, text: $search).textFieldStyle(.plain)
                 }
                 .padding(8)
@@ -163,7 +163,7 @@ struct PluginSettingsPanel: View {
             }
             .font(.system(size: 12)).padding(.horizontal, 20).padding(.bottom, 18)
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                Label(errorMessage, appIcon: .warning)
                     .font(.system(size: 12)).foregroundStyle(Theme.danger).textSelection(.enabled)
                     .padding(.horizontal, 20).padding(.bottom, 12)
             }
@@ -173,7 +173,7 @@ struct PluginSettingsPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5) {
                         if !canReorder {
-                            Label("Update Unpeel on this Host to reorder \(title.lowercased()).", systemImage: "info.circle")
+                            Label("Update Unpeel on this Host to reorder \(title.lowercased()).", appIcon: .infoCircle)
                                 .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
                         }
                         if !unconnectedAgents.isEmpty, canConnect, !bannerDismissed, search.isEmpty {
@@ -354,8 +354,7 @@ struct PluginSettingsPanel: View {
                 }
                 if hasDetails(item) {
                     Button { toggleExpanded(item.id) } label: {
-                        Image(systemName: expanded.contains(item.id) ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
+                        AppIconView(icon: expanded.contains(item.id) ? .chevronDown : .chevronRight, size: 10, weight: .semibold)
                             .frame(width: 18, height: 24)
                     }
                     .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground)
@@ -379,7 +378,7 @@ struct PluginSettingsPanel: View {
             if pendingIntegrations.contains(item.id) {
                 ProgressView().controlSize(.small).frame(width: 22, height: 24)
             } else if item.integrationInstalled {
-                Label("Integration installed", systemImage: "checkmark.circle")
+                Label("Integration installed", appIcon: .checkCircle)
                     .labelStyle(.iconOnly)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.mutedForeground)
@@ -427,7 +426,7 @@ struct PluginSettingsPanel: View {
     private var connectBanner: some View {
         let count = unconnectedAgents.count
         return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "sparkles").font(.system(size: 14)).foregroundStyle(Color.accentColor)
+            AppIconView(icon: .sparkles, size: 14).foregroundStyle(Color.accentColor)
                 .frame(width: 22, height: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(count == 1
@@ -445,7 +444,7 @@ struct PluginSettingsPanel: View {
                 .buttonStyle(.borderedProminent).controlSize(.small)
                 .disabled(!pendingIntegrations.isEmpty)
             Button { dismissBanner() } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 18, height: 24)
+                AppIconView(icon: .close, size: 10, weight: .semibold).frame(width: 18, height: 24)
             }
             .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground)
             .accessibilityLabel("Dismiss")
@@ -563,7 +562,7 @@ struct PluginSettingsPanel: View {
     /// choice under Appearance ▸ Open resources (one place for all openers).
     private var openersRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "arrow.up.forward.app").foregroundStyle(Theme.mutedForeground)
+            AppIconView(icon: .externalLink).foregroundStyle(Theme.mutedForeground)
             Text("Choose which plugin opens each file type under Appearance ▸ Open resources.")
                 .foregroundStyle(Theme.mutedForeground)
             Spacer(minLength: 8)
@@ -604,7 +603,7 @@ struct PluginSettingsPanel: View {
                             onSave: { value in save(RemotePresetPatch(presetID: command.id, command: value), itemID: item.id) },
                             onCancel: {}) { isHovering in
             Button { addCommand(to: item, after: command) } label: {
-                Image(systemName: "plus").font(.system(size: 10, weight: .medium)).frame(width: 18, height: 18)
+                AppIconView(icon: .plus, size: 10, weight: .medium).frame(width: 18, height: 18)
             }.help("Add another command below").disabled(!canEdit)
                 .opacity(isHovering ? 1 : 0)
                 .allowsHitTesting(isHovering)
@@ -642,7 +641,7 @@ struct PluginSettingsPanel: View {
                 }
             }, onCancel: { withAnimation(motion) { drafts.removeAll { $0.id == draft.id } } }) { _ in
                 Button { withAnimation(motion) { drafts.removeAll { $0.id == draft.id } } } label: {
-                    Image(systemName: "xmark").font(.system(size: 10)).frame(width: 18, height: 18)
+                    AppIconView(icon: .close, size: 10).frame(width: 18, height: 18)
                 }.help("Cancel new command")
             }
             .background(PluginDragExclusion(controller: drag))
@@ -656,7 +655,7 @@ struct PluginSettingsPanel: View {
     }
     private func quickButton(_ item: PluginSettingsItem) -> some View {
         Button { toggleQuick(item) } label: {
-            ChromeIconView(icon: .quickPreset, size: 15)
+            AppIconView(icon: .cursorClick, size: 15)
                 .foregroundStyle(quickValue(item) ? Color.accentColor : Theme.foreground.opacity(0.2))
                 .frame(width: 22, height: 22)
         }
@@ -686,7 +685,7 @@ struct PluginSettingsPanel: View {
     }
     private var customCommandRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "terminal").foregroundStyle(Theme.mutedForeground)
+            AppIconView(icon: .terminal).foregroundStyle(Theme.mutedForeground)
             TextField("Add custom command…", text: $customCommand).textFieldStyle(.plain).onSubmit(addCustomCommand)
             Button("Add", action: addCustomCommand).buttonStyle(.bordered).controlSize(.small)
                 .disabled(customCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPending("custom"))
@@ -745,7 +744,7 @@ struct PluginSettingsPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Theme.resizerLine).frame(height: 1)
             HStack(spacing: 10) {
-                Image(systemName: "terminal")
+                AppIconView(icon: .terminal)
                     .foregroundStyle(Theme.mutedForeground)
                 if let startingInstallation {
                     Text(startingInstallation).fontWeight(.medium)
@@ -764,11 +763,11 @@ struct PluginSettingsPanel: View {
                 Spacer()
                 Button {
                     runtime.requestImmediateRefresh()
-                } label: { Image(systemName: "arrow.clockwise") }
+                } label: { AppIconView(icon: .refresh) }
                 .help("Refresh installed \(title.lowercased())")
                 Button {
                     selectedInstallationID = nil
-                } label: { Image(systemName: "xmark") }
+                } label: { AppIconView(icon: .close) }
                 .disabled(startingInstallation != nil)
                 .help("Hide terminal — the session stays in your workspace")
                 .accessibilityLabel("Hide installation terminal")

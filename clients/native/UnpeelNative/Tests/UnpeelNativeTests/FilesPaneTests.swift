@@ -102,10 +102,10 @@ final class FilesPaneTests: XCTestCase {
         XCTAssertEqual(entries.map(\.name), ["src", "A.md", "b.swift"])
         XCTAssertNil(FileTreeListing.children(of: root.appendingPathComponent("missing").path))
 
-        XCTAssertEqual(FileTreeListing.symbol(for: entries[0], expanded: false), "folder")
-        XCTAssertEqual(FileTreeListing.symbol(for: entries[0], expanded: true), "folder.fill")
-        XCTAssertEqual(FileTreeListing.symbol(for: entries[1], expanded: false), "doc.plaintext")
-        XCTAssertEqual(FileTreeListing.symbol(for: entries[2], expanded: false), "swift")
+        XCTAssertEqual(FileTreeListing.icon(for: entries[0], expanded: false), .folder)
+        XCTAssertEqual(FileTreeListing.icon(for: entries[0], expanded: true), .folderExpanded)
+        XCTAssertEqual(FileTreeListing.icon(for: entries[1], expanded: false), .fileText)
+        XCTAssertEqual(FileTreeListing.icon(for: entries[2], expanded: false), .swiftFile)
     }
 
     // MARK: - Persistence (Mac-only companion file)

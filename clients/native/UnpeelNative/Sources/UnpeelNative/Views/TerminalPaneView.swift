@@ -171,7 +171,7 @@ private struct ProjectSidebarPinDropTarget: View {
                         )
                     )
                     .overlay {
-                        ChromeIconView(icon: .pushPin, size: 22)
+                        AppIconView(icon: .pushPin, size: 22)
                             .foregroundStyle(Theme.accent)
                             .opacity(state.isTargeted ? 1 : 0.55)
                             .offset(
@@ -1445,7 +1445,7 @@ struct TerminalPaneContainer: View {
                 if isAuxiliaryRegion, entry != nil {
                     // Panel membership mark: these panes are "pinned to the
                     // project sidebar" (the context-menu verb's counterpart).
-                    ChromeIconView(icon: .pushPin, size: 13)
+                    AppIconView(icon: .pushPin, size: 13)
                         .foregroundStyle(Theme.foreground.opacity(0.75))
                         .frame(width: 16, height: 16)
                         .padding(.leading, 4)
@@ -1809,7 +1809,7 @@ struct TerminalPaneContainer: View {
         PaneMoreMenuButton(makeMenu: { controller in
             paneMenu(for: pane, entry: entry, controller: controller)
         }) {
-            paneControlGlyph("ellipsis")
+            paneControlGlyph(.more)
         }
         .frame(width: 26, height: Theme.sessionRowHeight)
         .contentShape(Rectangle())
@@ -2031,9 +2031,8 @@ struct TerminalPaneContainer: View {
         }
     }
 
-    private func paneControlGlyph(_ systemName: String) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9, weight: .semibold))
+    private func paneControlGlyph(_ icon: AppIcon) -> some View {
+        AppIconView(icon: icon, size: 9, weight: .semibold)
             .foregroundStyle(Theme.foreground.opacity(0.75))
             .frame(width: 26, height: Theme.sessionRowHeight)
             .contentShape(Rectangle())
@@ -2222,7 +2221,7 @@ private struct PaneMoreMenuAnchor: NSViewRepresentable {
 /// Pane-header Split Pane control — one per direction, same actions as
 /// Session ▸ Split Pane Right (⌘D) / Split Pane Down (⌘⇧D).
 private struct PaneSplitButton: View {
-    let icon: ChromeIcon
+    let icon: AppIcon
     let help: String
     let label: String
     let action: () -> Void
@@ -2231,7 +2230,7 @@ private struct PaneSplitButton: View {
 
     var body: some View {
         Button(action: action) {
-            ChromeIconView(icon: icon, size: 14)
+            AppIconView(icon: icon, size: 14)
                 .foregroundStyle(
                     hovering
                         ? Theme.foreground
@@ -2265,8 +2264,7 @@ struct PaneFitToDesktopButton: View {
 
     var body: some View {
         Button(action: onRevert) {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 10.5, weight: .semibold))
+            AppIconView(icon: .expand, size: 10.5, weight: .semibold)
                 .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 24, height: 22)
                 .contentShape(Rectangle())

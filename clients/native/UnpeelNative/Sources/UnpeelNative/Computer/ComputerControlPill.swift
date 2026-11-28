@@ -64,7 +64,7 @@ final class ComputerControlPill {
 
     private func pill(_ state: State, setPaused: @escaping (Bool) -> Void) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: state.paused ? "pause.circle.fill" : "cursorarrow.rays")
+            AppIconView(icon: state.paused ? .pauseCircleFilled : .cursorClick)
                 .foregroundStyle(.orange)
             Text(state.message)
                 .font(.system(size: 13, weight: .semibold))
@@ -90,8 +90,7 @@ struct ComputerControlRowMark: View {
 
     var body: some View {
         if let activity = control.activity, activity.sessionID == sessionID || paneIDs.contains(activity.sessionID) {
-            Image(systemName: "cursorarrow.rays")
-                .font(.system(size: 11, weight: .semibold))
+            AppIconView(icon: .cursorClick, size: 11, weight: .semibold)
                 .foregroundStyle(.orange)
                 .help(activity.message)
                 .accessibilityLabel(activity.message)

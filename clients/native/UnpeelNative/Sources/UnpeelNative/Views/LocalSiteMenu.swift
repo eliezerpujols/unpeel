@@ -52,7 +52,7 @@ struct LocalSiteChip: View {
                     controller.present()
                 }
             } label: {
-                ChromeIconView(icon: .globe, size: 14)
+                AppIconView(icon: .globe, size: 14)
                     .foregroundStyle(leftHovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: 32, height: 26)
                     .background(leftHovering ? Theme.hoverRow : .clear)
@@ -76,8 +76,7 @@ struct LocalSiteChip: View {
                 controller.urls = urls
                 controller.present()
             } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                AppIconView(icon: .chevronDown, size: 9, weight: .semibold)
                     .foregroundStyle(rightHovering ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: 25, height: 26)
                     .background(rightHovering ? Theme.hoverRow : .clear)
@@ -119,7 +118,7 @@ struct ProjectLinkButton: View {
                 controller.present()
             }
         } label: {
-            ChromeIconView(icon: .globe, size: 12)
+            AppIconView(icon: .globe, size: 12)
                 .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
@@ -170,8 +169,7 @@ final class LocalSiteMenuController: NSObject {
             )
             item.target = self
             item.representedObject = url
-            // Template image, so the menu tints it like a system symbol.
-            item.image = ChromeIconStore.image(for: .globe)
+            item.image = AppIcon.globe.image()
             menu.addItem(item)
         }
         if !stoppable.isEmpty {
@@ -184,10 +182,7 @@ final class LocalSiteMenuController: NSObject {
                 )
                 item.target = self
                 item.representedObject = server.url
-                item.image = NSImage(
-                    systemSymbolName: "stop.circle",
-                    accessibilityDescription: nil
-                )
+                item.image = AppIcon.stopCircle.image()
                 menu.addItem(item)
             }
         }
@@ -208,7 +203,7 @@ final class LocalSiteMenuController: NSObject {
             DispatchQueue.main.async {
                 ToastCenter.shared.show(
                     stopped ? "Server stopped" : "Couldn't stop server",
-                    systemImage: stopped ? "stop.circle" : "exclamationmark.triangle"
+                    icon: stopped ? .stopCircle : .warning
                 )
             }
         }

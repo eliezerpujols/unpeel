@@ -173,8 +173,7 @@ struct RemoteScopeEmptySidebarView: View {
             SidebarLoadingPlaceholder()
         } else {
             VStack(spacing: 11) {
-                Image(systemName: emptyStateIcon)
-                    .font(.system(size: 24, weight: .light))
+                AppIconView(icon: emptyStateIcon, size: 24, weight: .light)
                     .foregroundStyle(presentation.tint)
                 Text(presentation.shortLabel == "Connected" ? hostName : presentation.shortLabel)
                     .font(.system(size: 13, weight: .semibold))
@@ -210,12 +209,12 @@ struct RemoteScopeEmptySidebarView: View {
         }
     }
 
-    private var emptyStateIcon: String {
+    private var emptyStateIcon: AppIcon {
         switch state {
-        case .repairRequired: return "exclamationmark.shield"
-        case .incompatible: return "exclamationmark.triangle"
-        case .failed: return "wifi.slash"
-        default: return "server.rack"
+        case .repairRequired: return .shieldWarning
+        case .incompatible: return .warning
+        case .failed: return .wifiOff
+        default: return .serverRack
         }
     }
 }
@@ -377,7 +376,7 @@ enum RemoteContentBannerPolicy {
 
 struct RemoteConnectionPresentation {
     struct Banner {
-        let icon: String
+        let icon: AppIcon
         let message: String
         let tint: Color
         let showsProgress: Bool
@@ -404,7 +403,7 @@ struct RemoteConnectionPresentation {
             isStale = hasSnapshot
             contentBanner = hasSnapshot
                 ? Banner(
-                    icon: "wifi.slash",
+                    icon: .wifiOff,
                     message: "Disconnected — showing the last known Host state.",
                     tint: Theme.mutedForeground,
                     showsProgress: false
@@ -418,7 +417,7 @@ struct RemoteConnectionPresentation {
             isStale = hasSnapshot
             contentBanner = hasSnapshot
                 ? Banner(
-                    icon: "arrow.clockwise",
+                    icon: .refresh,
                     message: "Connecting — showing the last known Host state.",
                     tint: Theme.accent,
                     showsProgress: true
@@ -438,7 +437,7 @@ struct RemoteConnectionPresentation {
             showsProgress = true
             isStale = hasSnapshot
             contentBanner = Banner(
-                icon: "arrow.clockwise",
+                icon: .refresh,
                 message: "Connection interrupted — reconnecting while the last known state stays visible.",
                 tint: Theme.attention,
                 showsProgress: true
@@ -450,7 +449,7 @@ struct RemoteConnectionPresentation {
             showsProgress = false
             isStale = hasSnapshot
             contentBanner = Banner(
-                icon: "exclamationmark.shield",
+                icon: .shieldWarning,
                 message: "This pairing is no longer valid. Pair the Host again before sending input.",
                 tint: Theme.danger,
                 showsProgress: false
@@ -462,7 +461,7 @@ struct RemoteConnectionPresentation {
             showsProgress = false
             isStale = hasSnapshot
             contentBanner = Banner(
-                icon: "exclamationmark.triangle",
+                icon: .warning,
                 message: "This Host uses an incompatible protocol. Update Unpeel on both devices.",
                 tint: Theme.danger,
                 showsProgress: false
@@ -475,7 +474,7 @@ struct RemoteConnectionPresentation {
             isStale = hasSnapshot
             contentBanner = hasSnapshot
                 ? Banner(
-                    icon: "wifi.slash",
+                    icon: .wifiOff,
                     message: "Host offline — showing the last known state.",
                     tint: Theme.danger,
                     showsProgress: false
@@ -515,8 +514,7 @@ struct RemoteHostConnectionBanner: View {
                         .controlSize(.small)
                         .tint(banner.tint)
                 } else {
-                    Image(systemName: banner.icon)
-                        .font(.system(size: 11, weight: .semibold))
+                    AppIconView(icon: banner.icon, size: 11, weight: .semibold)
                         .foregroundStyle(banner.tint)
                 }
                 Text(banner.message)
@@ -561,12 +559,10 @@ struct RemoteTerminalPreparingView: View {
     var body: some View {
         VStack(spacing: 10) {
             if case .repairRequired = state {
-                Image(systemName: "exclamationmark.shield")
-                    .font(.system(size: 25, weight: .light))
+                AppIconView(icon: .shieldWarning, size: 25, weight: .light)
                     .foregroundStyle(Theme.danger)
             } else if case .incompatible = state {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 25, weight: .light))
+                AppIconView(icon: .warning, size: 25, weight: .light)
                     .foregroundStyle(Theme.danger)
             } else {
                 ProgressView()
@@ -611,7 +607,7 @@ struct HostServiceStatusBanner: View {
                 }
             case .unavailable:
                 row(
-                    icon: "exclamationmark.triangle",
+                    icon: .warning,
                     message: "Host service unavailable — terminals cannot be created until it answers.",
                     tint: Theme.danger,
                     showsProgress: false,
@@ -637,7 +633,7 @@ struct HostServiceStatusBanner: View {
     }
 
     private func row(
-        icon: String?,
+        icon: AppIcon?,
         message: String,
         tint: Color,
         showsProgress: Bool,
@@ -649,8 +645,7 @@ struct HostServiceStatusBanner: View {
                     .controlSize(.small)
                     .tint(tint)
             } else if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
+                AppIconView(icon: icon, size: 11, weight: .semibold)
                     .foregroundStyle(tint)
             }
             Text(message)
