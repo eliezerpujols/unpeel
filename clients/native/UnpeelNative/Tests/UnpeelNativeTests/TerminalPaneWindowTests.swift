@@ -26,10 +26,8 @@ struct TerminalPaneWindowTests {
     private func configure(_ window: NSWindow) {
         window.isReleasedWhenClosed = false
         window.contentView = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-        // AppKit does not deliver mouse events to unordered windows. Keep
-        // this one offscreen and behind the user's windows without focusing it.
-        window.setFrameOrigin(CGPoint(x: -10000, y: -10000))
-        window.orderBack(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        #expect(!window.isVisible)
     }
 
     private func pane(remote: Bool) -> NSView & TerminalPaneActivating {
@@ -59,6 +57,24 @@ struct TerminalPaneWindowTests {
             windowNumber: window.windowNumber, context: nil,
             eventNumber: 1, clickCount: 1, pressure: 1
         ))
+    }
+
+    private func send(_ event: NSEvent, through window: TerminalPaneWindow) {
+        #expect(!window.isVisible)
+        #expect(event.window === window)
+        // AppKit skips dispatch to unordered windows. Exercise the window's
+        // routing with a local receiver in place of AppKit's normal delivery.
+        window.dispatchEvent(event) { delivered in
+            #expect(delivered === event)
+            guard let content = window.contentView,
+                  let receiver = content.hitTest(delivered.locationInWindow) as? MouseReceiver else { return }
+            switch delivered.type {
+            case .leftMouseDown: receiver.mouseDown(with: delivered)
+            case .rightMouseDown: receiver.rightMouseDown(with: delivered)
+            case .otherMouseDown: receiver.otherMouseDown(with: delivered)
+            default: break
+            }
+        }
     }
 
     @Test(arguments: [false, true])
@@ -112,12 +128,12 @@ struct TerminalPaneWindowTests {
 
         for type in [NSEvent.EventType.leftMouseDown, .rightMouseDown, .otherMouseDown] {
             let press = try event(in: window, type: type)
-            window.sendEvent(press)
+            send(press, through: window)
             #expect(receiver.received.last === press)
             #expect(activations == receiver.received.count)
         }
         #expect(activations == 3)
-        window.sendEvent(try event(in: window, type: .mouseMoved))
+        send(try event(in: window, type: .mouseMoved), through: window)
         #expect(activations == 3)
     }
 
@@ -140,13 +156,13 @@ struct TerminalPaneWindowTests {
         onActivate(current) { currentActivations += 1 }
         window.contentView?.addSubview(old)
         window.contentView?.addSubview(current)
-        window.sendEvent(try event(in: window))
+        send(try event(in: window), through: window)
         #expect(oldActivations == 0)
         #expect(currentActivations == 1)
 
         old.removeFromSuperview()
         current.isHidden = true
-        window.sendEvent(try event(in: window))
+        send(try event(in: window), through: window)
         #expect(currentActivations == 1)
         current.isHidden = false
 
@@ -154,14 +170,14 @@ struct TerminalPaneWindowTests {
         // clicks; the terminal below must not change focus.
         let overlay = MouseReceiver(frame: current.frame)
         window.contentView?.addSubview(overlay)
-        window.sendEvent(try event(in: window))
+        send(try event(in: window), through: window)
         #expect(overlay.received.count == 1)
         #expect(currentActivations == 1)
 
         overlay.removeFromSuperview()
-        window.sendEvent(try event(in: window, location: CGPoint(x: 350, y: 250)))
+        send(try event(in: window, location: CGPoint(x: 350, y: 250)), through: window)
         #expect(currentActivations == 1)
-        window.sendEvent(try event(in: window))
+        send(try event(in: window), through: window)
         #expect(currentActivations == 2)
         #expect(oldActivations == 0)
     }

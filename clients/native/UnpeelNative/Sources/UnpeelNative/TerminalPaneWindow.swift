@@ -12,6 +12,10 @@ protocol TerminalPaneActivating: AnyObject {
 /// the view update and can repeatedly activate panes during a workspace swap.
 final class TerminalPaneWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
+        dispatchEvent(event, deliver: super.sendEvent)
+    }
+
+    func dispatchEvent(_ event: NSEvent, deliver: (NSEvent) -> Void) {
         if event.window === self, attachedSheet == nil,
            event.type == .leftMouseDown
             || event.type == .rightMouseDown
@@ -34,6 +38,6 @@ final class TerminalPaneWindow: NSWindow {
         }
         // Preserve the original event and normal terminal mouse handling,
         // including selection, context menus, command-click, and file drags.
-        super.sendEvent(event)
+        deliver(event)
     }
 }

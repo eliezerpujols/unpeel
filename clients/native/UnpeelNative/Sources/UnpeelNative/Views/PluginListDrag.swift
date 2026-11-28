@@ -36,6 +36,13 @@ final class PluginListDragController: ObservableObject {
     private var enabled = false
     private var preview: ((String) -> AnyView)?
     private var commit: (([String]) -> Void)?
+    private let presentCard: (NSPanel, NSWindow) -> Void
+
+    init(presentCard: @escaping (NSPanel, NSWindow) -> Void = { card, parent in
+        card.order(.above, relativeTo: parent.windowNumber)
+    }) {
+        self.presentCard = presentCard
+    }
 
     func bind(view: NSView, ids: [String], enabled: Bool,
               preview: @escaping (String) -> AnyView, commit: @escaping ([String]) -> Void) {
@@ -181,7 +188,7 @@ final class PluginListDragController: ObservableObject {
         floating.contentView = host
         card = floating; cardState = state
         draggedID = press.id
-        floating.order(.above, relativeTo: window.windowNumber)
+        presentCard(floating, window)
         withAnimation(SidebarMotion.reduceMotion ? nil : SidebarSessionDragController.liftAnimation) {
             state.lifted = true
         }

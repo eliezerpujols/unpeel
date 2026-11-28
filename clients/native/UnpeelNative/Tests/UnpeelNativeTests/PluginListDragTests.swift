@@ -15,7 +15,15 @@ final class PluginListDragTests: XCTestCase {
         window.isReleasedWhenClosed = false
         let container = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 500))
         window.contentView = container
-        let controller = PluginListDragController()
+        var liftedSizes: [NSSize] = []
+        let controller = PluginListDragController { card, parent in
+            XCTAssertIdentical(parent, window)
+            XCTAssertFalse(parent.isVisible)
+            XCTAssertFalse(card.isVisible)
+            card.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(card.contentView?.frame.size, card.frame.size)
+            liftedSizes.append(card.frame.size)
+        }
         let ids = ["claude", "codex", "markdown"]
         var commits: [[String]] = []
         controller.bind(view: container, ids: ids, enabled: true,
@@ -60,5 +68,6 @@ final class PluginListDragTests: XCTestCase {
         XCTAssertEqual(controller.targetIndex, 0)
         controller.endDrag(cancelled: true)
         XCTAssertEqual(commits.count, 1, "Escape must not change the saved order")
+        XCTAssertEqual(liftedSizes, [NSSize(width: 680, height: 192), NSSize(width: 680, height: 166)])
     }
 }
