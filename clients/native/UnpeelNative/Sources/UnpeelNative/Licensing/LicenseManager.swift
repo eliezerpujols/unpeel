@@ -192,6 +192,15 @@ final class LicenseManager: ObservableObject {
         loadStoredLicenseFromKeychain()
     }
 
+    /// Test/preview seam: show a fake license state without touching
+    /// Keychain or the license server. Only honored where the in-memory
+    /// Keychain is active (XCTest, `UNPEEL_KEYCHAIN=memory`).
+    func setStateForTesting(_ state: LicenseState) {
+        guard KeychainEnvironment.usesMemoryStore else { return }
+        licenseStateGeneration += 1
+        self.state = state
+    }
+
     private func loadStoredLicenseFromKeychain() {
         let loadGeneration = licenseStateGeneration
         Task.detached(priority: .utility) { [weak self] in

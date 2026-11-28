@@ -110,26 +110,22 @@ final class MobileE2EKeychainStore: MobileE2EKeyStoring {
     }
 
     func save(_ key: Data, deviceID: String) throws {
-        let query = baseQuery(account: scopedAccount(deviceID: deviceID))
-        let update = SecItemUpdate(
-            query as CFDictionary,
-            [kSecValueData as String: key] as CFDictionary
+        let status = Keychain.current.upsert(
+            service: service,
+            account: scopedAccount(deviceID: deviceID),
+            data: key,
+            accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         )
-        if update == errSecSuccess { return }
-        guard update == errSecItemNotFound else { throw MobileRemoteError(500, "keychain update failed") }
-        var add = query
-        add[kSecValueData as String] = key
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else {
+        guard status == errSecSuccess else {
             throw MobileRemoteError(500, "keychain save failed")
         }
     }
 
     func delete(deviceID: String) {
-        SecItemDelete(baseQuery(account: scopedAccount(deviceID: deviceID)) as CFDictionary)
+        _ = Keychain.current.delete(service: service, account: scopedAccount(deviceID: deviceID))
         // Also drop the legacy bare-deviceID item; deleting a missing item
         // is a no-op, and revocation should leave no copy behind.
-        SecItemDelete(baseQuery(account: deviceID) as CFDictionary)
+        _ = Keychain.current.delete(service: service, account: deviceID)
     }
 
     private func scopedAccount(deviceID: String) -> String {
@@ -137,20 +133,7 @@ final class MobileE2EKeychainStore: MobileE2EKeyStoring {
     }
 
     private func loadData(account: String) -> Data? {
-        var query = baseQuery(account: account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return result as? Data
-    }
-
-    private func baseQuery(account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
+        Keychain.current.copy(service: service, account: account)
     }
 }
 

@@ -55,49 +55,28 @@ protocol SSHHostSecretStoring {
 struct KeychainSSHHostSecretStore: SSHHostSecretStoring {
     private static let service = "com.unpeel.native.ssh-host"
 
-    private func query(account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: account,
-        ]
-    }
-
     func save(_ secret: String, account: String) throws {
         guard let data = secret.data(using: .utf8) else {
             throw RemoteHostCredentialError.encoding
         }
-        let base = query(account: account)
-        let updateStatus = SecItemUpdate(
-            base as CFDictionary,
-            [kSecValueData as String: data] as CFDictionary
+        let status = Keychain.current.upsert(
+            service: Self.service,
+            account: account,
+            data: data,
+            accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         )
-        if updateStatus == errSecSuccess { return }
-        guard updateStatus == errSecItemNotFound else {
-            throw RemoteHostCredentialError.keychain(updateStatus)
-        }
-        var insert = base
-        insert[kSecValueData as String] = data
-        insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(insert as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw RemoteHostCredentialError.keychain(status)
         }
     }
 
     func load(account: String) -> String? {
-        var lookup = query(account: account)
-        lookup[kSecReturnData as String] = true
-        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data
-        else { return nil }
-        return String(data: data, encoding: .utf8)
+        Keychain.current.copy(service: Self.service, account: account)
+            .flatMap { String(data: $0, encoding: .utf8) }
     }
 
     func delete(account: String) {
-        SecItemDelete(query(account: account) as CFDictionary)
+        _ = Keychain.current.delete(service: Self.service, account: account)
     }
 }
 
@@ -173,49 +152,28 @@ enum SSHHostSetupError: LocalizedError {
 struct KeychainRemoteHostCredentialStore: RemoteHostCredentialStoring {
     private static let service = "com.unpeel.native.remote-host"
 
-    private func query(account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: account,
-        ]
-    }
-
     func save(_ credentials: RemoteHostCredentials, account: String) throws {
         guard let data = try? JSONEncoder().encode(credentials) else {
             throw RemoteHostCredentialError.encoding
         }
-        let base = query(account: account)
-        let updateStatus = SecItemUpdate(
-            base as CFDictionary,
-            [kSecValueData as String: data] as CFDictionary
+        let status = Keychain.current.upsert(
+            service: Self.service,
+            account: account,
+            data: data,
+            accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         )
-        if updateStatus == errSecSuccess { return }
-        guard updateStatus == errSecItemNotFound else {
-            throw RemoteHostCredentialError.keychain(updateStatus)
-        }
-        var insert = base
-        insert[kSecValueData as String] = data
-        insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(insert as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw RemoteHostCredentialError.keychain(status)
         }
     }
 
     func load(account: String) -> RemoteHostCredentials? {
-        var lookup = query(account: account)
-        lookup[kSecReturnData as String] = true
-        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data
-        else { return nil }
-        return try? JSONDecoder().decode(RemoteHostCredentials.self, from: data)
+        Keychain.current.copy(service: Self.service, account: account)
+            .flatMap { try? JSONDecoder().decode(RemoteHostCredentials.self, from: $0) }
     }
 
     func delete(account: String) {
-        SecItemDelete(query(account: account) as CFDictionary)
+        _ = Keychain.current.delete(service: Self.service, account: account)
     }
 }
 

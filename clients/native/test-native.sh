@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Native app unit suite: builds the debug bridge from this tree, then runs
-# `swift test` in clients/native/UnpeelNative under a WindowServer guard.
+# `swift test` in clients/native/UnpeelNative under a WindowServer guard,
+# with the in-memory Keychain (UNPEEL_KEYCHAIN=memory).
 # The Swift conformance tests read
 # the protocol contracts from this checkout's protocol/ directory (walking up
 # from their own file; UNPEEL_PROTOCOL_DIR overrides), and the runtime catalog
@@ -10,4 +11,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 "$HERE/build-rust-bridge.sh" debug
 cd "$HERE/UnpeelNative"
+# Never touch the login Keychain from tests (XCTest also selects the
+# in-memory store on its own; this covers helpers the suite spawns).
+export UNPEEL_KEYCHAIN=memory
 exec swift "$HERE/tools/guard-test-windows.swift" "$@"
