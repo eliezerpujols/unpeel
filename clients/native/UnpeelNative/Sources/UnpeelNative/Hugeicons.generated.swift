@@ -7,18 +7,24 @@ enum AppIcon: String, CaseIterable, Sendable {
     case antenna
     case appBadge
     case archive
+    case arrowDown
+    case arrowRight
     case arrowRightSquare
     case arrowUp
     case arrowUpRight
     case attachment
     case back
     case bell
+    case bellOff
     case bookClosed
     case braces
     case branch
     case broadcast
+    case calendarAdd
+    case camera
     case captureArea
     case check
+    case checkAll
     case checkCircle
     case checkCircleFilled
     case checkSeal
@@ -33,15 +39,24 @@ enum AppIcon: String, CaseIterable, Sendable {
     case cloud
     case code
     case collapseAll
+    case command
     case compactDesktop
+    case copy
     case crop
     case cursor
     case cursorClick
     case database
     case desktop
     case display
+    case dragOrder
+    case edit
+    case emoji
+    case equalize
+    case exit
     case expand
     case externalLink
+    case eye
+    case eyeOff
     case file
     case fileBraces
     case fileDownload
@@ -55,25 +70,36 @@ enum AppIcon: String, CaseIterable, Sendable {
     case folderClosed
     case folderExpanded
     case folderOpen
+    case folders
     case gallery
     case gear
     case gitBranch
     case globe
     case hammer
+    case help
+    case history
+    case idCard
     case infoCircle
     case key
     case laptop
+    case layers
     case layersAdd
     case lock
     case lockFilled
     case macWindow
+    case mail
+    case mailOpen
+    case minimize
     case minusCircle
     case mobile
     case more
+    case moveFolder
     case orchestrator
     case package
+    case paintBucket
     case paintbrush
     case paneUnpin
+    case paste
     case pauseCircleFilled
     case people
     case personConnected
@@ -81,14 +107,18 @@ enum AppIcon: String, CaseIterable, Sendable {
     case photo
     case pin
     case pinSlash
+    case playCircle
     case plus
     case plusBold
     case plusCircle
     case projectSidebar
     case pushPin
     case qrCode
+    case redo
     case refresh
+    case scissors
     case search
+    case selectAll
     case serverRack
     case settings
     case settingsAdvanced
@@ -108,10 +138,12 @@ enum AppIcon: String, CaseIterable, Sendable {
     case settingsWorktrees
     case shieldWarning
     case sidebarToggle
+    case sort
     case sparkles
     case splitPane
     case splitPaneDown
     case splitPanes
+    case star
     case stop
     case stopCircle
     case studioDesktop
@@ -380,6 +412,70 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.cancel01)
         case .closeCircleFilled:
             return .init(strokes: ##""##, fill: ##"<path d="M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF"/>"##, cutout: ##"<path d="M14.9994 15L12 12.0003M12 12.0003L9 9M12 12.0003L9.00064 15M12 12.0003L15 9" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3"/>"##)
+        case .edit:
+            return .init(strokes: HugeiconsGlyph.pencilEdit01)
+        case .paintBucket:
+            return .init(strokes: HugeiconsGlyph.paintBucket)
+        case .sort:
+            return .init(strokes: HugeiconsGlyph.sorting01)
+        case .history:
+            return .init(strokes: HugeiconsGlyph.history)
+        case .calendarAdd:
+            return .init(strokes: HugeiconsGlyph.calendarPlus)
+        case .dragOrder:
+            return .init(strokes: HugeiconsGlyph.dragDropVertical)
+        case .moveFolder:
+            return .init(strokes: HugeiconsGlyph.folderMoveTo)
+        case .mailOpen:
+            return .init(strokes: HugeiconsGlyph.mailOpen)
+        case .mail:
+            return .init(strokes: HugeiconsGlyph.mail01)
+        case .checkAll:
+            return .init(strokes: HugeiconsGlyph.tickDouble01)
+        case .bellOff:
+            return .init(strokes: HugeiconsGlyph.notificationOff01)
+        case .playCircle:
+            return .init(strokes: HugeiconsGlyph.playCircle)
+        case .copy:
+            return .init(strokes: HugeiconsGlyph.copy01)
+        case .idCard:
+            return .init(strokes: HugeiconsGlyph.idCard)
+        case .emoji:
+            return .init(strokes: HugeiconsGlyph.smile)
+        case .star:
+            return .init(strokes: HugeiconsGlyph.star)
+        case .folders:
+            return .init(strokes: HugeiconsGlyph.folderLibrary)
+        case .eyeOff:
+            return .init(strokes: HugeiconsGlyph.eyeOff)
+        case .eye:
+            return .init(strokes: HugeiconsGlyph.eye)
+        case .exit:
+            return .init(strokes: HugeiconsGlyph.squareArrowRightExit)
+        case .equalize:
+            return .init(strokes: HugeiconsGlyph.squareEqual)
+        case .command:
+            return .init(strokes: HugeiconsGlyph.command)
+        case .camera:
+            return .init(strokes: HugeiconsGlyph.camera01)
+        case .redo:
+            return .init(strokes: HugeiconsGlyph.redo02)
+        case .scissors:
+            return .init(strokes: HugeiconsGlyph.scissors)
+        case .paste:
+            return .init(strokes: HugeiconsGlyph.clipboardPaste)
+        case .selectAll:
+            return .init(strokes: HugeiconsGlyph.select01)
+        case .minimize:
+            return .init(strokes: HugeiconsGlyph.minimizeScreen)
+        case .layers:
+            return .init(strokes: HugeiconsGlyph.layers01)
+        case .help:
+            return .init(strokes: HugeiconsGlyph.helpCircle)
+        case .arrowRight:
+            return .init(strokes: HugeiconsGlyph.arrowRight02)
+        case .arrowDown:
+            return .init(strokes: HugeiconsGlyph.arrowDown02)
         }
     }
 }
@@ -421,6 +517,11 @@ private enum HugeiconsGlyph {
     <path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let arrowDown02 = ##"""
+    <path d="M12 18.502V5.00195" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18 13.002C18 13.002 13.5811 19.0019 12 19.002C10.4188 19.002 6 13.002 6 13.002" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let arrowExpandDiagonal02 = ##"""
     <path d="M16 8L7.99999 16M6.99999 3.23663C6.24939 3.22596 3.7637 2.70959 3.2366 3.23663C2.7096 3.76367 3.226 6.24941 3.2366 7M20.7634 17C20.774 17.7506 21.2904 20.2363 20.7634 20.7634C20.2363 21.2904 17.7506 20.774 17 20.7634M9.00256 9.00714L3.61682 3.62135M20.374 20.374L14.9883 14.9882" stroke-linecap="round" stroke-linejoin="round"/>
     """##
@@ -442,6 +543,11 @@ private enum HugeiconsGlyph {
 
     static let arrowRight01 = ##"""
     <path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let arrowRight02 = ##"""
+    <path d="M18.5 12L4.99997 12" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M13 18C13 18 19 13.5811 19 12C19 10.4188 13 6 13 6" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let arrowUp01 = ##"""
@@ -476,6 +582,19 @@ private enum HugeiconsGlyph {
     <path d="M16 3C16.4645 3 16.6968 3 16.8911 3.03078C17.9608 3.20021 18.7998 4.03918 18.9692 5.10891C19 5.30325 19 5.5355 19 6L19 10C19 11.1046 19.8954 12 21 12C19.8959 11.9982 19 12.8928 19 13.9968V18C19 18.4645 19 18.6968 18.9692 18.8911C18.7998 19.9608 17.9608 20.7998 16.8911 20.9692C16.6968 21 16.4645 21 16 21" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let calendarPlus = ##"""
+    <path d="M16 18.995H22M18.995 22L18.995 16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16 2V6M8 2V6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M3 10H21" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M21 13C21 9.22876 21 6.34315 19.8284 5.17157C18.6569 4 16.7712 4 13 4H11C7.22876 4 5.34315 4 4.17157 5.17157C3 6.34315 3 8.22876 3 12V14C3 17.7712 3 19.6569 4.17157 20.8284C5.34315 22 7.22876 22 11 22H14" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let camera01 = ##"""
+    <path d="M12.6974 3.5H11.303C10.5884 3.5 10.2311 3.5 9.91067 3.612C9.71499 3.68039 9.53113 3.77879 9.36568 3.90367C9.09474 4.10816 8.89655 4.40544 8.50018 5L8.50017 5.00001C8.29717 5.30453 7.99794 5.75337 7.87867 5.87871C7.58314 6.18927 7.19563 6.39666 6.77329 6.47029C6.60284 6.5 6.41985 6.5 6.05387 6.5C5.07379 6.5 4.58376 6.5 4.18307 6.61342C3.18074 6.89716 2.39734 7.68055 2.1136 8.68289C2.00018 9.08357 2.00018 9.57361 2.00018 10.5537V14.5C2.00018 17.3284 2.00018 18.7426 2.87886 19.6213C3.75754 20.5 5.17176 20.5 8.00018 20.5H16.0002C18.8286 20.5 20.2428 20.5 21.1215 19.6213C22.0002 18.7426 22.0002 17.3284 22.0002 14.5V10.5537C22.0002 9.57361 22.0002 9.08357 21.8868 8.68289C21.603 7.68055 20.8196 6.89716 19.8173 6.61342C19.4166 6.5 18.9266 6.5 17.9465 6.5C17.5805 6.5 17.3975 6.5 17.2271 6.47029C16.8047 6.39666 16.4172 6.18927 16.1217 5.87871C16.0024 5.75336 15.7032 5.30451 15.5002 5C15.1038 4.40544 14.9056 4.10816 14.6347 3.90367C14.4692 3.77879 14.2854 3.68039 14.0897 3.612C13.7693 3.5 13.412 3.5 12.6974 3.5Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16.0002 13C16.0002 15.2091 14.2093 17 12.0002 17C9.79104 17 8.00018 15.2091 8.00018 13C8.00018 10.7909 9.79104 9 12.0002 9C14.2093 9 16.0002 10.7909 16.0002 13Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19.1252 9.5H19.0002M19.2502 9.5C19.2502 9.63807 19.1383 9.75 19.0002 9.75C18.8621 9.75 18.7502 9.63807 18.7502 9.5C18.7502 9.36193 18.8621 9.25 19.0002 9.25C19.1383 9.25 19.2502 9.36193 19.2502 9.5Z" stroke-linecap="round"/>
+    """##
+
     static let cancel01 = ##"""
     <path d="M18.9991 19L5 5.00098" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M19 5L5.00092 18.999" stroke-linecap="round" stroke-linejoin="round"/>
@@ -491,6 +610,13 @@ private enum HugeiconsGlyph {
     <path d="M8 12.5L10.5 15L16 9" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let clipboardPaste = ##"""
+    <path d="M19.502 13.0005H10.502" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M17.502 10.0005C17.502 10.0005 20.5019 12.21 20.502 13.0005C20.502 13.7911 17.502 16.0005 17.502 16.0005" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M13.998 2.00049H8.99805C8.16962 2.00049 7.49805 2.67206 7.49805 3.50049C7.49805 4.32892 8.16962 5.00049 8.99805 5.00049H13.998C14.8265 5.00049 15.498 4.32892 15.498 3.50049C15.498 2.67206 14.8265 2.00049 13.998 2.00049Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M15.4981 3.50049C17.0515 3.5473 17.9781 3.72056 18.6194 4.36185C19.1913 4.93377 19.391 5.73255 19.4607 7.00049M7.49795 3.50049C5.94456 3.5473 5.01802 3.72056 4.37673 4.36184C3.49805 5.24053 3.49805 6.65474 3.49806 9.48318L3.49805 16C3.49805 18.8284 3.49806 20.2426 4.37674 21.1213C5.25541 22 6.66963 22 9.49805 22L13.498 22C16.3265 22 17.7407 22 18.6194 21.1213C19.1092 20.6315 19.3259 19.9753 19.4219 19.0005" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let cloud = ##"""
     <path d="M17.4776 10.0001C17.485 10 17.4925 10 17.5 10C19.9853 10 22 12.0147 22 14.5C22 16.9853 19.9853 19 17.5 19H7C4.23858 19 2 16.7614 2 14C2 11.4003 3.98398 9.26407 6.52042 9.0227M17.4776 10.0001C17.4924 9.83536 17.5 9.66856 17.5 9.5C17.5 6.46243 15.0376 4 12 4C9.12324 4 6.76233 6.20862 6.52042 9.0227M17.4776 10.0001C17.3753 11.1345 16.9286 12.1696 16.2428 13M6.52042 9.0227C6.67826 9.00768 6.83823 9 7 9C8.12582 9 9.16474 9.37209 10.0005 10" stroke-linecap="round" stroke-linejoin="round"/>
     """##
@@ -499,6 +625,14 @@ private enum HugeiconsGlyph {
     <path d="M15 4L9 20" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M5.99997 16C5.99997 16 2.00001 13.054 2 12C1.99999 10.9459 6 8 6 8" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M18 8C18 8 22 10.946 22 12C22 13.0541 18 16 18 16" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let command = ##"""
+    <path d="M15 9V15H9V9H15Z" stroke-linejoin="round"/>
+    <path d="M15 15H18C19.6569 15 21 16.3431 21 18C21 19.6569 19.6569 21 18 21C16.3431 21 15 19.6569 15 18V15Z" stroke-linejoin="round"/>
+    <path d="M9 15.002H6C4.34315 15.002 3 16.3451 3 18.002C3 19.6588 4.34315 21.002 6 21.002C7.65685 21.002 9 19.6588 9 18.002V15.002Z" stroke-linejoin="round"/>
+    <path d="M15 9L15 6C15 4.34315 16.3431 3 18 3C19.6569 3 21 4.34315 21 6C21 7.65685 19.6569 9 18 9H15Z" stroke-linejoin="round"/>
+    <path d="M9 9V6C9 4.34315 7.65685 3 6 3C4.34315 3 3 4.34315 3 6C3 7.65685 4.34315 9 6 9H9Z" stroke-linejoin="round"/>
     """##
 
     static let computer = ##"""
@@ -520,6 +654,11 @@ private enum HugeiconsGlyph {
     <path d="M12 12H22" stroke-linecap="round"/>
     """##
 
+    static let copy01 = ##"""
+    <path d="M7.5 14.5C7.5 11.2002 7.5 9.55025 8.52513 8.52513C9.55025 7.5 11.2002 7.5 14.5 7.5C17.7998 7.5 19.4497 7.5 20.4749 8.52513C21.5 9.55025 21.5 11.2002 21.5 14.5C21.5 17.7998 21.5 19.4497 20.4749 20.4749C19.4497 21.5 17.7998 21.5 14.5 21.5C11.2002 21.5 9.55025 21.5 8.52513 20.4749C7.5 19.4497 7.5 17.7998 7.5 14.5Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7.5 16.5C6.10355 16.5 5.40533 16.5 4.84402 16.3036C3.83866 15.9518 3.0482 15.1613 2.69641 14.156C2.5 13.5947 2.5 12.8964 2.5 11.5V9.5C2.5 6.20017 2.5 4.55025 3.52513 3.52513C4.55025 2.5 6.20017 2.5 9.5 2.5H11.5C12.8964 2.5 13.5947 2.5 14.156 2.69641C15.1613 3.0482 15.9518 3.83866 16.3036 4.84402C16.5 5.40533 16.5 6.10355 16.5 7.5" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let crop = ##"""
     <path d="M4 2V4M22 20H20M16.5 20H10C7.17157 20 5.75736 20 4.87868 19.1213C4 18.2426 4 16.8284 4 14V7.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M20 22L20 12C20 8.22877 20 6.34315 18.8284 5.17158C17.6569 4 15.7712 4 12 4L2 4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -539,9 +678,31 @@ private enum HugeiconsGlyph {
     <path d="M9.5 11V17M14.5 11V17" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let dragDropVertical = ##"""
+    <path d="M16 6C16 6.55228 15.5523 7 15 7C14.4477 7 14 6.55228 14 6C14 5.44772 14.4477 5 15 5C15.5523 5 16 5.44772 16 6Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M10 6C10 6.55228 9.55228 7 9 7C8.44772 7 8 6.55228 8 6C8 5.44772 8.44772 5 9 5C9.55228 5 10 5.44772 10 6Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16 18C16 18.5523 15.5523 19 15 19C14.4477 19 14 18.5523 14 18C14 17.4477 14.4477 17 15 17C15.5523 17 16 17.4477 16 18Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16 12C16 12.5523 15.5523 13 15 13C14.4477 13 14 12.5523 14 12C14 11.4477 14.4477 11 15 11C15.5523 11 16 11.4477 16 12Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M10 18C10 18.5523 9.55228 19 9 19C8.44772 19 8 18.5523 8 18C8 17.4477 8.44772 17 9 17C9.55228 17 10 17.4477 10 18Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M10 12C10 12.5523 9.55228 13 9 13C8.44772 13 8 12.5523 8 12C8 11.4477 8.44772 11 9 11C9.55228 11 10 11.4477 10 12Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let externalLink = ##"""
     <path d="M15 3H18C19.4142 3 20.1213 3 20.5607 3.43934C21 3.87868 21 4.58579 21 6V9M20 4L11 13" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M20 13C20 16.7712 20 18.6569 18.8284 19.8284C17.6569 21 15.7712 21 12 21H11C7.22876 21 5.34315 21 4.17157 19.8284C3 18.6569 3 16.7712 3 13V12C3 8.22876 3 6.34315 4.17157 5.17157C5.34315 4 7.22876 4 11 4" stroke-linecap="round"/>
+    """##
+
+    static let eye = ##"""
+    <path d="M2 8C2 8 6.47715 3 12 3C17.5228 3 22 8 22 8" stroke-linecap="round"/>
+    <path d="M21.544 13.045C21.848 13.4713 22 13.6845 22 14C22 14.3155 21.848 14.5287 21.544 14.955C20.1779 16.8706 16.6892 21 12 21C7.31078 21 3.8221 16.8706 2.45604 14.955C2.15201 14.5287 2 14.3155 2 14C2 13.6845 2.15201 13.4713 2.45604 13.045C3.8221 11.1294 7.31078 7 12 7C16.6892 7 20.1779 11.1294 21.544 13.045Z"/>
+    <path d="M15 14C15 12.3431 13.6569 11 12 11C10.3431 11 9 12.3431 9 14C9 15.6569 10.3431 17 12 17C13.6569 17 15 15.6569 15 14Z"/>
+    """##
+
+    static let eyeOff = ##"""
+    <path d="M6.43385 6.51953C4.22009 7.89049 2.93281 9.86457 2.31858 11.0339C2.10621 11.4382 2.00003 11.6403 2 12.0082C1.99997 12.3761 2.10584 12.5777 2.3176 12.981C3.32862 14.9066 6.16702 19.0195 11.9669 19.0195C14.2454 19.0195 16.0669 18.3848 17.5 17.4972" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9.87868 9.87868C9.33579 10.4216 9 11.1716 9 12C9 13.6569 10.3431 15 12 15C12.8284 15 13.5784 14.6642 14.1213 14.1213" stroke-linecap="round"/>
+    <path d="M2 2L22 22" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M10 5.14847C10.5934 5.05255 11.224 5 11.8936 5C17.7747 5 20.6528 9.05385 21.6779 10.9517C21.8927 11.3492 22 11.548 22 11.9106C22 12.2733 21.8921 12.4727 21.6765 12.8717C21.3678 13.4428 20.8916 14.2085 20.2167 15" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let fileBraces = ##"""
@@ -593,6 +754,16 @@ private enum HugeiconsGlyph {
     static let folderAdd = ##"""
     <path d="M13 20H8C5.17157 20 3.75736 20 2.87868 19.1213C2 18.2426 2 16.8284 2 14V8.49183C2 6.15409 2 4.98521 2.61604 4.17881C2.7778 3.96706 2.96706 3.7778 3.17881 3.61604C3.98521 3 5.15409 3 7.49183 3C8.16633 3 8.50358 3 8.81392 3.10442C8.8976 3.13257 8.97932 3.16623 9.05854 3.20518C9.35239 3.34965 9.59179 3.58719 10.0706 4.06227L10.8483 4.83389C11.4254 5.4066 11.714 5.69295 12.08 5.8437C12.446 5.99446 12.8525 5.99446 13.6656 5.99446H16C18.8284 5.99446 20.2426 5.99446 21.1213 6.87314C22 7.75182 22 9.16603 22 11.9945V12.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M19 15V21M22 18H16" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let folderLibrary = ##"""
+    <path d="M15.2537 5.99446H16C18.8284 5.99446 20.2426 5.99446 21.1213 6.87314C22 7.75182 22 9.16695 22 11.9972C22 14.8275 22 16.2426 21.1213 17.1213C20.2426 18 18.8284 18 16 18H11C8.17157 18 6.75736 18 5.87868 17.1213C5 16.2426 5 14.8284 5 12V7.97527C5 6.12946 5 5.20655 5.39227 4.51685C5.65913 4.04764 6.04764 3.65913 6.51685 3.39227C7.20655 3 8.12946 3 9.97527 3C10.3758 3 10.5761 3 10.7638 3.04937C10.893 3.08338 11.0172 3.13452 11.1329 3.20143C11.3009 3.29855 11.4431 3.43962 11.7274 3.72176L13.1407 5.12404C13.5736 5.55356 13.79 5.76833 14.0645 5.88139C14.339 5.99446 14.6439 5.99446 15.2537 5.99446Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M2 7V15C2 17.8284 2 19.2426 2.87868 20.1213C3.75736 21 5.17157 21 8 21H19" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let folderMoveTo = ##"""
+    <path d="M7 7H16.75C18.8567 7 19.91 7 20.6667 7.50559C20.9943 7.72447 21.2755 8.00572 21.4944 8.33329C22 9.08996 22 10.1433 22 12.25C22 12.5094 22 12.7592 21.9997 13M12 7L11.3666 5.73313C10.8418 4.68358 10.3622 3.62712 9.19926 3.19101C8.6899 3 8.10802 3 6.94427 3C5.1278 3 4.21956 3 3.53806 3.38032C3.05227 3.65142 2.65142 4.05227 2.38032 4.53806C2 5.21956 2 6.1278 2 7.94427V11C2 15.714 2 18.0711 3.46447 19.5355C4.8215 20.8926 6.94493 20.9921 11 20.9994" stroke-linecap="round"/>
+    <path d="M19.5 16C20.0057 16.4915 22 17.7998 22 18.5M19.5 21C20.0057 20.5085 22 19.2002 22 18.5M22 18.5L14 18.5" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let folderOpen = ##"""
@@ -647,11 +818,31 @@ private enum HugeiconsGlyph {
     <path d="M18.125 17H18M14.125 17H14M18.25 17C18.25 17.1381 18.1381 17.25 18 17.25C17.8619 17.25 17.75 17.1381 17.75 17C17.75 16.8619 17.8619 16.75 18 16.75C18.1381 16.75 18.25 16.8619 18.25 17ZM14.25 17C14.25 17.1381 14.1381 17.25 14 17.25C13.8619 17.25 13.75 17.1381 13.75 17C13.75 16.8619 13.8619 16.75 14 16.75C14.1381 16.75 14.25 16.8619 14.25 17Z" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let helpCircle = ##"""
+    <circle cx="12" cy="12" r="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9.5 9.5C9.5 8.11929 10.6193 7 12 7C13.3807 7 14.5 8.11929 14.5 9.5C14.5 10.3569 14.0689 11.1131 13.4117 11.5636C12.7283 12.0319 12 12.6716 12 13.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12.125 16.75H12M12.25 16.75C12.25 16.8881 12.1381 17 12 17C11.8619 17 11.75 16.8881 11.75 16.75C11.75 16.6119 11.8619 16.5 12 16.5C12.1381 16.5 12.25 16.6119 12.25 16.75Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let hierarchySquare02 = ##"""
     <path d="M12 8V12M12 12H9C7.11438 12 6.17157 12 5.58579 12.5858C5 13.1716 5 14.1144 5 16M12 12H15C16.8856 12 17.8284 12 18.4142 12.5858C19 13.1716 19 14.1144 19 16" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M2 19C2 17.5858 2 16.8787 2.43934 16.4393C2.87868 16 3.58579 16 5 16C6.41421 16 7.12132 16 7.56066 16.4393C8 16.8787 8 17.5858 8 19C8 20.4142 8 21.1213 7.56066 21.5607C7.12132 22 6.41421 22 5 22C3.58579 22 2.87868 22 2.43934 21.5607C2 21.1213 2 20.4142 2 19Z"/>
     <path d="M16 19C16 17.5858 16 16.8787 16.4393 16.4393C16.8787 16 17.5858 16 19 16C20.4142 16 21.1213 16 21.5607 16.4393C22 16.8787 22 17.5858 22 19C22 20.4142 22 21.1213 21.5607 21.5607C21.1213 22 20.4142 22 19 22C17.5858 22 16.8787 22 16.4393 21.5607C16 21.1213 16 20.4142 16 19Z"/>
     <path d="M10.2857 2H13.7143C15.7888 2 16 3.10993 16 5C16 6.89007 15.7888 8 13.7143 8H10.2857C8.2112 8 8 6.89007 8 5C8 3.10993 8.2112 2 10.2857 2Z"/>
+    """##
+
+    static let history = ##"""
+    <path d="M3.49902 14.9656C4.72475 18.4791 8.06749 21 11.999 21C16.9696 21 20.999 16.9706 20.999 12C20.999 7.02944 16.9696 3 11.999 3C8.29827 3 4.8984 5.6756 3.68943 8.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11.999 7V12L14.999 14" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7.49751 8.74363C7.49751 8.74363 3.81388 9.3026 3.25487 8.7436C2.69585 8.1846 3.25488 4.50098 3.25488 4.50098" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let idCard = ##"""
+    <path d="M16 9H19" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16 13H19" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M4.99806 16.6018C5.28942 15.7247 5.83071 14.9651 6.5472 14.4277C7.26369 13.8904 8.12005 13.6018 8.99806 13.6018C9.87606 13.6018 10.7324 13.8904 11.4489 14.4277C12.1654 14.9651 12.7067 15.7247 12.9981 16.6018" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M10.9492 9.39844C10.9492 10.503 10.0538 11.3984 8.94922 11.3984C7.84465 11.3984 6.94922 10.503 6.94922 9.39844C6.94922 8.29387 7.84465 7.39844 8.94922 7.39844C10.0538 7.39844 10.9492 8.29387 10.9492 9.39844Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9 4H15C18.2998 4 19.9497 4 20.9749 5.02513C22 6.05025 22 7.70017 22 11V13C22 16.2998 22 17.9497 20.9749 18.9749C19.9497 20 18.2998 20 15 20H9C5.70017 20 4.05025 20 3.02513 18.9749C2 17.9497 2 16.2998 2 13V11C2 7.70017 2 6.05025 3.02513 5.02513C4.05025 4 5.70017 4 9 4Z" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let image01 = ##"""
@@ -690,6 +881,12 @@ private enum HugeiconsGlyph {
     <path d="M21.9841 20.5H2.01567C1.63273 20.5 1.38367 20.1088 1.55493 19.7764L3.49988 16.5H20.4999L22.4448 19.7764C22.6161 20.1088 22.367 20.5 21.9841 20.5Z" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let layers01 = ##"""
+    <path d="M8.64298 3.14559L6.93816 3.93362C4.31272 5.14719 3 5.75397 3 6.75C3 7.74603 4.31272 8.35281 6.93817 9.56638L8.64298 10.3544C10.2952 11.1181 11.1214 11.5 12 11.5C12.8786 11.5 13.7048 11.1181 15.357 10.3544L17.0618 9.56638C19.6873 8.35281 21 7.74603 21 6.75C21 5.75397 19.6873 5.14719 17.0618 3.93362L15.357 3.14559C13.7048 2.38186 12.8786 2 12 2C11.1214 2 10.2952 2.38186 8.64298 3.14559Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20.788 11.0972C20.9293 11.2959 21 11.5031 21 11.7309C21 12.7127 19.6873 13.3109 17.0618 14.5072L15.357 15.284C13.7048 16.0368 12.8786 16.4133 12 16.4133C11.1214 16.4133 10.2952 16.0368 8.64298 15.284L6.93817 14.5072C4.31272 13.3109 3 12.7127 3 11.7309C3 11.5031 3.07067 11.2959 3.212 11.0972" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20.3767 16.2661C20.7922 16.5971 21 16.927 21 17.3176C21 18.2995 19.6873 18.8976 17.0618 20.0939L15.357 20.8707C13.7048 21.6236 12.8786 22 12 22C11.1214 22 10.2952 21.6236 8.64298 20.8707L6.93817 20.0939C4.31272 18.8976 3 18.2995 3 17.3176C3 16.927 3.20778 16.5971 3.62334 16.2661" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let layersPlus = ##"""
     <path d="M17.4961 14V22M21.4961 18H13.4961" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M8.13908 3.14559L6.43426 3.93362C3.80881 5.14719 2.49609 5.75397 2.49609 6.75C2.49609 7.74603 3.80882 8.35281 6.43426 9.56638L8.13908 10.3544C9.79133 11.1181 10.6175 11.5 11.4961 11.5C12.3747 11.5 13.2009 11.1181 14.8531 10.3544L16.5579 9.56638C19.1834 8.35281 20.4961 7.74603 20.4961 6.75C20.4961 5.75397 19.1834 5.14719 16.5579 3.93362L14.8531 3.14559C13.2009 2.38186 12.3747 2 11.4961 2C10.6175 2 9.79133 2.38186 8.13908 3.14559Z" stroke-linecap="round" stroke-linejoin="round"/>
@@ -719,9 +916,27 @@ private enum HugeiconsGlyph {
     <circle cx="11.9964" cy="15.5" r="2"/>
     """##
 
+    static let mail01 = ##"""
+    <path d="M2 6L8.91302 9.91697C11.4616 11.361 12.5384 11.361 15.087 9.91697L22 6" stroke-linejoin="round"/>
+    <path d="M2.01577 13.4756C2.08114 16.5412 2.11383 18.0739 3.24496 19.2094C4.37608 20.3448 5.95033 20.3843 9.09883 20.4634C11.0393 20.5122 12.9607 20.5122 14.9012 20.4634C18.0497 20.3843 19.6239 20.3448 20.7551 19.2094C21.8862 18.0739 21.9189 16.5412 21.9842 13.4756C22.0053 12.4899 22.0053 11.5101 21.9842 10.5244C21.9189 7.45886 21.8862 5.92609 20.7551 4.79066C19.6239 3.65523 18.0497 3.61568 14.9012 3.53657C12.9607 3.48781 11.0393 3.48781 9.09882 3.53656C5.95033 3.61566 4.37608 3.65521 3.24495 4.79065C2.11382 5.92608 2.08114 7.45885 2.01576 10.5244C1.99474 11.5101 1.99475 12.4899 2.01577 13.4756Z" stroke-linejoin="round"/>
+    """##
+
+    static let mailOpen = ##"""
+    <path d="M5.00035 7L3.78154 7.81253C2.90783 8.39501 2.47097 8.68625 2.23422 9.13041C1.99747 9.57457 1.99923 10.0966 2.00273 11.1406C2.00696 12.3975 2.01864 13.6782 2.05099 14.9741C2.12773 18.0487 2.16611 19.586 3.29651 20.7164C4.42691 21.8469 5.98497 21.8858 9.10108 21.9637C11.0397 22.0121 12.9611 22.0121 14.8996 21.9637C18.0158 21.8858 19.5738 21.8469 20.7042 20.7164C21.8346 19.586 21.873 18.0487 21.9497 14.9741C21.9821 13.6782 21.9937 12.3975 21.998 11.1406C22.0015 10.0966 22.0032 9.57456 21.7665 9.13041C21.5297 8.68625 21.0929 8.39501 20.2191 7.81253L19.0003 7" stroke-linejoin="round"/>
+    <path d="M2 10L8.91302 14.1478C10.417 15.0502 11.169 15.5014 12 15.5014C12.831 15.5014 13.583 15.0502 15.087 14.1478L22 10" stroke-linejoin="round"/>
+    <path d="M4.99998 12V6C4.99998 4.11438 4.99998 3.17157 5.58577 2.58579C6.17156 2 7.11437 2 8.99998 2H15C16.8856 2 17.8284 2 18.4142 2.58579C19 3.17157 19 4.11438 19 6V12"/>
+    <path d="M10 10H14M10 6H14" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let messagesSquare = ##"""
     <path d="M1.99609 8.73684C1.99609 8.08776 2.00754 7.45414 2.02932 6.84236C2.10049 4.84365 2.13608 3.84429 2.95665 3.02522C3.77722 2.20616 4.81444 2.16219 6.88886 2.07426C8.02699 2.02602 9.23886 2 10.4961 2C11.7533 2 12.9652 2.02602 14.1033 2.07426C16.1778 2.16219 17.215 2.20616 18.0355 3.02522C18.8561 3.84429 18.8917 4.84365 18.9629 6.84236C18.9846 7.45414 18.9961 8.08776 18.9961 8.73684C18.9961 9.38592 18.9846 10.0195 18.9629 10.6313C18.8917 12.63 18.8561 13.6294 18.0355 14.4485C17.215 15.2675 16.1777 15.3115 14.1032 15.3994C13.4794 15.4259 12.8335 15.4456 12.17 15.4581C11.54 15.4699 11.225 15.4758 10.9483 15.5803C10.6715 15.6847 10.4387 15.8825 9.97295 16.2782L8.12037 17.8519C8.00791 17.9475 7.86466 18 7.71652 18C7.37387 18 7.09609 17.7248 7.09609 17.3853V15.4079C7.02675 15.4052 6.95767 15.4023 6.88886 15.3994C4.81443 15.3115 3.77722 15.2675 2.95665 14.4485C2.13608 13.6294 2.10049 12.63 2.02932 10.6313C2.00754 10.0195 1.99609 9.38592 1.99609 8.73684Z" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M13.0439 19.5803C13.3206 19.6847 13.5535 19.8825 14.0192 20.2782L15.8718 21.8519C15.9843 21.9475 16.1275 22 16.2757 22C16.6183 22 16.8961 21.7248 16.8961 21.3853V19.4079C16.9654 19.4052 17.0345 19.4023 17.1033 19.3994C19.1778 19.3115 20.215 19.2675 21.0355 18.4485C21.8561 17.6294 21.8917 16.63 21.9629 14.6313C21.9846 14.0195 21.9961 13.3859 21.9961 12.7368C21.9961 12.0878 21.9846 11.4541 21.9629 10.8424C21.9367 10.1064 21.9153 9.50588 21.8577 9" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let minimizeScreen = ##"""
+    <path d="M11.4333 16.0659L8.6912 15.9658C8.28365 15.951 7.96094 15.6163 7.96094 15.2084L7.96094 12.5936M13.4609 10.5659L8.41716 15.5843" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 7C22 8.8856 22 9.8284 21.4142 10.4142C20.8284 11 19.8856 11 18 11H17C15.1144 11 14.1716 11 13.5858 10.4142C13 9.8284 13 8.8856 13 7L13 6C13 4.1144 13 3.1716 13.5858 2.5858C14.1716 2 15.1144 2 17 2L18 2C19.8856 2 20.8284 2 21.4142 2.5858C22 3.1716 22 4.1144 22 6V7Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 15.5V13.5M10 22H14M2 10L2 14M10.5 2L8.5 2M21.9401 18.5C21.7861 19.5656 21.4865 20.321 20.9037 20.9038C20.321 21.4865 19.5656 21.7861 18.5 21.9401M5.5 21.9401C4.4344 21.7861 3.679 21.4865 3.0963 20.9037C2.5135 20.321 2.2139 19.5656 2.0599 18.5M2.0599 5.5C2.2139 4.4344 2.5135 3.679 3.0963 3.0963C3.679 2.5135 4.4344 2.2139 5.5 2.0599" stroke-linecap="round"/>
     """##
 
     static let minusSignCircle = ##"""
@@ -761,6 +976,12 @@ private enum HugeiconsGlyph {
     <path d="M19.2311 18H4.76887C3.79195 18 3 17.208 3 16.2311C3 15.762 3.18636 15.3121 3.51809 14.9803L4.12132 14.3771C4.68393 13.8145 5 13.0514 5 12.2558V9.5C5 5.63401 8.13401 2.5 12 2.5C15.866 2.5 19 5.634 19 9.5V12.2558C19 13.0514 19.3161 13.8145 19.8787 14.3771L20.4819 14.9803C20.8136 15.3121 21 15.762 21 16.2311C21 17.208 20.208 18 19.2311 18Z" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let notificationOff01 = ##"""
+    <path d="M15.5 18C15.5 19.933 13.933 21.5 12 21.5C10.067 21.5 8.5 19.933 8.5 18" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M2 2L22 22" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M21 16.2311C21 15.762 20.8136 15.3121 20.4819 14.9803L19.8787 14.3771C19.3161 13.8145 19 13.0514 19 12.2558V9.5C19 5.634 15.866 2.5 12 2.5C10.4497 2.5 9.01706 3.00399 7.85707 3.85707M4.76887 18C3.79195 18 3 17.208 3 16.2311C3 15.762 3.18636 15.3121 3.51809 14.9803L4.12132 14.3771C4.68393 13.8145 5 13.0514 5 12.2558V9.5C5 8.20839 5.34981 6.99849 5.95987 5.95987L18 18H4.76887Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let package = ##"""
     <path d="M12 22C11.1818 22 10.4002 21.6698 8.83693 21.0095C4.94564 19.3657 3 18.5438 3 17.1613C3 16.7742 3 10.0645 3 7M12 22C12.8182 22 13.5998 21.6698 15.1631 21.0095C19.0544 19.3657 21 18.5438 21 17.1613V7M12 22L12 11.3548" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M8.32592 9.69138L5.40472 8.27785C3.80157 7.5021 3 7.11423 3 6.5C3 5.88577 3.80157 5.4979 5.40472 4.72215L8.32592 3.30862C10.1288 2.43621 11.0303 2 12 2C12.9697 2 13.8712 2.4362 15.6741 3.30862L18.5953 4.72215C20.1984 5.4979 21 5.88577 21 6.5C21 7.11423 20.1984 7.5021 18.5953 8.27785L15.6741 9.69138C13.8712 10.5638 12.9697 11 12 11C11.0303 11 10.1288 10.5638 8.32592 9.69138Z" stroke-linecap="round" stroke-linejoin="round"/>
@@ -773,9 +994,19 @@ private enum HugeiconsGlyph {
     <path d="M6 15L9 18M8.5 12.5L11.5 15.5" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let paintBucket = ##"""
+    <path d="M19 12.1294L12.9388 18.207C11.1557 19.9949 10.2641 20.8889 9.16993 20.9877C8.98904 21.0041 8.80705 21.0041 8.62616 20.9877C7.53195 20.8889 6.64039 19.9949 4.85726 18.207L2.83687 16.1811C1.72104 15.0622 1.72104 13.2482 2.83687 12.1294M19 12.1294L10.9184 4.02587M19 12.1294H2.83687M10.9184 4.02587L2.83687 12.1294M10.9184 4.02587L8.89805 2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 20C22 21.1046 21.1046 22 20 22C18.8954 22 18 21.1046 18 20C18 18.8954 20 17 20 17C20 17 22 18.8954 22 20Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let pdf01 = ##"""
     <path d="M20 13V10.6569C20 9.83935 20 9.4306 19.8478 9.06306C19.6955 8.69552 19.4065 8.40649 18.8284 7.82843L14.0919 3.09188C13.593 2.593 13.3436 2.34355 13.0345 2.19575C12.9702 2.165 12.9044 2.13772 12.8372 2.11401C12.5141 2 12.1614 2 11.4558 2C8.21082 2 6.58831 2 5.48933 2.88607C5.26731 3.06508 5.06508 3.26731 4.88607 3.48933C4 4.58831 4 6.21082 4 9.45584V13M13 2.5V3C13 5.82843 13 7.24264 13.8787 8.12132C14.7574 9 16.1716 9 19 9H19.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M19.75 16H17.25C16.6977 16 16.25 16.4477 16.25 17V19M16.25 19V22M16.25 19H19.25M4.25 22V19.5M4.25 19.5V16H6C6.9665 16 7.75 16.7835 7.75 17.75C7.75 18.7165 6.9665 19.5 6 19.5H4.25ZM10.25 16H11.75C12.8546 16 13.75 16.8954 13.75 18V20C13.75 21.1046 12.8546 22 11.75 22H10.25V16Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let pencilEdit01 = ##"""
+    <path d="M15.2141 5.98239L16.6158 4.58063C17.39 3.80646 18.6452 3.80646 19.4194 4.58063C20.1935 5.3548 20.1935 6.60998 19.4194 7.38415L18.0176 8.78591M15.2141 5.98239L6.98023 14.2163C5.93493 15.2616 5.41226 15.7842 5.05637 16.4211C4.70047 17.058 4.3424 18.5619 4 20C5.43809 19.6576 6.94199 19.2995 7.57889 18.9436C8.21579 18.5877 8.73844 18.0651 9.78375 17.0198L18.0176 8.78591M15.2141 5.98239L18.0176 8.78591" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11 20H17" stroke-linecap="round"/>
     """##
 
     static let pin02 = ##"""
@@ -793,6 +1024,11 @@ private enum HugeiconsGlyph {
     <path d="M12 7.79915C12.1776 7.77794 12.3182 7.74034 12.4295 7.68235C13.3997 7.17686 13.9291 5.53361 14.4498 4.60009C14.9311 3.73715 15.1718 3.30567 15.7379 3.10227C16.3041 2.89888 16.6448 3.02205 17.3262 3.26839C18.9197 3.8445 20.1555 5.08032 20.7316 6.6738C20.9779 7.35521 21.1011 7.69591 20.8977 8.26204C20.6943 8.82817 20.2628 9.06884 19.3999 9.55018C18.4608 10.074 16.7954 10.6108 16.2905 11.5898C16.2345 11.6983 16.1978 11.8327 16.1769 12" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M3 21L8 16" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M3 3L21 21" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let playCircle = ##"""
+    <circle cx="12" cy="12" r="10"/>
+    <path d="M15.9453 12.3948C15.7686 13.0215 14.9333 13.4644 13.2629 14.3502C11.648 15.2064 10.8406 15.6346 10.1899 15.4625C9.9209 15.3913 9.6758 15.2562 9.47812 15.0701C9 14.6198 9 13.7465 9 12C9 10.2535 9 9.38018 9.47812 8.92995C9.6758 8.74381 9.9209 8.60868 10.1899 8.53753C10.8406 8.36544 11.648 8.79357 13.2629 9.64983C14.9333 10.5356 15.7686 10.9785 15.9453 11.6052C16.0182 11.8639 16.0182 12.1361 15.9453 12.3948Z" stroke-linejoin="round"/>
     """##
 
     static let plug = ##"""
@@ -831,14 +1067,31 @@ private enum HugeiconsGlyph {
     <path d="M11.9922 11V21M8.49219 21H15.4922" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let redo02 = ##"""
+    <path d="M12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C15.3313 3 18.2398 4.80989 19.796 7.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20.9991 3V4.27816C20.9991 6.47004 20.9991 7.56599 20.2918 8.16512C19.5846 8.76425 18.5036 8.58408 16.3415 8.22373L14.9991 8" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let refresh01 = ##"""
     <path d="M20.4879 15C19.2524 18.4956 15.9187 21 12 21C7.02943 21 3 16.9706 3 12C3 7.02943 7.02943 3 12 3C15.7292 3 18.9286 5.26806 20.2941 8.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M15 9H18C19.4142 9 20.1213 9 20.5607 8.56066C21 8.12132 21 7.41421 21 6V3" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let scissors = ##"""
+    <path d="M2.99219 6C2.99219 7.65685 4.33533 9 5.99219 9C7.64904 9 8.99219 7.65685 8.99219 6C8.99219 4.34315 7.64904 3 5.99219 3C4.33533 3 2.99219 4.34315 2.99219 6Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8.99219 8L20.9922 19" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8.99193 16L12.9922 12M2.99219 18C2.99219 19.6569 4.33533 21 5.99219 21C7.64904 21 8.99219 19.6569 8.99219 18C8.99219 16.3431 7.64904 15 5.99219 15C4.33533 15 2.99219 16.3431 2.99219 18Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M15.4922 9.5L20.9922 4" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let search01 = ##"""
     <path d="M17 17L21 21" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let select01 = ##"""
+    <path d="M5 2V8M2 5H8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 5H15M12 22H15M18 5H18.5C20.433 5 22 6.567 22 8.5V9M22 18V18.5C22 20.433 20.433 22 18.5 22H18M9 22H8.5C6.567 22 5 20.433 5 18.5L5 18M22 12V15M5 12L5 15" stroke-linecap="round"/>
     """##
 
     static let server = ##"""
@@ -904,6 +1157,20 @@ private enum HugeiconsGlyph {
     <path d="M12.125 19H12M12.25 19C12.25 19.1381 12.1381 19.25 12 19.25C11.8619 19.25 11.75 19.1381 11.75 19C11.75 18.8619 11.8619 18.75 12 18.75C12.1381 18.75 12.25 18.8619 12.25 19Z" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let smile = ##"""
+    <circle cx="12" cy="12" r="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8 15C8.91212 16.2144 10.3643 17 12 17C13.6357 17 15.0879 16.2144 16 15" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M15.625 8.387V8.91649M8.375 8.387V8.91649M8.75 8.75C8.75 8.33579 8.58211 8 8.375 8C8.16789 8 8 8.33579 8 8.75C8 9.16421 8.16789 9.5 8.375 9.5C8.58211 9.5 8.75 9.16421 8.75 8.75ZM16 8.75C16 8.33579 15.8321 8 15.625 8C15.4179 8 15.25 8.33579 15.25 8.75C15.25 9.16421 15.4179 9.5 15.625 9.5C15.8321 9.5 16 9.16421 16 8.75Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let sorting01 = ##"""
+    <path d="M11.0001 8L19.0001 8.00006" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11.0001 12H16.0001" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11.0001 16H14.0001" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11.0001 4H21.0001" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5.5 21V3M5.5 21C4.79977 21 3.49153 19.0057 3 18.5M5.5 21C6.20023 21 7.50847 19.0057 8 18.5" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let sparkles = ##"""
     <path d="M15 2L15.5387 4.39157C15.9957 6.42015 17.5798 8.00431 19.6084 8.46127L22 9L19.6084 9.53873C17.5798 9.99569 15.9957 11.5798 15.5387 13.6084L15 16L14.4613 13.6084C14.0043 11.5798 12.4202 9.99569 10.3916 9.53873L8 9L10.3916 8.46127C12.4201 8.00431 14.0043 6.42015 14.4613 4.39158L15 2Z" stroke-linejoin="round"/>
     <path d="M7 12L7.38481 13.7083C7.71121 15.1572 8.84275 16.2888 10.2917 16.6152L12 17L10.2917 17.3848C8.84275 17.7112 7.71121 18.8427 7.38481 20.2917L7 22L6.61519 20.2917C6.28879 18.8427 5.15725 17.7112 3.70827 17.3848L2 17L3.70827 16.6152C5.15725 16.2888 6.28879 15.1573 6.61519 13.7083L7 12Z" stroke-linejoin="round"/>
@@ -914,14 +1181,28 @@ private enum HugeiconsGlyph {
     <path d="M15 12.0001L7.99994 12.0001M12.5001 8.50006C12.5001 8.50006 16.0001 11.0778 16.0001 12.0001C16.0001 12.9224 12.5001 15.5001 12.5001 15.5001" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
+    static let squareArrowRightExit = ##"""
+    <path d="M19.9921 7.00183C19.9152 5.58456 19.7046 4.66623 19.1285 3.96426C18.9623 3.76172 18.7766 3.57601 18.574 3.40979C17.4677 2.50183 15.8239 2.50183 12.5365 2.50183L11.9921 2.50199C8.22089 2.50199 6.33527 2.50199 5.1637 3.67356C3.99213 4.84514 3.99213 6.73076 3.99213 10.502V13.502C3.99213 17.2732 3.99213 19.1588 5.1637 20.3304C6.33527 21.502 8.22089 21.502 11.9921 21.502L12.5365 21.5018C15.8239 21.5018 17.4677 21.5018 18.574 20.5939C18.7766 20.4277 18.9623 20.2419 19.1285 20.0394C19.7046 19.3374 19.9152 18.4191 19.9921 17.0018" stroke-linecap="round"/>
+    <path d="M15.9922 8.00195C15.9922 8.00195 19.9922 10.9479 19.9922 12.002C19.9922 13.0561 15.9922 16.002 15.9922 16.002M19.4922 12.002H8.99219" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
     static let squareDashed = ##"""
     <path d="M6.29219 2.75143C5.25295 2.94471 4.4881 3.28657 3.88343 3.89124C3.27876 4.49591 2.93689 5.26076 2.74361 6.3M17.6922 2.75143C18.7314 2.94471 19.4963 3.28657 20.1009 3.89124C20.7056 4.49591 21.0475 5.26076 21.2408 6.3M13.8922 2.50495C13.3078 2.5 12.6761 2.5 11.9922 2.5C11.3083 2.5 10.6766 2.5 10.0922 2.50495M21.4872 10.1C21.4922 10.6844 21.4922 11.3161 21.4922 12C21.4922 12.6839 21.4922 13.3156 21.4872 13.9001M2.49714 10.1C2.49219 10.6844 2.49219 11.3161 2.49219 12C2.49219 12.6839 2.49219 13.3156 2.49714 13.9001M2.74361 17.7C2.93689 18.7392 3.27876 19.5041 3.88343 20.1088C4.4881 20.7134 5.25295 21.0553 6.29219 21.2486M21.2408 17.7C21.0475 18.7392 20.7056 19.5041 20.1009 20.1088C19.4963 20.7134 18.7314 21.0553 17.6922 21.2486M13.8922 21.495C13.3078 21.5 12.6761 21.5 11.9922 21.5C11.3083 21.5 10.6767 21.5 10.0923 21.495" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let squareEqual = ##"""
+    <path d="M7.99219 9H15.9922M7.99219 15H15.9922" stroke-linecap="round"/>
+    <path d="M2.49219 12C2.49219 7.52166 2.49219 5.28249 3.88343 3.89124C5.27467 2.5 7.51384 2.5 11.9922 2.5C16.4705 2.5 18.7097 2.5 20.1009 3.89124C21.4922 5.28249 21.4922 7.52166 21.4922 12C21.4922 16.4783 21.4922 18.7175 20.1009 20.1088C18.7097 21.5 16.4705 21.5 11.9922 21.5C7.51384 21.5 5.27467 21.5 3.88343 20.1088C2.49219 18.7175 2.49219 16.4783 2.49219 12Z" stroke-linejoin="round"/>
     """##
 
     static let squareTerminal = ##"""
     <path d="M7.49219 7.5L8.71873 8.55719C9.23437 9.00163 9.49219 9.22386 9.49219 9.5C9.49219 9.77614 9.23437 9.99836 8.71873 10.4428L7.49219 11.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M11.4922 12.5H15.4922" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M11.9922 21C15.7419 21 17.6168 21 18.9311 20.0451C19.3556 19.7367 19.7289 19.3634 20.0373 18.9389C20.9922 17.6246 20.9922 15.7497 20.9922 12C20.9922 8.25027 20.9922 6.3754 20.0373 5.06107C19.7289 4.6366 19.3556 4.26331 18.9311 3.95491C17.6168 3 15.7419 3 11.9922 3C8.24246 3 6.36759 3 5.05326 3.95491C4.62879 4.26331 4.2555 4.6366 3.9471 5.06107C2.99219 6.3754 2.99219 8.25027 2.99219 12C2.99219 15.7497 2.99219 17.6246 3.9471 18.9389C4.2555 19.3634 4.62879 19.7367 5.05326 20.0451C6.36759 21 8.24246 21 11.9922 21Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let star = ##"""
+    <path d="M12.7972 2.90494C13.2554 3.57043 13.9479 4.70769 14.6514 6.04507C15.1942 7.07701 15.4657 7.59298 15.8551 7.86959C16.2444 8.14621 16.812 8.2313 17.9472 8.40149C19.5204 8.63736 20.6806 8.89214 21.3467 9.05516C21.735 9.15017 21.9976 9.50036 21.9976 9.9001C21.9976 10.1262 21.9127 10.344 21.7606 10.5113C21.0637 11.2777 20.3487 12.0836 19.4701 12.961C18.605 13.8249 18.1724 14.2569 18.0253 14.7261C17.8781 15.1954 17.9834 15.7792 18.1939 16.9469C18.3735 17.9433 18.5569 19.1306 18.6921 20.4219C18.7528 21.0024 18.2921 21.5 17.7085 21.5C17.6522 21.5 17.5967 21.4962 17.542 21.4824C17.0502 21.3578 15.919 20.7845 14.1246 19.7243C13.0722 19.1025 12.5461 18.7917 11.9993 18.7917C11.4526 18.7917 10.9265 19.1026 9.87427 19.7244C8.08025 20.7845 6.94977 21.3578 6.45797 21.4824C6.40334 21.4962 6.34784 21.5 6.29148 21.5C5.70788 21.5 5.24716 21.0024 5.30793 20.4219C5.44314 19.1306 5.6265 17.9433 5.80612 16.9469C6.01661 15.7792 6.12186 15.1954 5.97471 14.7261C5.82756 14.2569 5.395 13.8249 4.52987 12.961C3.65132 12.0836 2.93633 11.2777 2.23944 10.5113C2.08729 10.344 2.00244 10.1262 2.00244 9.9001C2.00244 9.50036 2.265 9.15017 2.65328 9.05516C3.31945 8.89214 4.4796 8.63736 6.05284 8.40149C7.18801 8.2313 7.75559 8.14621 8.14498 7.86958C8.53437 7.59295 8.80577 7.07698 9.34859 6.04505C10.0521 4.70768 10.7445 3.57044 11.2026 2.90495C11.3825 2.64364 11.6827 2.5 11.9999 2.5C12.3171 2.5 12.6173 2.64364 12.7972 2.90494Z" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let stopCircle = ##"""
@@ -940,6 +1221,11 @@ private enum HugeiconsGlyph {
 
     static let tick02 = ##"""
     <path d="M5 14L8.5 17.5L19 6.5" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let tickDouble01 = ##"""
+    <path d="M3 13.3333C3 13.3333 4.5 14 6.5 17C6.5 17 6.78485 16.5192 7.32133 15.7526M17 6C14.7085 7.14577 12.3119 9.55181 10.3879 11.8223" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8 13.3333C8 13.3333 9.5 14 11.5 17C11.5 17 17 8.5 22 6" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let undo02 = ##"""

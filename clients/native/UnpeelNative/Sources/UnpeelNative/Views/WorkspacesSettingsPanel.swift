@@ -339,13 +339,13 @@ struct WorkspacesSettingsPanel: View {
         switch row.kind {
         case let .local(record, isDefault, _, isRunning):
             if isDefault || record != nil {
-                Button("Rename…") {
+                Button("Rename…", appIcon: .edit) {
                     beginRename(record.map { .record($0) } ?? .defaultWorkspace)
                 }
             }
             if let record {
                 Divider()
-                Button("Remove…", role: .destructive) {
+                Button("Remove…", appIcon: .trash, role: .destructive) {
                     if isRunning {
                         errorMessage = "Quit \(record.name) before removing it."
                     } else {
@@ -355,25 +355,25 @@ struct WorkspacesSettingsPanel: View {
             }
         case .paired(let host):
             if canAddPhone(to: host) {
-                Button("Add iPhone or iPad…") {
+                Button("Add iPhone or iPad…", appIcon: .phone) {
                     pairControllerHostName = host.name
                     pairControllerPresented = true
                 }
             }
-            Button("Rename…") {
+            Button("Rename…", appIcon: .edit) {
                 beginRename(.remote(id: host.hostID, name: host.name))
             }
             Divider()
-            Button("Forget Workspace", role: .destructive) {
+            Button("Forget Workspace", appIcon: .trash, role: .destructive) {
                 store.forgetHost(host.hostID)
                 refresh()
             }
         case .ssh(let host):
-            Button("Rename…") {
+            Button("Rename…", appIcon: .edit) {
                 beginRename(.remote(id: host.id, name: host.name))
             }
             Divider()
-            Button("Forget Workspace", role: .destructive) {
+            Button("Forget Workspace", appIcon: .trash, role: .destructive) {
                 store.forgetHost(host.id)
                 refresh()
             }

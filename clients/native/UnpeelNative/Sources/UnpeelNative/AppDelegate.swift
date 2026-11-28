@@ -319,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.autoenablesItems = false
         let aboutItem = NSMenuItem(
             title: "About Unpeel",
+            appIcon: .infoCircle,
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
@@ -326,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.addItem(aboutItem)
         let updatesItem = NSMenuItem(
             title: "Check for Updates…",
+            appIcon: .refresh,
             action: #selector(checkForUpdates(_:)),
             keyEquivalent: ""
         )
@@ -338,13 +340,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.addItem(.separator())
         let settingsItem = NSMenuItem(
             title: "Settings…",
+            appIcon: .gear,
             action: #selector(openSettingsFromMenu),
             keyEquivalent: ","
         )
         settingsItem.target = self
         appMenu.addItem(settingsItem)
         appMenu.addItem(.separator())
-        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        let servicesItem = NSMenuItem(title: "Services", appIcon: .settingsPlugins, action: nil, keyEquivalent: "")
         let servicesMenu = NSMenu(title: "Services")
         servicesItem.submenu = servicesMenu
         appMenu.addItem(servicesItem)
@@ -352,6 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.addItem(.separator())
         let hideItem = NSMenuItem(
             title: "Hide Unpeel",
+            appIcon: .eyeOff,
             action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h"
         )
@@ -359,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.addItem(hideItem)
         let hideOthersItem = NSMenuItem(
             title: "Hide Others",
+            appIcon: .eyeOff,
             action: #selector(NSApplication.hideOtherApplications(_:)),
             keyEquivalent: "h"
         )
@@ -367,6 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.addItem(hideOthersItem)
         let showAllItem = NSMenuItem(
             title: "Show All",
+            appIcon: .eye,
             action: #selector(NSApplication.unhideAllApplications(_:)),
             keyEquivalent: ""
         )
@@ -375,6 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(
             title: "Quit Unpeel",
+            appIcon: .exit,
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         ))
@@ -388,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         let sessionMenu = NSMenu(title: "Session")
         let newSessionItem = NSMenuItem(
             title: "New Session",
+            appIcon: .plus,
             action: #selector(newSessionFromMenu),
             keyEquivalent: "n"
         )
@@ -397,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // the preset screen. Validation refreshes this item's visible title.
         let newTerminalItem = NSMenuItem(
             title: "New Terminal",
+            appIcon: .terminal,
             action: #selector(newTerminalFromMenu),
             keyEquivalent: "t"
         )
@@ -404,6 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         sessionMenu.addItem(newTerminalItem)
         let splitPaneItem = NSMenuItem(
             title: "Split Pane Right",
+            appIcon: .splitPane,
             action: #selector(splitPaneFromMenu),
             keyEquivalent: "d"
         )
@@ -411,6 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         sessionMenu.addItem(splitPaneItem)
         let splitPaneDownItem = NSMenuItem(
             title: "Split Pane Down",
+            appIcon: .splitPaneDown,
             action: #selector(splitPaneDownFromMenu),
             keyEquivalent: "d"
         )
@@ -420,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // ⇧⌘↩ (Ghostty parity): temporarily maximize the active pane.
         let zoomPaneItem = NSMenuItem(
             title: "Zoom Pane",
+            appIcon: .expand,
             action: #selector(zoomPaneFromMenu),
             keyEquivalent: "\r"
         )
@@ -428,21 +440,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         sessionMenu.addItem(zoomPaneItem)
         let equalizeItem = NSMenuItem(
             title: "Equalize Splits",
+            appIcon: .equalize,
             action: #selector(equalizeSplitsFromMenu),
             keyEquivalent: ""
         )
         equalizeItem.target = self
         sessionMenu.addItem(equalizeItem)
         // ⌥⌘arrows move keyboard focus to the spatial neighbor pane.
-        let focusDirections: [(String, Selector, Int)] = [
-            ("Focus Pane Left", #selector(focusPaneLeftFromMenu), NSLeftArrowFunctionKey),
-            ("Focus Pane Right", #selector(focusPaneRightFromMenu), NSRightArrowFunctionKey),
-            ("Focus Pane Up", #selector(focusPaneUpFromMenu), NSUpArrowFunctionKey),
-            ("Focus Pane Down", #selector(focusPaneDownFromMenu), NSDownArrowFunctionKey),
+        let focusDirections: [(String, AppIcon, Selector, Int)] = [
+            ("Focus Pane Left", .back, #selector(focusPaneLeftFromMenu), NSLeftArrowFunctionKey),
+            ("Focus Pane Right", .arrowRight, #selector(focusPaneRightFromMenu), NSRightArrowFunctionKey),
+            ("Focus Pane Up", .arrowUp, #selector(focusPaneUpFromMenu), NSUpArrowFunctionKey),
+            ("Focus Pane Down", .arrowDown, #selector(focusPaneDownFromMenu), NSDownArrowFunctionKey),
         ]
-        for (title, action, key) in focusDirections {
+        for (title, icon, action, key) in focusDirections {
             let item = NSMenuItem(
                 title: title,
+                appIcon: icon,
                 action: action,
                 keyEquivalent: String(
                     utf16CodeUnits: [unichar(key)], count: 1
@@ -457,6 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // the old footer collapse-all button.
         let collapseAllItem = NSMenuItem(
             title: "Collapse All Folders",
+            appIcon: .collapseAll,
             action: #selector(collapseAllFoldersFromMenu),
             keyEquivalent: "b"
         )
@@ -468,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // the key equivalent works app-wide, including over the terminal.
         let paletteItem = NSMenuItem(
             title: "Command Palette",
+            appIcon: .command,
             action: #selector(toggleCommandPaletteFromMenu),
             keyEquivalent: "k"
         )
@@ -479,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // displayed session's gallery chip, which owns the capture flow.
         let screenshotItem = NSMenuItem(
             title: "Take Screenshot…",
+            appIcon: .camera,
             action: #selector(takeScreenshotFromMenu),
             keyEquivalent: "s"
         )
@@ -491,23 +508,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(NSMenuItem(
-            title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"
+            title: "Undo", appIcon: .undo, action: Selector(("undo:")), keyEquivalent: "z"
         ))
         editMenu.addItem(NSMenuItem(
-            title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z"
+            title: "Redo", appIcon: .redo, action: Selector(("redo:")), keyEquivalent: "Z"
         ))
         editMenu.addItem(.separator())
         editMenu.addItem(NSMenuItem(
-            title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"
+            title: "Cut", appIcon: .scissors, action: #selector(NSText.cut(_:)), keyEquivalent: "x"
         ))
         editMenu.addItem(NSMenuItem(
-            title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"
+            title: "Copy", appIcon: .copy, action: #selector(NSText.copy(_:)), keyEquivalent: "c"
         ))
         editMenu.addItem(NSMenuItem(
-            title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"
+            title: "Paste", appIcon: .paste, action: #selector(NSText.paste(_:)), keyEquivalent: "v"
         ))
         editMenu.addItem(NSMenuItem(
             title: "Select All",
+            appIcon: .selectAll,
             action: #selector(NSText.selectAll(_:)),
             keyEquivalent: "a"
         ))
@@ -519,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // consumes any chord it has a binding for before NSMenu runs.
         let findItem = NSMenuItem(
             title: "Find…",
+            appIcon: .search,
             action: #selector(findInTerminalFromMenu),
             keyEquivalent: "f"
         )
@@ -526,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         editMenu.addItem(findItem)
         let findNextItem = NSMenuItem(
             title: "Find Next",
+            appIcon: .chevronDown,
             action: #selector(findNextInTerminalFromMenu),
             keyEquivalent: "g"
         )
@@ -533,6 +553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         editMenu.addItem(findNextItem)
         let findPreviousItem = NSMenuItem(
             title: "Find Previous",
+            appIcon: .chevronUp,
             action: #selector(findPreviousInTerminalFromMenu),
             keyEquivalent: "G"
         )
@@ -551,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         let viewMenu = NSMenu(title: "View")
         let increaseFontItem = NSMenuItem(
             title: "Increase Font Size",
+            appIcon: .plus,
             action: #selector(increaseTerminalFontSizeFromMenu),
             keyEquivalent: "+"
         )
@@ -558,6 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         viewMenu.addItem(increaseFontItem)
         let increaseFontEqualsItem = NSMenuItem(
             title: "Increase Font Size",
+            appIcon: .plus,
             action: #selector(increaseTerminalFontSizeFromMenu),
             keyEquivalent: "="
         )
@@ -567,6 +590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         viewMenu.addItem(increaseFontEqualsItem)
         let decreaseFontItem = NSMenuItem(
             title: "Decrease Font Size",
+            appIcon: .minusCircle,
             action: #selector(decreaseTerminalFontSizeFromMenu),
             keyEquivalent: "-"
         )
@@ -574,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         viewMenu.addItem(decreaseFontItem)
         let resetFontItem = NSMenuItem(
             title: "Reset Font Size",
+            appIcon: .textFont,
             action: #selector(resetTerminalFontSizeFromMenu),
             keyEquivalent: "0"
         )
@@ -589,6 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         let windowMenu = NSMenu(title: "Window")
         let closeItem = NSMenuItem(
             title: "Close Window",
+            appIcon: .close,
             action: #selector(closePaneOrWindowFromMenu),
             keyEquivalent: "w"
         )
@@ -596,16 +622,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         windowMenu.addItem(closeItem)
         windowMenu.addItem(NSMenuItem(
             title: "Minimize",
+            appIcon: .minimize,
             action: #selector(NSWindow.performMiniaturize(_:)),
             keyEquivalent: "m"
         ))
         windowMenu.addItem(NSMenuItem(
             title: "Zoom",
+            appIcon: .expand,
             action: #selector(NSWindow.performZoom(_:)),
             keyEquivalent: ""
         ))
         let keepOnTopItem = NSMenuItem(
             title: "Keep on Top",
+            appIcon: .pin,
             action: #selector(toggleKeepOnTopFromMenu),
             keyEquivalent: "p"
         )
@@ -614,11 +643,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         windowMenu.addItem(keepOnTopItem)
         windowMenu.addItem(.separator())
         // ⌘{ / ⌘} (⇧⌘[ / ⇧⌘]): move between workspaces, left / right.
-        for (title, key, action) in [
-            ("Previous Workspace", "{", #selector(previousWorkspaceFromMenu)),
-            ("Next Workspace", "}", #selector(nextWorkspaceFromMenu)),
+        for (title, icon, key, action) in [
+            ("Previous Workspace", AppIcon.back, "{", #selector(previousWorkspaceFromMenu)),
+            ("Next Workspace", AppIcon.arrowRight, "}", #selector(nextWorkspaceFromMenu)),
         ] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            let item = NSMenuItem(title: title, appIcon: icon, action: action, keyEquivalent: key)
             item.keyEquivalentModifierMask = [.command]
             item.target = self
             windowMenu.addItem(item)
@@ -626,6 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         windowMenu.addItem(.separator())
         windowMenu.addItem(NSMenuItem(
             title: "Bring All to Front",
+            appIcon: .layers,
             action: #selector(NSApplication.arrangeInFront(_:)),
             keyEquivalent: ""
         ))
@@ -637,6 +667,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         let helpMenu = NSMenu(title: "Help")
         let helpDocsItem = NSMenuItem(
             title: "Unpeel Help",
+            appIcon: .help,
             action: #selector(openHelpFromMenu),
             keyEquivalent: ""
         )
@@ -824,9 +855,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
             || menuItem.action == #selector(newTerminalFromMenu)
         {
             if menuItem.action == #selector(newTerminalFromMenu) {
-                menuItem.title = store?.commandTAction == .presetPicker
-                    ? "Choose Preset…"
-                    : "New Terminal"
+                let showsPresetPicker = store?.commandTAction == .presetPicker
+                menuItem.title = showsPresetPicker ? "Choose Preset…" : "New Terminal"
+                menuItem.image = (showsPresetPicker ? AppIcon.command : .terminal).image()
             }
             return store?.selectedHostScope == .local
         }

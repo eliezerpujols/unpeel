@@ -1830,25 +1830,23 @@ struct TerminalPaneContainer: View {
         if let entry {
             if entry.supportsTranscriptCopy {
                 let transcriptMenu = controller.makeMenu()
-                transcriptMenu.addItem(controller.item("Last 20 entries") {
+                transcriptMenu.addItem(controller.item("Last 20 entries", appIcon: .copy) {
                     store.copyTranscriptMarkdown(entry.id, entries: 20)
                 })
-                transcriptMenu.addItem(controller.item("Last 50 entries") {
+                transcriptMenu.addItem(controller.item("Last 50 entries", appIcon: .copy) {
                     store.copyTranscriptMarkdown(entry.id, entries: 50)
                 })
-                transcriptMenu.addItem(controller.item("Whole conversation") {
+                transcriptMenu.addItem(controller.item("Whole conversation", appIcon: .copy) {
                     store.copyTranscriptMarkdown(entry.id, entries: 0)
                 })
                 let transcriptItem = NSMenuItem(
-                    title: "Copy transcript",
-                    action: nil,
-                    keyEquivalent: ""
+                    title: "Copy transcript", appIcon: .copy, action: nil
                 )
                 transcriptItem.submenu = transcriptMenu
                 menu.addItem(transcriptItem)
             }
 
-            menu.addItem(controller.item("Copy session ID") {
+            menu.addItem(controller.item("Copy session ID", appIcon: .idCard) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(
                     "Unpeel Session ID: \(entry.id)", forType: .string
@@ -1861,13 +1859,13 @@ struct TerminalPaneContainer: View {
             // (detaching from its split first); a panel pane the way out.
             if isAuxiliaryRegion, store.sessionIsInProjectSidebar(entry.id) {
                 menu.addItem(.separator())
-                menu.addItem(controller.item("Unpin from global project sidebar") {
+                menu.addItem(controller.item("Unpin from global project sidebar", appIcon: .pinSlash) {
                     store.moveSessionToMainArea(entry.id)
                 })
             } else if !isAuxiliaryRegion,
                       store.canMoveSessionToProjectSidebar(entry.id) {
                 menu.addItem(.separator())
-                menu.addItem(controller.item("Pin to global project sidebar") {
+                menu.addItem(controller.item("Pin to global project sidebar", appIcon: .pin) {
                     store.moveSessionToProjectSidebar(entry.id)
                 })
             }
@@ -1897,7 +1895,7 @@ struct TerminalPaneContainer: View {
                     action: { launch(preset, into: pane) }
                 ))
             }
-            menu.addItem(controller.item("Manage Agents…") {
+            menu.addItem(controller.item("Manage Agents…", appIcon: .gear) {
                 store.openSettings(tab: .agents)
             })
             // Plugins, likewise.
@@ -1916,21 +1914,21 @@ struct TerminalPaneContainer: View {
                     action: { launch(preset, into: pane) }
                 ))
             }
-            menu.addItem(controller.item("Manage Plugins…") {
+            menu.addItem(controller.item("Manage Plugins…", appIcon: .gear) {
                 store.openSettings(tab: .plugins)
             })
         }
 
         if case .files = pane.content {
-            menu.addItem(controller.item("Refresh") {
+            menu.addItem(controller.item("Refresh", appIcon: .refresh) {
                 filesRefreshCounts[pane.paneID, default: 0] += 1
             })
         }
 
         if let group {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
-            menu.addItem(controller.item("Detach Pane") { detachPane(pane) })
-            menu.addItem(controller.item("Exit Multi-Pane View") {
+            menu.addItem(controller.item("Detach Pane", appIcon: .paneUnpin) { detachPane(pane) })
+            menu.addItem(controller.item("Exit Multi-Pane View", appIcon: .exit) {
                 store.closeTerminalPaneGroup(group.id)
             })
         }
@@ -1944,16 +1942,16 @@ struct TerminalPaneContainer: View {
         controller: PaneMoreMenuController
     ) {
         if store.sessionCanResumeAgent(entry.id) {
-            menu.addItem(controller.item("Resume Agent") {
+            menu.addItem(controller.item("Resume Agent", appIcon: .playCircle) {
                 store.resumeAgentOrSession(entry.id)
             })
         } else if store.sessionCanRestart(entry.id) {
-            menu.addItem(controller.item("Resume") {
+            menu.addItem(controller.item("Resume", appIcon: .playCircle) {
                 store.resumeAgentOrSession(entry.id)
             })
         }
         if store.sessionCanRestartApp(entry.id) {
-            menu.addItem(controller.item("Restart App") {
+            menu.addItem(controller.item("Restart App", appIcon: .refresh) {
                 store.restartApp(entry.id)
             })
         }
@@ -1961,7 +1959,7 @@ struct TerminalPaneContainer: View {
         if store.sessionCanNotifyWhenDone(entry.id) {
             let enabled = store.sessionNotifyWhenDone(entry.id)
             menu.addItem(controller.item(
-                "Notify when done",
+                "Notify when done", appIcon: .bell,
                 state: enabled ? .on : .off
             ) {
                 store.setNotifyWhenDone(entry.id, enabled: !enabled)
@@ -1970,7 +1968,7 @@ struct TerminalPaneContainer: View {
 
         if entry.status == .attention,
            store.sessionCanClearAttention(entry.id) {
-            menu.addItem(controller.item("Clear attention") {
+            menu.addItem(controller.item("Clear attention", appIcon: .bellOff) {
                 store.clearAttention(entry.id)
             })
         }
@@ -1978,12 +1976,12 @@ struct TerminalPaneContainer: View {
         menu.addItem(.separator())
 
         if store.sessionCanStop(entry.id) {
-            menu.addItem(controller.item("Stop") {
+            menu.addItem(controller.item("Stop", appIcon: .stop) {
                 requestPaneStop(entry)
             })
         }
         menu.addItem(controller.item(
-            entry.isLive ? "Remove session" : "Remove from list"
+            entry.isLive ? "Remove session" : "Remove from list", appIcon: .trash
         ) {
             // For a non-resumable launch this is the pane's counterpart to
             // the sidebar X: there is nothing to resume, so remove it in
@@ -2007,14 +2005,7 @@ struct TerminalPaneContainer: View {
         controller: PaneMoreMenuController,
         action: @escaping () -> Void
     ) -> NSMenuItem {
-        let item = controller.item(preset.label, action: action)
-        let runtime = UnpeelRuntimeCatalog.runtime(command: preset.command)
-        let icon = runtime.map(UnpeelToolIcon.forRuntime) ?? .terminal
-        if let image = ToolIcons.image(for: icon)?.copy() as? NSImage {
-            image.size = NSSize(width: 16, height: 16)
-            item.image = image
-        }
-        return item
+        controller.item(preset.label, image: ToolIcons.menuImage(command: preset.command), action: action)
     }
 
     private func requestPaneStop(_ entry: SessionEntry) {
@@ -2166,6 +2157,16 @@ private final class PaneMoreMenuController: NSObject {
 
     func item(
         _ title: String,
+        appIcon: AppIcon,
+        state: NSControl.StateValue = .off,
+        action: @escaping () -> Void
+    ) -> NSMenuItem {
+        item(title, image: appIcon.image(), state: state, action: action)
+    }
+
+    func item(
+        _ title: String,
+        image: NSImage,
         state: NSControl.StateValue = .off,
         action: @escaping () -> Void
     ) -> NSMenuItem {
@@ -2179,6 +2180,7 @@ private final class PaneMoreMenuController: NSObject {
         item.target = self
         item.representedObject = actionID
         item.state = state
+        item.image = image
         return item
     }
 

@@ -612,10 +612,10 @@ struct PluginSettingsPanel: View {
         .background(PluginDragExclusion(controller: drag))
         .contextMenu {
             if command.id != item.commands.first?.id {
-                Button("Make Default") { makeDefault(command, item: item) }
+                Button("Make Default", appIcon: .star) { makeDefault(command, item: item) }
             }
             if !command.id.hasPrefix("__agent_default__:") && !command.id.hasPrefix("__app__:") {
-                Button("Remove Command", role: .destructive) {
+                Button("Remove Command", appIcon: .trash, role: .destructive) {
                     save(RemotePresetPatch(presetID: command.id, removed: true), itemID: item.id)
                 }
             }

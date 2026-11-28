@@ -158,7 +158,7 @@ struct WorktreesSettingsPanel: View {
         } else {
             Menu {
                 ForEach(parents) { parent in
-                    Button(parent.name) {
+                    Button(parent.name, appIcon: .folder) {
                         store.promptCreateWorktree(projectID: parent.id)
                     }
                 }
@@ -208,13 +208,13 @@ struct WorktreesSettingsPanel: View {
             if isLocalMachine || isLocalScope {
                 Menu {
                     if isLocalMachine {
-                        Button("Reveal in Finder") {
+                        Button("Reveal in Finder", appIcon: .search) {
                             store.revealInFinder(path: row.project.path)
                         }
                     }
                     if isLocalScope {
                         if isLocalMachine { Divider() }
-                        Button("Remove worktree", role: .destructive) {
+                        Button("Remove worktree", appIcon: .trash, role: .destructive) {
                             store.removeWorktreeProject(row.project.id)
                         }
                     }
@@ -233,12 +233,12 @@ struct WorktreesSettingsPanel: View {
         .padding(.vertical, 2)
         .contextMenu {
             if isLocalMachine {
-                Button("Reveal in Finder") {
+                Button("Reveal in Finder", appIcon: .search) {
                     store.revealInFinder(path: row.project.path)
                 }
             }
             if isLocalScope {
-                Button("Remove worktree", role: .destructive) {
+                Button("Remove worktree", appIcon: .trash, role: .destructive) {
                     store.removeWorktreeProject(row.project.id)
                 }
             }

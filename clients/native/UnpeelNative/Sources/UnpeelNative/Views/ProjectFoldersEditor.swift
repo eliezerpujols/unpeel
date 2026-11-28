@@ -50,7 +50,7 @@ private func folderMenuLabel(_ folder: ProjectFolder, isPrimary: Bool) -> some V
     return Group {
         switch folder.parsedIcon {
         case .emoji(let text):
-            Text("\(text)  \(title)")
+            Label("\(text)  \(title)", appIcon: .folder)
         case .glyph(let glyph):
             Label(title, appIcon: glyph.appIcon)
         case nil:
@@ -66,7 +66,7 @@ struct ProjectFolderIconMenu: View {
     let onChooseEmoji: () -> Void
 
     var body: some View {
-        Button("Emoji…") { onChooseEmoji() }
+        Button("Emoji…", appIcon: .emoji) { onChooseEmoji() }
         Divider()
         ForEach(ProjectFolderGlyph.allCases, id: \.self) { glyph in
             Button {
@@ -80,7 +80,7 @@ struct ProjectFolderIconMenu: View {
         }
         if current != nil {
             Divider()
-            Button("Remove icon") { onSet(nil) }
+            Button("Remove icon", appIcon: .close) { onSet(nil) }
         }
     }
 }
@@ -98,16 +98,16 @@ struct ProjectFoldersMenu: View {
     let onAction: (ProjectFolderAction) -> Void
 
     var body: some View {
-        Menu("Folders") {
+        Menu("Folders", appIcon: .folders) {
             ForEach(Array(folders.enumerated()), id: \.element.path) { index, folder in
                 Menu {
-                    Menu("New session here") {
-                        Button("Terminal") { onAction(.launch(.newTerminal, folderPath: folder.path)) }
+                    Menu("New session here", appIcon: .plus) {
+                        Button("Terminal", appIcon: .terminal) { onAction(.launch(.newTerminal, folderPath: folder.path)) }
                         let agents = presets.filter { !$0.command.isEmpty }
                         if !agents.isEmpty {
                             Divider()
                             ForEach(agents) { preset in
-                                Button(preset.label) {
+                                PresetMenuButton(preset: preset) {
                                     onAction(.launch(preset, folderPath: folder.path))
                                 }
                             }
@@ -115,8 +115,8 @@ struct ProjectFoldersMenu: View {
                     }
                     if canEdit {
                         Divider()
-                        Button("Rename…") { onAction(.rename(path: folder.path)) }
-                        Menu("Icon") {
+                        Button("Rename…", appIcon: .edit) { onAction(.rename(path: folder.path)) }
+                        Menu("Icon", appIcon: .photo) {
                             ProjectFolderIconMenu(
                                 current: folder.parsedIcon,
                                 onSet: { onAction(.setIcon(path: folder.path, $0)) },
@@ -124,16 +124,16 @@ struct ProjectFoldersMenu: View {
                             )
                         }
                         if index > 0 {
-                            Button("Make primary") { onAction(.makePrimary(path: folder.path)) }
+                            Button("Make primary", appIcon: .star) { onAction(.makePrimary(path: folder.path)) }
                         }
                     }
                     if showsFilesystemVerbs {
                         Divider()
-                        Button("Reveal in Finder") { onAction(.reveal(path: folder.path)) }
+                        Button("Reveal in Finder", appIcon: .search) { onAction(.reveal(path: folder.path)) }
                     }
                     if canEdit, folders.count > 1 {
                         Divider()
-                        Button("Remove from project", role: .destructive) {
+                        Button("Remove from project", appIcon: .trash, role: .destructive) {
                             onAction(.remove(path: folder.path))
                         }
                     }
@@ -143,13 +143,15 @@ struct ProjectFoldersMenu: View {
             }
             if canEdit {
                 Divider()
-                Toggle("Give agents access to all folders", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { agentAccess },
                     set: { onAction(.setAgentAccess($0)) }
-                ))
+                )) {
+                    Label("Give agents access to all folders", appIcon: .settingsAgentAccess)
+                }
                 Divider()
-                Button("Add folder…") { onAction(.add) }
-                Button("Edit folders…") { onAction(.edit) }
+                Button("Add folder…", appIcon: .folderAdd) { onAction(.add) }
+                Button("Edit folders…", appIcon: .edit) { onAction(.edit) }
             }
         }
     }

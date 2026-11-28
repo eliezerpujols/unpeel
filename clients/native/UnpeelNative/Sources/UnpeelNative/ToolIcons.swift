@@ -38,6 +38,20 @@ enum ToolIcons {
         cache[key] = image
         return image
     }
+
+    @MainActor
+    static func menuImage(command: String) -> NSImage {
+        let mark = UnpeelToolIcon.resolving(providerID: nil, command: command)
+        if mark.usesRuntimeAsset, let image = image(for: mark) {
+            return image
+        }
+        switch mark.kind {
+        case .agent: return AppIcon.sparkles.image()
+        case .app: return AppIcon.appBadge.image()
+        case .editor: return AppIcon.edit.image()
+        case .terminal: return AppIcon.terminal.image()
+        }
+    }
 }
 
 /// Runtime logo for preset and Session presentation. A new descriptor-provided

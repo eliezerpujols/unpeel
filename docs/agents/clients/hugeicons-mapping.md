@@ -174,6 +174,56 @@ chrome affordances.
 | `xmark` | `close` | `Cancel01Icon` | `line` | Cross preserves close, clear, and cancel actions. |
 | `xmark.circle.fill` | `closeCircleFilled` | `CancelCircleIcon` | `filled:0/1` | Solid circle and cutout cross retain the clear-field affordance. |
 
+## Menu artwork
+
+| Menu use | AppIcon | Hugeicons export | Treatment | Reason |
+| --- | --- | --- | --- | --- |
+| `Menu.rename` | `edit` | `PencilEdit01Icon` | `line` | Pencil identifies rename and edit actions. |
+| `Menu.folderColor` | `paintBucket` | `PaintBucketIcon` | `line` | Paint bucket identifies the folder color picker. |
+| `Menu.sortSessions` | `sort` | `Sorting01Icon` | `line` | Ordered lines identify the session sort submenu. |
+| `Menu.recentlyUpdated` | `history` | `HistoryIcon` | `line` | Clock and arrow indicate recent activity. |
+| `Menu.recentlyCreated` | `calendarAdd` | `CalendarPlusIcon` | `line` | Calendar with a plus identifies creation date. |
+| `Menu.manual` | `dragOrder` | `DragDropVerticalIcon` | `line` | Vertical drag cue indicates manual ordering. |
+| `Menu.moveTo` | `moveFolder` | `FolderMoveToIcon` | `line` | Folder and arrow indicate filing into another destination. |
+| `Menu.markRead` | `mailOpen` | `MailOpenIcon` | `line` | Open envelope indicates read status. |
+| `Menu.markUnread` | `mail` | `Mail01Icon` | `line` | Closed envelope indicates unread status. |
+| `Menu.markAllRead` | `checkAll` | `TickDouble01Icon` | `line` | Double check indicates marking all items read. |
+| `Menu.clearAttention` | `bellOff` | `NotificationOff01Icon` | `line` | Slashed bell clears the attention indicator. |
+| `Menu.resume` | `playCircle` | `PlayCircleIcon` | `line` | Play button indicates continuing an ended session. |
+| `Menu.copy` | `copy` | `Copy01Icon` | `line` | Overlapping pages indicate copying. |
+| `Menu.copySessionID` | `idCard` | `IdCardIcon` | `line` | ID card identifies the session identifier. |
+| `Menu.emoji` | `emoji` | `SmileIcon` | `line` | Smiling face opens the emoji picker. |
+| `Menu.makePrimary` | `star` | `StarIcon` | `line` | Star identifies the primary or default choice. |
+| `Menu.folders` | `folders` | `FolderLibraryIcon` | `line` | Folder library represents a project's collection of folders. |
+| `Menu.hide` | `eyeOff` | `EyeOffIcon` | `line` | Slashed eye indicates hiding windows. |
+| `Menu.show` | `eye` | `EyeIcon` | `line` | Open eye indicates showing windows. |
+| `Menu.quit` | `exit` | `SquareArrowRightExitIcon` | `line` | Arrow leaving a square indicates exiting. |
+| `Menu.equalizeSplits` | `equalize` | `SquareEqualIcon` | `line` | Equals sign indicates equal pane sizes. |
+| `Menu.commandPalette` | `command` | `CommandIcon` | `line` | Command-key shape identifies the command palette. |
+| `Menu.screenshot` | `camera` | `Camera01Icon` | `line` | Camera identifies screenshot capture. |
+| `Menu.redo` | `redo` | `Redo02Icon` | `line` | Forward curved arrow is the counterpart to Undo. |
+| `Menu.cut` | `scissors` | `ScissorsIcon` | `line` | Scissors identify Cut. |
+| `Menu.paste` | `paste` | `ClipboardPasteIcon` | `line` | Clipboard identifies Paste. |
+| `Menu.selectAll` | `selectAll` | `Select01Icon` | `line` | Selection corners identify Select All. |
+| `Menu.minimize` | `minimize` | `MinimizeScreenIcon` | `line` | Inward movement identifies minimizing a window. |
+| `Menu.bringForward` | `layers` | `Layers01Icon` | `line` | Stacked layers represent window ordering. |
+| `Menu.help` | `help` | `HelpCircleIcon` | `line` | Question mark identifies documentation and help. |
+| `Menu.focusRight` | `arrowRight` | `ArrowRight02Icon` | `line` | Right arrow identifies next workspace and right pane. |
+| `Menu.focusDown` | `arrowDown` | `ArrowDown02Icon` | `line` | Down arrow identifies lower pane. |
+
+### Menu coverage
+
+The project, folder, group, and session menus use the same point-sized
+templates as the terminal pane and selection menus, Files tree, gallery,
+workspace picker and settings, worktrees settings, and command settings.
+Shared new-session menus, Open in, screenshot capture, local sites, and the
+app's menu bar use the same artwork. Sort and access choices keep their
+native selection marks. Open in keeps installed app icons with Hugeicons
+fallbacks, launch presets keep authored provider and plugin marks, and Folder
+color keeps its swatches. Menu bar headings, separators, and section headers
+follow native conventions. macOS supplies entries such as individual Services
+and the Window menu's window list.
+
 ## Native controls
 
 The macOS source has no SF Symbol exceptions.

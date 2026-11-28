@@ -465,10 +465,10 @@ private struct WorkspacePickerRow: View {
         )
         .contextMenu {
             if let openInNewWindow {
-                Button("Open in New Window", action: openInNewWindow)
+                Button("Open in New Window", appIcon: .externalLink, action: openInNewWindow)
             }
             if let rename {
-                Button("Rename…", action: rename)
+                Button("Rename…", appIcon: .edit, action: rename)
             }
         }
         .help(rename == nil ? title : "Double-click or right-click to rename")
