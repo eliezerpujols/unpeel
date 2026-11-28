@@ -57,10 +57,7 @@ final class WorkspaceMenuController: NSObject {
                 )
                 item.target = self
                 item.representedObject = target.rawValue
-                if let icon = WorkspaceAppIconStore.image(for: target)?.copy() as? NSImage {
-                    icon.size = NSSize(width: 14, height: 14)
-                    item.image = icon
-                }
+                item.image = WorkspaceAppIconStore.menuImage(for: target) ?? target.fallbackIcon.image()
                 menu.addItem(item)
             }
         }

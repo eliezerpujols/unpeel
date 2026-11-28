@@ -39,16 +39,25 @@ protocol GhosttyTerminalPaneDelegate: AnyObject {
     func terminalPane(_ pane: GhosttyTerminalPane, didCloseProcessAlive processAlive: Bool)
 }
 
+@MainActor
+private class UnpeelTerminalView: TerminalView {
+    override func selectionContextMenu() -> NSMenu {
+        let menu = super.selectionContextMenu()
+        menu.items.first(where: { $0.action == #selector(NSText.copy(_:)) })?.image = AppIcon.copy.image()
+        return menu
+    }
+}
+
 /// The exec-backed local terminal can turn a path region published by a TUI
 /// (or an explicit OSC 8 `file://` fallback) into a native macOS drag.
 /// Delaying the underlying terminal mouse-down until mouse-up preserves an
 /// ordinary click, while crossing the drag threshold keeps the TUI from
 /// receiving half of a gesture that AppKit now owns.
 ///
-/// Remote terminal panes intentionally keep using the plain `TerminalView`:
+/// Remote terminal panes use the base `UnpeelTerminalView`:
 /// a Host path must never be advertised as a Controller-local file URL.
 @MainActor
-private final class PathDraggableTerminalView: TerminalView, NSDraggingSource {
+private final class PathDraggableTerminalView: UnpeelTerminalView, NSDraggingSource {
     var pathAtCell: ((_ row: Int, _ column: Int, _ rowText: String) -> String?)?
 
     private struct Candidate {
@@ -2141,7 +2150,7 @@ final class RemoteGhosttyTerminalPane: NSView {
             NSLog("[UnpeelNative] remote ghostty configuration issue: %@", issue)
         }
 
-        terminalView = TerminalView(frame: .zero)
+        terminalView = UnpeelTerminalView(frame: .zero)
         terminalView.gridOrigin = CGPoint(
             x: CGFloat(style.windowPaddingX),
             y: CGFloat(style.windowPaddingY)

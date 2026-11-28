@@ -116,6 +116,33 @@ extension Label where Title == Text, Icon == Image {
     }
 }
 
+extension Button where Label == SwiftUI.Label<Text, Image> {
+    @MainActor
+    init(_ title: LocalizedStringKey, appIcon: AppIcon, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(role: role, action: action) { SwiftUI.Label(title, appIcon: appIcon) }
+    }
+
+    @MainActor
+    init(_ title: some StringProtocol, appIcon: AppIcon, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(role: role, action: action) { SwiftUI.Label(title, appIcon: appIcon) }
+    }
+}
+
+extension Menu where Label == SwiftUI.Label<Text, Image> {
+    @MainActor
+    init(_ title: LocalizedStringKey, appIcon: AppIcon, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { SwiftUI.Label(title, appIcon: appIcon) }
+    }
+}
+
+extension NSMenuItem {
+    @MainActor
+    convenience init(title: String, appIcon: AppIcon, action: Selector?, keyEquivalent: String = "") {
+        self.init(title: title, action: action, keyEquivalent: keyEquivalent)
+        image = appIcon.image()
+    }
+}
+
 struct AppIconView: View {
     let icon: AppIcon
     var size: CGFloat = 14

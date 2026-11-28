@@ -222,7 +222,7 @@ struct FileTreePaneView: View {
                             if folder.path == rootPath {
                                 Label(menuTitle(folder, index: index), appIcon: .check)
                             } else {
-                                Text(menuTitle(folder, index: index))
+                                Label(menuTitle(folder, index: index), appIcon: .folder)
                             }
                             if let branch = branch(of: folder) {
                                 Text(branch)
@@ -432,10 +432,10 @@ struct FileTreePaneView: View {
 
     @ViewBuilder
     private func entryMenu(_ entry: FileTreeEntry) -> some View {
-        Button("Reveal in Finder") {
+        Button("Reveal in Finder", appIcon: .search) {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.path)])
         }
-        Button("Copy Path") {
+        Button("Copy Path", appIcon: .copy) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(entry.path, forType: .string)
         }

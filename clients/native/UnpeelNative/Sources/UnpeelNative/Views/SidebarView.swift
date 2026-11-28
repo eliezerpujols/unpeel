@@ -1090,6 +1090,26 @@ struct SessionMoveTarget: Identifiable, Equatable {
     let name: String
 }
 
+private extension SessionSortMode {
+    var menuIcon: AppIcon {
+        switch self {
+        case .updated: return .history
+        case .created: return .calendarAdd
+        case .manual: return .dragOrder
+        }
+    }
+}
+
+private extension McpRole {
+    var menuIcon: AppIcon {
+        switch self {
+        case .read: return .eye
+        case .write: return .edit
+        case .manage: return .settingsAgentAccess
+        }
+    }
+}
+
 /// `SessionRowView` carries a couple of dozen action closures, which SwiftUI
 /// cannot compare — so without this every store publish (any session's hook
 /// activity) re-ran every row body and rebuilt any open context menu, and
@@ -2339,34 +2359,24 @@ struct ProjectRowView: View {
             if (isChildFolder && canRenameChildProject)
                 || (node.project.acceptsSessionDrop && canPin) {
                 if isChildFolder, canRenameChildProject {
-                    Button("Rename") {
+                    Button("Rename", appIcon: .edit) {
                         onRenameWorktree()
                     }
                 }
                 if node.project.acceptsSessionDrop, canPin {
-                    Button(isPinned ? "Unpin" : "Pin") {
+                    Button(isPinned ? "Unpin" : "Pin", appIcon: isPinned ? .pinSlash : .pin) {
                         onSetPinned(!isPinned)
                     }
                 }
                 Divider()
             }
-            Menu("New session") {
-                let split = splitPresetsForNewSessionMenu(menuPresets)
-                Button("Terminal") { onLaunchPreset(.newTerminal) }
-                Divider()
-                Section("Agents") {
-                    ForEach(split.agents) { preset in
-                        Button(preset.label) { onLaunchPreset(preset) }
-                    }
-                    Button("Manage Agents…") { onManagePresets() }
-                }
-                Divider()
-                Section("Plugins") {
-                    ForEach(split.plugins) { preset in
-                        Button(preset.label) { onLaunchPreset(preset) }
-                    }
-                    Button("Manage Plugins…") { onManagePlugins() }
-                }
+            Menu("New session", appIcon: .plus) {
+                newSessionMenuContent(
+                    menuPresets: menuPresets,
+                    onLaunch: onLaunchPreset,
+                    onManagePresets: onManagePresets,
+                    onManagePlugins: onManagePlugins
+                )
             }
             // Multi-folder projects: start a session in a specific folder,
             // rename/icon each folder. Single-folder top-level projects only
@@ -2381,20 +2391,20 @@ struct ProjectRowView: View {
                     onAction: onFolderAction
                 )
             } else if node.project.parentProjectID == nil, canEditFolders {
-                Button("Add folder to project…") { onFolderAction(.add) }
+                Button("Add folder to project…", appIcon: .folderAdd) { onFolderAction(.add) }
             } else if let reason = foldersUnavailableReason {
-                Button("Add folder to project…") {}
+                Button("Add folder to project…", appIcon: .folderAdd) {}
                     .disabled(true)
-                Text(reason)
+                Label(reason, appIcon: .infoCircle)
             }
             // Folder color is a MAIN-project verb: groups and worktrees stay
             // neutral so nesting reads by indent, not tint (decided
             // 2026-08-13 after a group picked up a color by accident).
             if node.project.parentProjectID == nil, canRenameProject {
-                Button("Rename…") { onRenameProject() }
+                Button("Rename…", appIcon: .edit) { onRenameProject() }
             }
             if node.project.parentProjectID == nil, canManageLocalProjectRecords {
-                Menu("Folder color") {
+                Menu("Folder color", appIcon: .paintBucket) {
                     Button {
                         onSetFolderColor(nil)
                     } label: {
@@ -2419,13 +2429,13 @@ struct ProjectRowView: View {
                 }
             }
             if canSortSessions {
-                Menu("Sort sessions") {
+                Menu("Sort sessions", appIcon: .sort) {
                     Picker("Sort sessions", selection: Binding(
                         get: { sessionSortMode },
                         set: { onSetSessionSortMode($0) }
                     )) {
                         ForEach(SessionSortMode.allCases, id: \.self) { mode in
-                            Text(mode.title)
+                            Label(mode.title, appIcon: mode.menuIcon)
                                 .tag(mode)
                                 .disabled(mode == .created && !canSortSessionsByCreation)
                         }
@@ -2435,12 +2445,12 @@ struct ProjectRowView: View {
                 }
             }
             if showsWorktreeCreate {
-                Button("New worktree…") {
+                Button("New worktree…", appIcon: .branch) {
                     onCreateWorktree()
                 }
             }
             if node.project.parentProjectID == nil, canManageLocalProjectRecords {
-                Button("New group…") {
+                Button("New group…", appIcon: .folderAdd) {
                     onCreateGroup()
                 }
             }
@@ -2448,21 +2458,21 @@ struct ProjectRowView: View {
             // local workspace on this Mac. Hidden for groups/worktrees and
             // when this Mac only has one workspace.
             if !workspaceMoveTargets.isEmpty {
-                Menu("Move to") {
-                    Menu("Workspace") {
+                Menu("Move to", appIcon: .moveFolder) {
+                    Menu("Workspace", appIcon: .desktop) {
                         ForEach(workspaceMoveTargets) { target in
-                            Button(target.name) { onMoveToWorkspace(target) }
+                            Button(target.name, appIcon: .desktop) { onMoveToWorkspace(target) }
                         }
                     }
                 }
             }
             if hasUnreadSessions {
-                Button("Mark All as Read") {
+                Button("Mark All as Read", appIcon: .checkAll) {
                     onMarkAllRead()
                 }
             }
             if hasLiveSessions {
-                Button("Stop all") {
+                Button("Stop all", appIcon: .stop) {
                     onStopAll()
                 }
             }
@@ -2488,10 +2498,10 @@ struct ProjectRowView: View {
             // target list the titlebar dropdown used to hold.
             if showsFilesystemVerbs {
                 Divider()
-                Button("Reveal in Finder") {
+                Button("Reveal in Finder", appIcon: .search) {
                     onRevealInFinder()
                 }
-                Menu("Open in") {
+                Menu("Open in", appIcon: .externalLink) {
                     let groups = WorkspaceOpenTarget.availableMenuGroups()
                     ForEach(Array(groups.enumerated()), id: \.offset) { index, targets in
                         if index > 0 {
@@ -2523,13 +2533,13 @@ struct ProjectRowView: View {
                 if canManageLocalProjectRecords {
                     Divider()
                     if isWorktreeChild {
-                        Button("Remove worktree", role: .destructive) {
+                        Button("Remove worktree", appIcon: .trash, role: .destructive) {
                             onRemoveWorktree()
                         }
                     } else {
                         // Groups re-file their sessions under the parent before
                         // the organizational record is removed.
-                        Button("Remove group", role: .destructive) {
+                        Button("Remove group", appIcon: .trash, role: .destructive) {
                             onRemoveGroup()
                         }
                     }
@@ -2537,7 +2547,7 @@ struct ProjectRowView: View {
             } else if showsFilesystemVerbs {
                 // Plain project Remove runs local-against the scoped home.
                 Divider()
-                Button("Remove", role: .destructive) {
+                Button("Remove", appIcon: .trash, role: .destructive) {
                     onRequestRemove()
                 }
             }
@@ -2757,7 +2767,7 @@ struct PresetMenuButton: View {
             Label {
                 Text(preset.label)
             } icon: {
-                ToolIconView(command: preset.command, size: 16)
+                Image(nsImage: ToolIcons.menuImage(command: preset.command))
             }
         }
     }
@@ -2790,11 +2800,7 @@ func newSessionMenuContent(
                 }
             }
             if showsManagePresets {
-                Button {
-                    onManagePresets()
-                } label: {
-                    Text("Manage Agents…")
-                }
+                Button("Manage Agents…", appIcon: .gear, action: onManagePresets)
             }
         }
     }
@@ -2808,11 +2814,7 @@ func newSessionMenuContent(
                 }
             }
             if showsManagePresets, let onManagePlugins {
-                Button {
-                    onManagePlugins()
-                } label: {
-                    Text("Manage Plugins…")
-                }
+                Button("Manage Plugins…", appIcon: .gear, action: onManagePlugins)
             }
         }
     }
@@ -3307,16 +3309,16 @@ struct SessionRowView: View {
     private var regularContextMenuItems: some View {
         // Same first item as the Svelte session context menu
         // (session-menu-rename, ProjectItem.svelte:1038-1043).
-        Button("Rename") {
+        Button("Rename", appIcon: .edit) {
             onBeginEdit()
         }
         if canPin {
-            Button(isPinned ? "Unpin" : "Pin") {
+            Button(isPinned ? "Unpin" : "Pin", appIcon: isPinned ? .pinSlash : .pin) {
                 onSetPinned(!isPinned)
             }
         }
         if canToggleUnread {
-            Button(isUnread ? "Mark as Read" : "Mark as Unread") {
+            Button(isUnread ? "Mark as Read" : "Mark as Unread", appIcon: isUnread ? .mailOpen : .mail) {
                 onSetUnread(!isUnread)
             }
         }
@@ -3325,12 +3327,12 @@ struct SessionRowView: View {
         // TUI/phone find them in that top group like any other group. The
         // counterpart un-files a sidebar member back to its own project.
         if let onMoveToProjectSidebar {
-            Button("Pin to global project sidebar") {
+            Button("Pin to global project sidebar", appIcon: .pin) {
                 onMoveToProjectSidebar()
             }
         }
         if let onMoveToMainArea {
-            Button("Unpin from global project sidebar") {
+            Button("Unpin from global project sidebar", appIcon: .pinSlash) {
                 onMoveToMainArea()
             }
         }
@@ -3338,9 +3340,9 @@ struct SessionRowView: View {
         // using a shared project-override marker, so the TUI and phone see
         // the same placement. Worktrees require restart/resume.
         if !moveTargets.isEmpty {
-            Menu("Move to") {
+            Menu("Move to", appIcon: .moveFolder) {
                 ForEach(moveTargets) { target in
-                    Button(target.name) { onMoveTo(target.id) }
+                    Button(target.name, appIcon: .folder) { onMoveTo(target.id) }
                 }
             }
         }
@@ -3348,7 +3350,7 @@ struct SessionRowView: View {
         // hook, or menu detection tripping on look-alike screen text) —
         // otherwise nothing short of answering/restarting clears it.
         if session.status == .attention, canClearAttention {
-            Button("Clear attention") {
+            Button("Clear attention", appIcon: .bellOff) {
                 onClearAttention()
             }
         }
@@ -3361,26 +3363,28 @@ struct SessionRowView: View {
             // the existing terminal. A stopped Session uses the legacy
             // replacement operation and presents that honestly as Resume.
             if resumePresentation == .resumeAgent {
-                Button("Resume Agent") {
+                Button("Resume Agent", appIcon: .playCircle) {
                     onResume()
                 }
             } else if resumePresentation == .resumeSession {
-                Button("Resume") {
+                Button("Resume", appIcon: .playCircle) {
                     onResume()
                 }
             }
             if let onRestartApp {
-                Button("Restart App") {
+                Button("Restart App", appIcon: .refresh) {
                     onRestartApp()
                 }
             }
         }
         // Opt in to notifications for this Session's completed turns.
         if canNotifyWhenDone {
-            Toggle("Notify when done", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { notifyWhenDone },
                 set: { onSetNotifyWhenDone($0) }
-            ))
+            )) {
+                Label("Notify when done", appIcon: .bell)
+            }
         }
         Divider()
         if let agentAccessRole {
@@ -3391,7 +3395,7 @@ struct SessionRowView: View {
         }
         // Every Unpeel Session has an id. It is useful beyond agent/MCP
         // features, so keep it as a direct session-level action.
-        Button("Copy session ID") {
+        Button("Copy session ID", appIcon: .idCard) {
             copyToPasteboard("Unpeel Session ID: \(session.id)")
         }
         Divider()
@@ -3401,14 +3405,14 @@ struct SessionRowView: View {
         // confirm first. Only live resumable launches offer it; for the
         // rest, Remove below is the sole clear-it-out verb.
         if canStop {
-            Button("Stop") {
+            Button("Stop", appIcon: .stop) {
                 onStop()
             }
         }
         // Remove stays the explicit destructive verb: it deletes Unpeel's
         // session directory (terminal output and artifacts). Provider
         // transcripts stay in the agent's own storage.
-        Button(session.isLive ? "Remove session" : "Remove from list", role: .destructive) {
+        Button(session.isLive ? "Remove session" : "Remove from list", appIcon: .trash, role: .destructive) {
             onRequestRemove()
         }
     }
@@ -3416,19 +3420,19 @@ struct SessionRowView: View {
     /// What this agent may do to other sessions through Unpeel's tools.
     /// Applies live: the MCP host re-reads the role on every call.
     private func agentAccessMenu(current: McpRole) -> some View {
-        Menu("Agent access") {
+        Menu("Agent access", appIcon: .settingsAgentAccess) {
             Picker("Agent access", selection: Binding(
                 get: { current },
                 set: { onSetAgentAccessRole($0) }
             )) {
                 ForEach(McpRole.allCases) { role in
-                    Text(role.label).tag(role)
+                    Label(role.label, appIcon: role.menuIcon).tag(role)
                 }
             }
             .pickerStyle(.inline)
             .labelsHidden()
             Divider()
-            Text(current.detail)
+            Label(current.detail, appIcon: .infoCircle)
         }
         .help("What this agent may do to other sessions through Unpeel's tools")
     }
@@ -3437,14 +3441,14 @@ struct SessionRowView: View {
     private func copyTranscriptMenu(sessionID: String) -> some View {
         // Content toggles still come from Settings ▸ Transcripts; 0 means
         // the complete provider conversation.
-        Menu("Copy transcript") {
-            Button("Last 20 entries") {
+        Menu("Copy transcript", appIcon: .copy) {
+            Button("Last 20 entries", appIcon: .copy) {
                 onCopyTranscript(sessionID, 20)
             }
-            Button("Last 50 entries") {
+            Button("Last 50 entries", appIcon: .copy) {
                 onCopyTranscript(sessionID, 50)
             }
-            Button("Whole conversation") {
+            Button("Whole conversation", appIcon: .copy) {
                 onCopyTranscript(sessionID, 0)
             }
         }
