@@ -2,7 +2,8 @@
 //  AgentAccessSettingsPanel.swift
 //  UnpeelNative
 //
-//  Settings ▸ Agent access: what agents may do through Unpeel's tools.
+//  Settings ▸ Permissions (tab id `agentAccess`, titled "Agent access"
+//  before the 2026-11 regrouping): what agents may do through Unpeel's tools.
 //
 
 import SwiftUI
@@ -21,14 +22,12 @@ struct AgentAccessSettingsPanel: View {
             Form {
                 Section {} header: {
                     SettingsPaneHeader(
-                        title: "Agent access",
-                        description: "What connected agents may do through Unpeel's tools: read and "
-                            + "type into your other sessions, drive a real browser, prepare "
-                            + "worktrees, and publish to the gallery. Reads are open; every write "
-                            + "follows the policies here. This is a cooperative policy for agents "
-                            + "using Unpeel's tools, not a sandbox."
+                        title: SettingsTab.agentAccess.title,
+                        description: "What agents may do with your other sessions and a browser."
                     )
-                    .padding(.bottom, 4)
+                    .help("Agents can always read other sessions; anything that changes "
+                        + "something follows these rules. They guide agents that use "
+                        + "Unpeel's tools. They are not a sandbox.")
                 }
 
                 if UnpeelFeatureFlags.isEnabled(.sessionsMcp) {
@@ -39,14 +38,14 @@ struct AgentAccessSettingsPanel: View {
                 }
                 if !UnpeelFeatureFlags.isEnabled(.sessionsMcp), !UnpeelFeatureFlags.isEnabled(.browserMcp) {
                     Section {
-                        Text("Turn on Sessions use or Browser use under Features to configure agent access.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.mutedForeground)
+                        SettingsRowLabel(
+                            "Nothing to set yet",
+                            subtitle: "Turn on Sessions use or Browser use in Features."
+                        )
                     }
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
     }
 }

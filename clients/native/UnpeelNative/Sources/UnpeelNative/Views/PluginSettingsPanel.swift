@@ -77,10 +77,9 @@ struct PluginSettingsPanel: View {
     private var description: String {
         switch scope {
         case .agents:
-            return "Install agent CLIs on this Host, install their Unpeel integrations, and choose what each one launches."
+            return "Install agents, connect them to Unpeel, and choose what each one runs."
         case .plugins:
-            return "Unpeel Apps that open files and resources in a pane beside your agents. "
-                + "Install and update them here; develop your own with `unpeel apps link`."
+            return "Panels that open files and more beside your agents."
         }
     }
     private var searchPrompt: String { scope == .agents ? "Search agents" : "Search plugins" }
@@ -146,7 +145,8 @@ struct PluginSettingsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsPaneHeader(title: title, description: description)
-                .padding(20)
+                .help(scope == .plugins ? "Build your own with `unpeel apps link`." : "")
+                .padding(EdgeInsets(top: 20, leading: 20, bottom: 14, trailing: 20))
             HStack(spacing: 16) {
                 HStack(spacing: 7) {
                     AppIconView(icon: .search).foregroundStyle(Theme.mutedForeground)
@@ -168,12 +168,12 @@ struct PluginSettingsPanel: View {
                     .padding(.horizontal, 20).padding(.bottom, 12)
             }
             if runtime.snapshot == nil {
-                ProgressView("Connecting to workspace…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5) {
                         if !canReorder {
-                            Label("Update Unpeel on this Host to reorder \(title.lowercased()).", appIcon: .infoCircle)
+                            Label("Update Unpeel on this workspace's computer to reorder \(title.lowercased()).", appIcon: .infoCircle)
                                 .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
                         }
                         if !unconnectedAgents.isEmpty, canConnect, !bannerDismissed, search.isEmpty {
@@ -383,14 +383,14 @@ struct PluginSettingsPanel: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.mutedForeground)
                     .frame(width: 22, height: 24)
-                    .help("Integration installed: Unpeel's hooks and MCP server are registered in \(item.name)'s own config.")
+                    .help("Connected: \(item.name) reports its status to Unpeel and can use Unpeel's tools.")
             } else {
                 Button("Install integration") { connect(item) }
                     .buttonStyle(.bordered).controlSize(.small)
                     .disabled(!canConnect)
                     .help(canConnect
-                        ? "Register Unpeel's hooks and MCP server in \(item.name)'s own config"
-                        : "This Host does not support installing integrations")
+                        ? "Adds Unpeel's status reporting and tools to \(item.name)'s own settings"
+                        : "Update Unpeel on this workspace's computer to install integrations")
                     .background(PluginDragExclusion(controller: drag))
             }
         }
@@ -433,9 +433,8 @@ struct PluginSettingsPanel: View {
                     ? "\(unconnectedAgents[0].name) is installed without its Unpeel integration"
                     : "\(count) agents are installed without their Unpeel integration")
                     .font(.system(size: 12, weight: .semibold))
-                Text("Install it for exact busy and idle, done notifications, transcripts, precise resume, "
-                    + "and Unpeel's tools inside each agent. Each integration registers Unpeel's hooks and "
-                    + "MCP server in that agent's own configuration once.")
+                Text("Connect it so Unpeel knows when it's busy or done, can resume it, "
+                    + "and can offer it Unpeel's tools.")
                     .font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -479,7 +478,7 @@ struct PluginSettingsPanel: View {
                             .buttonStyle(.plain).font(.system(size: 11))
                             .foregroundStyle(Theme.mutedForeground)
                             .disabled(!canConnect)
-                            .help("Rewrite the hook script and MCP registration for this Host build")
+                            .help("Write the integration again for this version of Unpeel")
                     } else {
                         Button("Install integration") { connect(item) }
                             .buttonStyle(.bordered).controlSize(.small)
@@ -489,7 +488,7 @@ struct PluginSettingsPanel: View {
             }
             if let manual = item.integrationManualCommand, !manual.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("MCP only, by hand (no hooks):")
+                    Text("Tools only, by hand (no status reporting):")
                         .font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
                     Text(manual)
                         .font(.system(size: 11, design: .monospaced))
@@ -506,33 +505,33 @@ struct PluginSettingsPanel: View {
     }
 
     private func integrationTitle(_ item: PluginSettingsItem) -> String {
-        guard item.integrationInstallable else { return "No Unpeel integration" }
-        return item.integrationInstalled ? "Unpeel integration installed" : "Unpeel integration not installed"
+        guard item.integrationInstallable else { return "No integration available" }
+        return item.integrationInstalled ? "Connected to Unpeel" : "Not connected to Unpeel"
     }
     private func integrationSummary(_ item: PluginSettingsItem) -> String {
         guard item.integrationInstallable else {
-            return "\(item.name) has no hooks or MCP configuration Unpeel can register; Unpeel still recognizes it by name."
+            return "Unpeel still recognizes \(item.name) by name."
         }
         return item.integrationSummary
-            ?? "Registers Unpeel's hooks and the unpeel MCP server in \(item.name)'s own configuration."
+            ?? "Adds Unpeel's status reporting and tools to \(item.name)'s own settings."
     }
     /// Capability honesty per state: hooks are the busy/idle authority, the
     /// screen tier is the declared fallback, detection alone grants identity.
     private func capabilitiesLine(_ item: PluginSettingsItem, meta: UnpeelRuntimeMetadata?) -> String {
         if item.integrationInstallable && item.integrationInstalled {
-            return "Exact busy and idle from hooks, done notifications, transcripts, precise resume, "
+            return "Exact busy and done status, notifications, transcripts, resume, "
                 + "and Unpeel's tools inside \(item.name)."
         }
         if item.integrationInstallable {
             return meta?.lifecycleFallback == "screen"
-                ? "Without it: busy and idle are read from the screen; no done notifications, "
-                    + "transcripts, precise resume, or Unpeel tools."
-                : "Without it: identity and tint only; no busy and idle, done notifications, "
-                    + "transcripts, precise resume, or Unpeel tools."
+                ? "Without it, busy is guessed from the screen, with no done notifications, "
+                    + "transcripts, exact resume or Unpeel tools."
+                : "Without it, Unpeel only knows its name and color: no busy status, "
+                    + "notifications, transcripts, exact resume or Unpeel tools."
         }
         return meta?.lifecycleFallback == "screen"
-            ? "Identity and tint from detection; busy and idle from the screen; Resume uses \(item.name)'s own continue-last."
-            : "Identity and tint from detection; Resume uses \(item.name)'s own continue-last."
+            ? "Busy is guessed from the screen. Resume uses \(item.name)'s own continue."
+            : "Resume uses \(item.name)'s own continue."
     }
 
     /// The transparent alternative at the bottom of the Agents page: the one
@@ -541,9 +540,9 @@ struct PluginSettingsPanel: View {
     private var manualSetup: some View {
         DisclosureGroup("Manual setup", isExpanded: $showManualSetup) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Every integration points the agent's MCP config at one launcher on this Host. "
-                    + "Register it with an agent's own command (in the agent's details above) to "
-                    + "get Unpeel's tools without the hooks; Install integration does both.")
+                Text("Every integration points the agent at this one Unpeel launcher. Register it "
+                    + "with an agent's own command (in its details above) for tools without status "
+                    + "reporting; Install integration does both.")
                     .font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true)
                 if let shim = runtime.snapshot?.workspaceSettings?.mcpShimPath {
@@ -563,10 +562,10 @@ struct PluginSettingsPanel: View {
     private var openersRow: some View {
         HStack(spacing: 8) {
             AppIconView(icon: .externalLink).foregroundStyle(Theme.mutedForeground)
-            Text("Choose which plugin opens each file type under Appearance ▸ Open resources.")
+            Text("Choose which plugin opens each file type in Appearance ▸ Open with.")
                 .foregroundStyle(Theme.mutedForeground)
             Spacer(minLength: 8)
-            Button("Open resources…") { store.settingsTab = .appearance }
+            Button("Open with…") { store.settingsTab = .appearance }
                 .buttonStyle(.bordered).controlSize(.small)
         }
         .font(.system(size: 12)).padding(10)

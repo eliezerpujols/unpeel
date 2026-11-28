@@ -16,7 +16,10 @@ struct AppFeature: Identifiable, Hashable {
     /// Stable id; also the UserDefaults key suffix. Never rename once shipped.
     let key: String
     let title: String
+    /// One short line under the toggle.
     let summary: String
+    /// The fuller explanation, shown as the row's tooltip.
+    let detail: String
     let defaultsKey: String
     let envOverride: String?
     let legacyEnvOverrides: [String]
@@ -31,6 +34,7 @@ struct AppFeature: Identifiable, Hashable {
         key: String,
         title: String,
         summary: String,
+        detail: String = "",
         envOverride: String? = nil,
         legacyEnvOverrides: [String] = [],
         defaultOn: Bool = false,
@@ -39,6 +43,7 @@ struct AppFeature: Identifiable, Hashable {
         self.key = key
         self.title = title
         self.summary = summary
+        self.detail = detail
         self.defaultsKey = "unpeel.experimental.\(key)"
         self.envOverride = envOverride
         self.legacyEnvOverrides = legacyEnvOverrides
@@ -58,10 +63,10 @@ extension AppFeature {
     static let worktrees = AppFeature(
         key: "worktrees",
         title: "Git worktrees",
-        summary: "Run sessions in an isolated git worktree of a project so multiple "
-            + "agents can work the same repo in parallel without touching each other's "
-            + "files. Adds worktree controls to the project menu, sidebar, and the "
-            + "Worktrees settings tab.",
+        summary: "Give agents separate copies of a project to work in parallel.",
+        detail: "Run sessions in an isolated git worktree of a project so multiple "
+            + "agents can work the same repo without touching each other's files. "
+            + "Adds worktree controls to the project menu, the sidebar, and Settings ▸ Worktrees.",
         envOverride: "UNPEEL_DEV_WORKTREES",
         defaultOn: true
     )
@@ -72,12 +77,11 @@ extension AppFeature {
     static let sessionsMcp = AppFeature(
         key: "sessionsMcp",
         title: "Sessions use",
-        summary: "Let an agent session see your other sessions: it can read them all, "
-            + "and asks before writing to another session unless you already approved "
-            + "that pair. These are cooperation controls, not a sandbox "
-            + "against commands running as your macOS user. Adds the Sessions settings "
-            + "tab. Applies when a session starts, so already-running sessions pick it "
-            + "up after a restart.",
+        summary: "Let agents read your other sessions and, with approval, type into them.",
+        detail: "An agent can read every session and asks before typing into another one "
+            + "unless you already approved that pair. These are cooperation controls, not a "
+            + "sandbox against commands running as your macOS user. Settings live in "
+            + "Permissions. Running sessions pick it up after a restart.",
         envOverride: "UNPEEL_DEV_SESSIONS_MCP",
         defaultOn: true
     )
@@ -89,10 +93,9 @@ extension AppFeature {
     static let workspaces = AppFeature(
         key: "profiles",
         title: "Workspaces",
-        summary: "Use extra, fully separate workspaces on this Mac — each "
-            + "workspace has its own sessions, projects, presets, settings, and "
-            + "pairs with your phone as its own workspace. Adds the Workspaces "
-            + "settings tab.",
+        summary: "Keep separate workspaces on this Mac, each with its own sessions and settings.",
+        detail: "Each workspace has its own sessions, projects, presets and settings, and "
+            + "pairs with your phone on its own. Adds Settings ▸ Workspaces.",
         envOverride: "UNPEEL_DEV_WORKSPACES",
         legacyEnvOverrides: ["UNPEEL_DEV_PROFILES"],
         defaultOn: true
@@ -113,11 +116,11 @@ extension AppFeature {
     static let browserMcp = AppFeature(
         key: "browserMcp",
         title: "Browser use",
-        summary: "Let agent sessions drive a real browser — open pages, click, "
-            + "fill forms, and take screenshots. Each session gets its own "
-            + "isolated browser with no access to your normal browser profile. Browser "
-            + "access prompts are cooperation controls, not a sandbox against commands "
-            + "running as your macOS user. Adds the Browser settings tab.",
+        summary: "Let agents use their own private browser.",
+        detail: "Agents can open pages, click, fill forms and take screenshots. Each session "
+            + "gets its own browser with no access to your normal profile. Prompts are "
+            + "cooperation controls, not a sandbox against commands running as your macOS "
+            + "user. Settings live in Permissions.",
         envOverride: "UNPEEL_DEV_BROWSER_MCP",
         defaultOn: true,
         experimental: true
@@ -130,10 +133,10 @@ extension AppFeature {
     static let remoteWorkspaces = AppFeature(
         key: "remoteWorkspaces",
         title: "Remote workspaces",
-        summary: "Add and control workspaces on other machines — pair another Mac, a "
-            + "headless `unpeel serve` box, or an SSH host — and share this Mac with "
-            + "other devices. Direct connections are for your own network or VPN; "
-            + "Unpeel Link carries the encrypted path when you are away.",
+        summary: "Control workspaces on other machines, and share this Mac.",
+        detail: "Pair another Mac, a Linux server running Unpeel, or an SSH host, and share "
+            + "this Mac with your other devices. Direct connections are for your own network "
+            + "or VPN; Unpeel Link carries the encrypted connection when you are away.",
         envOverride: "UNPEEL_DEV_REMOTE_WORKSPACES",
         defaultOn: true
     )
@@ -150,8 +153,7 @@ extension AppFeature {
     /// Header copy for the Features tab's Experimental section, shared by the
     /// local, per-workspace, and remote Host panels.
     static let experimentalSectionDescription =
-        "Early features that are still being shaped. They can change or "
-        + "disappear between releases. Turn one off here if it gets in the way."
+        "Still being shaped. These may change between releases."
 }
 
 enum UnpeelFeatureFlags {

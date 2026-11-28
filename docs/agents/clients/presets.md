@@ -70,7 +70,7 @@ catalog version when uninstalled, beside the command column. Uninstalled rows
 show only Install at the far right. Single-command rows are 36 points tall;
 additional commands expand only the command column and row height. The legacy
 Presets, Agents & Apps, and MCP Settings routes redirect to Agents; the
-Sessions use and Browser use routes redirect to Agent access.
+Sessions use and Browser use routes redirect to Permissions (raw id `agentAccess`).
 
 The Agents page owns the per-agent **Unpeel integration** (hooks + the
 `unpeel` MCP server registered in the CLI's own configuration, once per
@@ -83,7 +83,7 @@ it; detection alone grants identity), a Reinstall action, and the
 provider's own MCP registration command for hand setup. A dismissible banner
 at the top offers to install every missing integration at once (the
 dismissal is a per-Mac UserDefaults convenience; row buttons never hide). "Manual setup" at the bottom shows the Host's shim path and the
-CLI verb. The Plugins page links to Appearance ▸ Open resources, where file
+CLI verb. The Plugins page links to Appearance ▸ Open with, where file
 openers are chosen next to the editor.
 
 - **Host inventory:** bootstrap `workspaceSettings.availableAgents` reports

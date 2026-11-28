@@ -105,12 +105,45 @@ final class UnpeelWorkspaceRegistryTests: XCTestCase {
         XCTAssertEqual(SettingsTab.compatibleRawValue("plugins"), .plugins)
         XCTAssertEqual(SettingsTab.agents.title, "Agents")
         XCTAssertEqual(SettingsTab.plugins.title, "Plugins")
-        XCTAssertEqual(SettingsTab.agentAccess.title, "Agent access")
+        XCTAssertEqual(SettingsTab.agentAccess.title, "Permissions")
         for tab in [SettingsTab.agents, .plugins, .agentAccess] {
             XCTAssertTrue(SettingsTab.hostScopedCases.contains(tab), "\(tab) follows the scope picker")
         }
         XCTAssertFalse(SettingsTab.visibleCases.contains(.presets))
         let visible = SettingsTab.visibleCases
         XCTAssertEqual(visible.firstIndex(of: .agents).map { $0 + 1 }, visible.firstIndex(of: .plugins))
+    }
+
+    /// The 2026-11 regrouping: every tab sits in exactly one sidebar group,
+    /// nav order follows the groups, and released raw ids keep resolving.
+    func testSettingsSidebarGroupsCoverEveryTabOnce() {
+        let grouped = SettingsTabGroup.allCases.flatMap(\.tabs)
+        XCTAssertEqual(Set(grouped), Set(SettingsTab.allCases))
+        XCTAssertEqual(grouped.count, SettingsTab.allCases.count, "a tab is listed in two groups")
+        XCTAssertEqual(SettingsTabGroup.allCases.map(\.title),
+                       ["General", "Agents", "Projects", "Workspaces & devices", "Advanced"])
+        XCTAssertEqual(SettingsTabGroup.general.tabs, [.appearance, .notifications])
+        XCTAssertEqual(SettingsTab.agentAccess.group, .agents)
+        XCTAssertEqual(SettingsTab.computer.group, .agents)
+        XCTAssertEqual(SettingsTab.workspaces.group, .workspaces)
+        XCTAssertEqual(SettingsTab.mobile.group, .workspaces)
+        XCTAssertEqual(SettingsTab.features.group, .advanced)
+
+        // Visible order is group order (Appearance first, Advanced last).
+        let visible = SettingsTab.visibleCases(computerUseControllable: true)
+        let groupIndex = visible.map { tab in
+            SettingsTabGroup.allCases.firstIndex(of: tab.group)!
+        }
+        XCTAssertEqual(groupIndex, groupIndex.sorted())
+        XCTAssertEqual(visible.first, .appearance)
+        XCTAssertEqual(visible.last, .advanced)
+
+        // Raw values are deep-link/snapshot spellings; renaming a title must
+        // never change them.
+        XCTAssertEqual(SettingsTab.agentAccess.rawValue, "agentAccess")
+        XCTAssertEqual(SettingsTab.compatibleRawValue("agentAccess"), .agentAccess)
+        XCTAssertEqual(SettingsTab.compatibleRawValue("experimental"), .features)
+        XCTAssertEqual(SettingsTab.compatibleRawValue("mobile"), .mobile)
+        XCTAssertEqual(SettingsTab.compatibleRawValue("computer"), .computer)
     }
 }

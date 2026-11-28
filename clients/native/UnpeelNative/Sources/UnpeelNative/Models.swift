@@ -409,12 +409,11 @@ enum McpNonChildWriteAccess: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .ask:
-            return "Show an approval dialog the first time a session writes to one "
-                + "of your other sessions. Approvals are remembered per pair."
+            return "Asks you the first time, then remembers your answer."
         case .deny:
-            return "Sessions cannot write to other sessions."
+            return "Agents can't type into other sessions."
         case .allow:
-            return "Any session can write to any other session without asking."
+            return "Agents can type into any session without asking."
         }
     }
 }
@@ -468,6 +467,12 @@ enum SessionTitleMode: String, CaseIterable, Identifiable {
         case .off: return "Off"
         }
     }
+
+    /// Settings tooltip for the Session titles picker.
+    static let settingsHelp =
+        "First prompt names a session once from your first message. Live from "
+        + "agent follows the agent's own summary as it works (Claude today), "
+        + "using the first prompt until one appears. Renaming a session always wins."
 }
 
 struct AppStateFile: Decodable {

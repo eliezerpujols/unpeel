@@ -2,7 +2,7 @@
 //  BrowserAccessSections.swift
 //  UnpeelNative
 //
-//  The Browser half of Settings ▸ Agent access.
+//  The Browser half of Settings ▸ Permissions.
 //
 
 import SwiftUI
@@ -18,18 +18,24 @@ struct BrowserAccessSections: View {
     private var browserScopeSummary: String {
         switch store.browserSettings.profileMode {
         case "project":
-            return "One window per project; every session gets its own tab and all share "
-                + "cookies and logins. Other projects stay separate."
+            return "Each project gets one window; its sessions share logins."
         case "session":
-            return "Each session gets a separate browser; its cookies and logins vanish "
-                + "when that browser closes."
+            return "Each session gets its own browser. Logins vanish when it closes."
         case "chrome":
-            return "Agents open background tabs in your own Chrome, with your logins, while it's open "
-                + "and allows remote debugging (chrome://inspect/#remote-debugging). They only "
-                + "touch their own tabs. Otherwise they use one Unpeel window."
+            return "Background tabs in your Chrome, with your logins."
         default:
-            return "One window for every project in this workspace; each session gets its "
-                + "own tab, and all share cookies and logins."
+            return "One window; every session shares logins."
+        }
+    }
+
+    private var browserScopeHelp: String {
+        switch store.browserSettings.profileMode {
+        case "chrome":
+            return "Works while Chrome is open and allows remote debugging "
+                + "(chrome://inspect/#remote-debugging). Agents only touch their own tabs. "
+                + "Otherwise they use one Unpeel window."
+        default:
+            return "Each session gets its own tab."
         }
     }
 
@@ -40,13 +46,12 @@ struct BrowserAccessSections: View {
 
     var body: some View {
         Group {
-            statusSection
+            accessSection
                 .task { await refreshEngineStatus() }
                 .onAppear {
                     allowedDomainsDraft = store.browserSettings.allowedDomains
                     executablePathDraft = store.browserSettings.executablePath
                 }
-            defaultSection
             approvalsSection
             optionsSection
             siteRulesSection
@@ -58,66 +63,123 @@ struct BrowserAccessSections: View {
     @State private var allowedDomainsDraft = ""
     @State private var executablePathDraft = ""
 
-    private var optionsSection: some View {
+    /// The app-wide default (default off: browser automation is opt-in) plus
+    /// the engine's install state. The Host installs the engine itself
+    /// (`~/.unpeel/browser/bin`); healthy is one quiet row, anything else
+    /// names the fix (`unpeel browser install` on the Host) in its tooltip.
+    private var accessSection: some View {
         Section {
-            LabeledContent {
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { store.browserSettings.headed },
-                        set: { value in store.updateBrowserSettings { $0.headed = value } }
+            SettingsRow("Browser access", subtitle: store.browserDefaultAccess.detail) {
+                Picker(
+                    "Browser access",
+                    selection: Binding(
+                        get: { store.browserDefaultAccess },
+                        set: { store.setDefaultBrowserAccess($0) }
                     )
-                )
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Show browser window")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text(store.browserSettings.headed
-                        ? "You see what the agent does, live."
-                        : "The browser runs in the background — screenshots still work.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if store.browserSettings.headed {
-                LabeledContent {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { store.browserSettings.showCursor },
-                            set: { value in
-                                store.updateBrowserSettings { $0.showCursor = value }
-                            }
-                        )
-                    )
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .controlSize(.small)
-                } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Show agent cursor")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.foreground)
-                        Text(store.browserSettings.showCursor
-                            ? "A pointer glides to whatever the agent clicks or fills, so "
-                                + "you can follow along. Adds a short beat before each action."
-                            : "Actions happen instantly, with no visible pointer.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
+                ) {
+                    ForEach(BrowserAccess.allCases) { access in
+                        Text(access.label).tag(access)
                     }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+            .help("Off applies to running sessions right away. Turning it on reaches "
+                + "an agent the next time it starts.")
+
+            engineRow
+        } header: {
+            SettingsSectionHeader(title: "Browser")
+        }
+    }
+
+    @ViewBuilder
+    private var engineRow: some View {
+        switch engine?.state {
+        case "ready":
+            SettingsValueRow(label: "Browser", value: "Ready")
+                .help("agent-browser \(engine?.version ?? "") at "
+                    + "\(engine?.path ?? "~/.unpeel/browser/bin/agent-browser"), "
+                    + "installed and verified by Unpeel.")
+        case "installing":
+            SettingsRow("Browser", subtitle: "Setting up. Ready in a moment.") {
+                ProgressView().controlSize(.small)
+            }
+        case "disabled":
+            SettingsRowLabel(
+                "Browser setup is turned off",
+                subtitle: "Run `unpeel browser install` to set it up."
+            )
+            .help("This Mac runs with UNPEEL_BROWSER_ENGINE_INSTALL=0, so Unpeel never "
+                + "installs the browser itself. You can also set UNPEEL_AGENT_BROWSER_BIN.")
+        case "failed":
+            SettingsRowLabel(
+                "Browser setup failed",
+                subtitle: "Run `unpeel browser install` to try again."
+            )
+            .help((engine?.error ?? "unknown error")
+                + " (pinned agent-browser \(engine?.version ?? ""), checked by sha256)")
+        default:
+            SettingsRowLabel(
+                "Browser not set up yet",
+                subtitle: "Unpeel sets it up once its background service runs."
+            )
+            .help("No engine state published yet (no serve.json). "
+                + "`unpeel browser install` sets it up by hand.")
+        }
+    }
+
+    /// Remembered per-session approvals, shown only in Ask mode.
+    @ViewBuilder
+    private var approvalsSection: some View {
+        if store.browserDefaultAccess == .ask, !store.browserApprovals.isEmpty {
+            Section {
+                ForEach(store.browserApprovals, id: \.self) { sessionID in
+                    SettingsRow(store.sessionDisplayName(sessionID)) {
+                        Button("Revoke") {
+                            store.revokeBrowserApproval(sessionID: sessionID)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            } header: {
+                SettingsSectionHeader(title: "Approved browser sessions")
+            }
+        }
+    }
+
+    private var optionsSection: some View {
+        Section {
+            SettingsToggleRow(
+                "Show browser window",
+                subtitle: store.browserSettings.headed
+                    ? "Watch what the agent does, live."
+                    : "Runs in the background. Screenshots still work.",
+                isOn: Binding(
+                    get: { store.browserSettings.headed },
+                    set: { value in store.updateBrowserSettings { $0.headed = value } }
+                )
+            )
+
+            if store.browserSettings.headed {
+                SettingsToggleRow(
+                    "Show agent cursor",
+                    subtitle: store.browserSettings.showCursor
+                        ? "A pointer shows each click. Adds a short pause."
+                        : "Actions happen instantly, with no pointer.",
+                    isOn: Binding(
+                        get: { store.browserSettings.showCursor },
+                        set: { value in
+                            store.updateBrowserSettings { $0.showCursor = value }
+                        }
+                    )
+                )
             }
 
-            LabeledContent {
+            SettingsRow("Windows and logins", subtitle: browserScopeSummary) {
                 Picker(
-                    "",
+                    "Windows and logins",
                     selection: Binding(
                         get: { store.browserSettings.profileMode },
                         set: { mode in
@@ -133,60 +195,37 @@ struct BrowserAccessSections: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Browser scope")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text(browserScopeSummary)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
+            .help(browserScopeHelp)
 
             if store.browserSettings.keepsProjectProfile {
-                LabeledContent {
+                SettingsRow(
+                    "Clear saved logins",
+                    subtitle: "Deletes saved project logins and cookies."
+                ) {
                     Button("Clear…") { store.clearBrowserProfiles() }
                         .controlSize(.small)
-                } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Clear project browser data")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.foreground)
-                        Text("Deletes saved project profiles (logins, cookies). Open project "
-                            + "windows keep theirs until every session tab closes.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
+                .help("Open project windows keep theirs until every session tab closes.")
             }
 
-            LabeledContent {
-                TextField("Auto-detect Chrome", text: $executablePathDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11, design: .monospaced))
-                    .frame(width: 220)
-                    .onSubmit { commitExecutablePath() }
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Browser app")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("Path to a Chromium-based browser (Chrome, Brave, Edge, Arc). "
-                        + "Leave empty to auto-detect. Press Return to apply.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
+            SettingsAdvancedDisclosure {
+                SettingsRow(
+                    "Browser app",
+                    subtitle: "Chrome, Brave, Edge or Arc. Empty finds one for you."
+                ) {
+                    TextField("Find automatically", text: $executablePathDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11, design: .monospaced))
+                        .frame(width: 200)
+                        .onSubmit { commitExecutablePath() }
                 }
+                .help("Path to a Chromium-based browser. Press Return to apply.")
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Options",
-                description: "Applied to the agent's next browser action — no restart needed."
-            )
+            SettingsSectionHeader(title: "Browser options")
         }
+        .help("Changes apply to the agent's next browser action.")
     }
 
     private var siteRulesSection: some View {
@@ -197,20 +236,17 @@ struct BrowserAccessSections: View {
                     .font(.system(size: 12, design: .monospaced))
                     .onSubmit { commitAllowedDomains() }
                 Text(store.browserSettings.allowedDomains.trimmingCharacters(in: .whitespaces).isEmpty
-                    ? "All sites allowed. Add comma-separated domains to restrict browsing — "
-                        + "wildcards like *.example.com work, and the browser itself blocks "
-                        + "everything else (pages, scripts, requests). Press Return to apply."
-                    : "Browsing is restricted to the listed domains, enforced inside the "
-                        + "browser engine. Clear the field and press Return to allow all sites.")
-                    .font(.system(size: 11))
+                    ? "All sites allowed. List domains to limit browsing, then press Return."
+                    : "Only these sites are allowed. Clear the field and press Return to allow all.")
+                    .font(SettingsLayout.rowSubtitleFont)
                     .foregroundStyle(Theme.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.vertical, SettingsLayout.rowVerticalPadding)
+            .help("Separate domains with commas; wildcards like *.example.com work. "
+                + "The browser blocks everything else: pages, scripts and requests.")
         } header: {
-            SettingsSectionHeader(
-                title: "Site access",
-                description: "Limit which websites agents can reach."
-            )
+            SettingsSectionHeader(title: "Allowed sites")
         }
     }
 
@@ -222,146 +258,6 @@ struct BrowserAccessSections: View {
     private func commitExecutablePath() {
         let value = executablePathDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         store.updateBrowserSettings { $0.executablePath = value }
-    }
-
-
-    /// The Host installs the engine itself (`~/.unpeel/browser/bin`) and
-    /// publishes the result in `serve.json.browserEngine`. Healthy = one
-    /// quiet line; anything else explains itself and names the fix
-    /// (`unpeel browser install` on the Host).
-    @ViewBuilder
-    private var statusSection: some View {
-        Section {
-            switch engine?.state {
-            case "ready":
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Browser engine ready")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: "agent-browser \(engine?.version ?? "") at "
-                        + "\(engine?.path ?? "~/.unpeel/browser/bin/agent-browser"), "
-                        + "installed and verified by the Host.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            case "installing":
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Browser engine installing…")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: "The Host is downloading and verifying agent-browser "
-                        + "\(engine?.version ?? ""). Browser tools become available "
-                        + "as soon as it finishes.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            case "disabled":
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Browser engine install disabled")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.orange)
-                    Text(verbatim: "This Host runs with UNPEEL_BROWSER_ENGINE_INSTALL=0, so it "
-                        + "never installs the engine itself. Run "
-                        + "`unpeel browser install` on the Host, or set "
-                        + "UNPEEL_AGENT_BROWSER_BIN to an engine binary.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            case "failed":
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Browser engine install failed")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.orange)
-                    Text(verbatim: (engine?.error ?? "unknown error")
-                        + " — run `unpeel browser install` on the Host to retry "
-                        + "(it re-verifies the pinned agent-browser "
-                        + "\(engine?.version ?? "") by sha256).")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            default:
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Browser engine status unknown")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.orange)
-                    Text(verbatim: "The Host service has not published an engine state yet "
-                        + "(no serve.json). Once it is running it installs the engine "
-                        + "on its own; `unpeel browser install` does the same by hand.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } header: {
-            SettingsSectionHeader(
-                title: "Browser",
-                description: "Agents can drive a real browser — open pages, click, fill forms, and "
-                    + "take screenshots. Sessions in a project share one browser window and "
-                    + "logins, each agent pinned to its own tab."
-            )
-        }
-    }
-
-    /// The app-wide default every session gets unless individually overridden.
-    /// Default off: browser automation is opt-in.
-    private var defaultSection: some View {
-        Section {
-            LabeledContent {
-                Picker(
-                    "",
-                    selection: Binding(
-                        get: { store.browserDefaultAccess },
-                        set: { store.setDefaultBrowserAccess($0) }
-                    )
-                ) {
-                    ForEach(BrowserAccess.allCases) { access in
-                        Text(access.label).tag(access)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Browser access")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text(store.browserDefaultAccess.detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } footer: {
-            Text("Off applies immediately to running sessions. Enabling reaches an agent "
-                + "when it starts in a newly configured terminal.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.mutedForeground)
-        }
-    }
-
-    /// Remembered per-session approvals, shown only in Ask mode (mirrors
-    /// Settings ▸ Computer).
-    @ViewBuilder
-    private var approvalsSection: some View {
-        if store.browserDefaultAccess == .ask, !store.browserApprovals.isEmpty {
-            Section("Approved browser sessions") {
-                ForEach(store.browserApprovals, id: \.self) { sessionID in
-                    LabeledContent {
-                        Button("Revoke") {
-                            store.revokeBrowserApproval(sessionID: sessionID)
-                        }
-                        .controlSize(.small)
-                    } label: {
-                        Text(store.sessionDisplayName(sessionID))
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.foreground)
-                    }
-                }
-            }
-        }
     }
 
     /// Read the worker's published state; cheap, so re-read every few

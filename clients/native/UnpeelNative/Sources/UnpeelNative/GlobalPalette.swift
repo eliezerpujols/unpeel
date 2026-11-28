@@ -357,11 +357,15 @@ struct GlobalPaletteShortcutSection: View {
 
     var body: some View {
         Section {
-            Toggle("Open the palette from anywhere", isOn: Binding(
-                get: { controller.enabled },
-                set: { controller.setEnabled($0) }
-            ))
-            LabeledContent("Shortcut") {
+            SettingsToggleRow(
+                "Open the palette from anywhere",
+                subtitle: "Jump to any session, even from another app.",
+                isOn: Binding(
+                    get: { controller.enabled },
+                    set: { controller.setEnabled($0) }
+                )
+            )
+            SettingsRow("Shortcut") {
                 HStack(spacing: 8) {
                     Button(recording ? "Type a shortcut…" : controller.shortcut.displayString) {
                         recording ? stopRecording() : startRecording()
@@ -379,10 +383,7 @@ struct GlobalPaletteShortcutSection: View {
                     .foregroundStyle(.orange)
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Global shortcut",
-                description: "Opens the session palette on any desktop, over any app. Picking a session brings Unpeel forward."
-            )
+            SettingsSectionHeader(title: "Global shortcut")
         }
         .onDisappear { stopRecording() }
     }

@@ -95,8 +95,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         visibleCases(computerUseControllable: true)
     }
 
+    /// Sidebar order: groups top to bottom, tabs in group order. Enum
+    /// order is no longer nav order.
+    static var navOrder: [SettingsTab] {
+        SettingsTabGroup.allCases.flatMap(\.tabs)
+    }
+
     static func visibleCases(computerUseControllable: Bool) -> [SettingsTab] {
-        allCases.filter { tab in
+        navOrder.filter { tab in
             switch tab {
             case .mobile: return UnpeelFeatureFlags.mobileRemoteControlEnabled
             // Sessions use and Browser use are Settings ▸ Features toggles;
@@ -131,7 +137,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .agents: return "Agents"
         case .plugins: return "Plugins"
         case .git: return "Git"
-        case .agentAccess: return "Agent access"
+        // Renamed from "Agent access" in the 2026-11 Settings regrouping;
+        // the raw value (`agentAccess`) and its deep links are unchanged.
+        case .agentAccess: return "Permissions"
         case .presets: return "Agents"
         case .mobile: return "Remote Control"
         case .workspaces: return "Workspaces"
@@ -166,6 +174,65 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// The Settings sidebar's sections. Every tab belongs to exactly one;
+/// visibility gates still apply per tab, and a group whose tabs are all
+/// hidden drops its header.
+enum SettingsTabGroup: String, CaseIterable, Identifiable {
+    case general
+    case agents
+    case projects
+    case workspaces
+    case advanced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .agents: return "Agents"
+        case .projects: return "Projects"
+        case .workspaces: return "Workspaces & devices"
+        case .advanced: return "Advanced"
+        }
+    }
+
+    /// Tabs in sidebar order. The hidden legacy `.presets` alias rides with
+    /// Agents so every case has a group.
+    var tabs: [SettingsTab] {
+        switch self {
+        case .general: return [.appearance, .notifications]
+        case .agents: return [.agents, .plugins, .agentAccess, .computer, .transcripts, .presets]
+        case .projects: return [.git, .worktrees]
+        case .workspaces: return [.workspaces, .mobile]
+        case .advanced: return [.features, .advanced]
+        }
+    }
+}
+
+extension SettingsTab {
+    var group: SettingsTabGroup {
+        SettingsTabGroup.allCases.first { $0.tabs.contains(self) } ?? .advanced
+    }
+}
+
+/// One geometry for every Settings sidebar row — Back, the workspace
+/// picker, and each tab — so icons share one centered column and every
+/// label starts at the same x (`labelX`, measured from the row's leading
+/// edge). Section headers start at the icon column's leading edge.
+enum SettingsSidebarMetrics {
+    /// Sidebar edge → row (selection pill) edge.
+    static let outerInset: CGFloat = 8
+    /// Row edge → icon column.
+    static let rowLeading: CGFloat = 10
+    static let iconColumn: CGFloat = 18
+    static let iconSize: CGFloat = 16
+    static let iconLabelGap: CGFloat = 8
+    static let rowHeight: CGFloat = 30
+    static let rowSpacing: CGFloat = 2
+    static let pillRadius: CGFloat = 8
+    static let labelX: CGFloat = rowLeading + iconColumn + iconLabelGap
+}
+
 // MARK: - Sidebar nav panel (.settings-sidebar nav)
 
 /// The Back row + tab nav that slides into the sidebar's list area while
@@ -175,7 +242,12 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 /// `calc(titlebar + 2px) 8px 12px`, gap 2 (SettingsView.svelte:173-179).
 struct SettingsSidebarPanel: View {
     @ObservedObject var store: UnpeelStore
+    /// Reports each row's icon-column and label frames (keys
+    /// "<row>.icon" / "<row>.label", in the panel's coordinate space) —
+    /// the alignment test's measuring hook.
+    var onRowFrames: (([String: CGRect]) -> Void)? = nil
 
+    private typealias M = SettingsSidebarMetrics
 
     var body: some View {
         VStack(spacing: 0) {
@@ -183,44 +255,24 @@ struct SettingsSidebarPanel: View {
             // top chrome / bottom footer through the same fade mask as the
             // main sidebar lists.
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: M.rowSpacing) {
                     SettingsNavRow(
                         title: "Back",
                         leadingIcon: .back,
                         isActive: false,
                         action: { store.closeSettings() }
                     )
-                    .padding(.bottom, 6) // .back-row margin-bottom 6
 
-                    // The Settings scope dropdown (the
-                    // scope rule): always
-                    // present, showing the ACTIVE workspace. Everything below
-                    // it except the Workspaces registry row IS that
-                    // workspace's settings — appearance included, since each
-                    // workspace has its own defaults suite and theme.
-                    settingsScopePicker
-                        .padding(.bottom, 6)
+                    // The Settings scope dropdown: always present, showing
+                    // the ACTIVE workspace. Every page except the Workspaces
+                    // registry IS that workspace's settings. Its dot and name
+                    // share the rows' icon column and label edge.
+                    SettingsScopePickerControl(store: store)
+                        .padding(.top, 6)
 
-                    // .settings-nav-list, gap 1.5
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        // The ONE machine-level tab: the shared workspace
-                        // registry (create/open/remove). It sits directly
-                        // under the dropdown, outside any workspace's own
-                        // settings.
-                        if visibleTabs.contains(.workspaces) {
-                            SettingsNavRow(
-                                title: SettingsTab.workspaces.title,
-                                leadingIcon: SettingsTab.workspaces.icon,
-                                isActive: selectedTab == .workspaces,
-                                action: { store.settingsTab = .workspaces }
-                            )
-                            .padding(.bottom, 6)
-                        }
-
-                        // The ACTIVE workspace's settings. Host-backed tabs
-                        // stay visible for SSH/headless Hosts; capability and
-                        // additive-payload checks happen in the content pane.
-                        ForEach(visibleTabs.filter { $0 != .workspaces }) { tab in
+                    ForEach(visibleGroups) { group in
+                        SettingsNavSectionHeader(title: group.title)
+                        ForEach(visibleTabs.filter { $0.group == group }) { tab in
                             SettingsNavRow(
                                 title: tab.title,
                                 leadingIcon: tab.icon,
@@ -233,7 +285,8 @@ struct SettingsSidebarPanel: View {
                 // Bottom padding keeps the last row clear of the mask's
                 // 26pt bottom fade when scrolled to the end.
                 .padding(EdgeInsets(
-                    top: Theme.titlebarHeight + 2, leading: 8, bottom: 26, trailing: 8
+                    top: Theme.titlebarHeight + 2, leading: M.outerInset,
+                    bottom: 26, trailing: M.outerInset
                 ))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -241,10 +294,21 @@ struct SettingsSidebarPanel: View {
             .mask(SidebarListFadeMask())
 
         }
+        .coordinateSpace(name: SettingsNavRowFramesKey.space)
+        .onPreferenceChange(SettingsNavRowFramesKey.self) { frames in
+            onRowFrames?(frames)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .top) {
             // .settings-sidebar-drag-region: titlebar-height drag strip.
             WindowDragArea().frame(height: Theme.titlebarHeight)
+        }
+    }
+
+    private var visibleGroups: [SettingsTabGroup] {
+        let tabs = visibleTabs
+        return SettingsTabGroup.allCases.filter { group in
+            tabs.contains { $0.group == group }
         }
     }
 
@@ -254,14 +318,6 @@ struct SettingsSidebarPanel: View {
 
     private var visibleTabs: [SettingsTab] {
         SettingsTab.visibleCases(computerUseControllable: store.canEditComputerUse)
-    }
-
-    /// The scope dropdown: the SAME workspace picker as the sidebar footer
-    /// dots (`WorkspacePickerPanel`), anchored at the top of the Settings
-    /// nav. The label always names the ACTIVE workspace; picking a row
-    /// switches the window's scope and Settings follows it.
-    private var settingsScopePicker: some View {
-        SettingsScopePickerControl(store: store)
     }
 
 }
@@ -304,91 +360,65 @@ private struct HostAppearanceSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Appearance",
-                        description: "\(name)'s appearance, edited from this "
-                            + "window. Mode and color preview here while "
-                            + "\(name) is active; transparency renders in "
-                            + "\(name)'s own windows."
-                    )
-                    .padding(.bottom, 4)
-                }
-
-                Section {
-                    Button("Use \(defaultWorkspaceLabel)'s appearance") {
-                        revertToDefault()
-                    }
-                    .disabled(!hasOverrides)
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Inherits from \(defaultWorkspaceLabel)",
-                        description: "\(name) uses \(defaultWorkspaceLabel)'s "
-                            + "appearance until a setting below is changed. "
-                            + "Revert drops \(name)'s own mode, transparency "
-                            + "and font; its color stays."
+                        description: "How \(name) looks. Changes show in \(name)'s windows."
                     )
                 }
 
                 Section {
-                    Picker("Mode", selection: $mode) {
-                        ForEach(ThemePreference.allCases) { preference in
-                            Text(preference.title).tag(preference)
+                    SettingsRow(
+                        "Match \(defaultWorkspaceLabel)",
+                        subtitle: "Use \(defaultWorkspaceLabel)'s mode, transparency and font. Color stays."
+                    ) {
+                        Button("Use \(defaultWorkspaceLabel)'s appearance") {
+                            revertToDefault()
                         }
+                        .disabled(!hasOverrides)
                     }
-                    .pickerStyle(.segmented)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Mode",
-                        description: "Applies to \(name)'s window, sidebar and "
-                            + "terminal colors."
-                    )
                 }
 
                 Section {
-                    HStack(spacing: 6) {
-                        ForEach(AppTint.allCases) { candidate in
-                            AppTintSwatch(tint: candidate, isSelected: tint == candidate) {
-                                tint = candidate
+                    SettingsRow("Mode", subtitle: "System follows the Mac.") {
+                        Picker("Mode", selection: $mode) {
+                            ForEach(ThemePreference.allCases) { preference in
+                                Text(preference.title).tag(preference)
                             }
                         }
-                        Spacer()
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                    SettingsRow("App color", subtitle: "Tints \(name)'s window and its dot.") {
+                        AppTintPicker(selection: tint) { tint = $0 }
                     }
                 } header: {
-                    SettingsSectionHeader(
-                        title: "App color",
-                        description: "Washes \(name)'s window chrome — and its "
-                            + "dot in the workspace pickers."
-                    )
+                    SettingsSectionHeader(title: "Theme")
                 }
 
                 Section {
                     TransparencySliderRow(
                         title: "Background",
+                        subtitle: "The window and sidebar.",
                         value: $backgroundOpacity
                     )
                     TransparencySliderRow(
                         title: "Surface",
+                        subtitle: "The terminal and pages.",
                         value: $surfaceOpacity
                     )
                 } header: {
-                    SettingsSectionHeader(
-                        title: "Transparency",
-                        description: "Applies to \(name)'s own windows — a "
-                            + "running instance updates live."
-                    )
+                    SettingsSectionHeader(title: "Transparency")
                 }
+                .help("Shows in \(name)'s own windows. A running \(name) updates live.")
 
                 TerminalFontSection(
                     family: $fontFamily,
                     size: $fontSize,
                     lineHeight: $fontLineHeight,
-                    description: "Family and size for \(name)'s terminals — a "
-                        + "running instance updates live. ⌘+ / ⌘− / ⌘0 in "
-                        + "\(name)'s own windows edit the same value."
+                    description: "Applies to \(name)'s terminals, live if it is running. "
+                        + "⌘+ / ⌘− / ⌘0 in \(name)'s windows change the same value."
                 )
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onAppear(perform: load)
         .onChange(of: mode) { newMode in
@@ -517,20 +547,18 @@ private struct HostAdvancedSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Advanced",
-                        description: "\(scopeName)'s cleanup behavior, applied "
-                            + "over the Host connection — the Host's own "
-                            + "auto-stop sweep uses these; the app never "
-                            + "stops sessions on its own. Memory diagnostics are "
-                            + "per-instance and live in each workspace's own "
-                            + "window."
+                        description: "Cleanup for \(scopeName)."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let settings {
                     Section {
+                        SettingsRow(
+                            "Stop idle sessions",
+                            subtitle: "Stopped sessions can be resumed."
+                        ) {
                         Picker(
-                            "Auto-stop inactive terminals",
+                            "Stop idle sessions",
                             selection: Binding(
                                 get: { draftMinutes ?? settings.autoStopArchiveMinutes },
                                 set: { minutes in
@@ -545,7 +573,14 @@ private struct HostAdvancedSettingsPanel: View {
                                 Text(UnpeelStore.autoStopLabel(for: minutes)).tag(minutes)
                             }
                         }
+                        .labelsHidden()
+                        .fixedSize()
+                        }
 
+                        SettingsRow(
+                            "Stopped sessions to keep",
+                            subtitle: "Per project. Pinned and unread always stay."
+                        ) {
                         Picker(
                             "Stopped sessions to keep",
                             selection: Binding(
@@ -562,31 +597,19 @@ private struct HostAdvancedSettingsPanel: View {
                                 Text(UnpeelStore.sidebarStoppedLimitLabel(for: limit)).tag(limit)
                             }
                         }
+                        .labelsHidden()
+                        .fixedSize()
+                        }
                     } header: {
-                        SettingsSectionHeader(
-                            title: "Cleanup",
-                            description: "Idle sessions on \(scopeName) stop like Stop does and can be resumed. "
-                                + "Each project keeps only its newest stopped sessions (pinned and unread always stay)."
-                        )
+                        SettingsSectionHeader(title: "Cleanup")
                     }
                 } else {
-                    Section {
-                        Text("Waiting for \(scopeName)'s settings…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.mutedForeground)
-                    }
+                    SettingsWaitingSection(scopeName: scopeName)
                 }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-                }
+                SettingsErrorSection(message: errorMessage)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         // Server truth arrived — drop the optimistic layer.
         .onChange(of: settings) { _ in
@@ -637,28 +660,25 @@ private struct HostAccessSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: tab.title,
-                        description: "\(scopeName)'s \(tab.title) policy, applied "
-                            + "over the Host connection — its sessions read these "
-                            + "per call, so changes apply live. Engine status, "
-                            + "approvals, and site rules live in \(scopeName)'s "
-                            + "own window for now."
+                        description: "What agents in \(scopeName) may do. Changes apply right away."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let settings {
                     if UnpeelFeatureFlags.isEnabled(.sessionsMcp) {
                         Section {
                             accessPicker(
-                                "Writes to other sessions",
+                                "Typing into other sessions",
+                                subtitle: "When an agent sends input to another session.",
                                 key: "write",
                                 value: settings.mcpNonchildWriteAccess,
                                 options: [("ask", "Ask"), ("allow", "Allow"), ("deny", "Deny")]
                             ) { value in
                                 RemoteWorkspaceSettingsPatch(mcpNonchildWriteAccess: value)
                             }
-                            Toggle(
-                                "Agents may create worktrees",
+                            SettingsToggleRow(
+                                "Let agents create worktrees",
+                                subtitle: "Separate copies of a project for parallel work.",
                                 isOn: boolBinding(key: "worktrees", settings.mcpWorktreeAccess) { value in
                                     RemoteWorkspaceSettingsPatch(mcpWorktreeAccess: value)
                                 }
@@ -670,15 +690,17 @@ private struct HostAccessSettingsPanel: View {
                     if UnpeelFeatureFlags.isEnabled(.browserMcp) {
                         Section {
                             accessPicker(
-                                "Browser access",
+                                "Browser",
+                                subtitle: "Whether agents can use a browser.",
                                 key: "browser",
                                 value: settings.browserDefaultAccess,
                                 options: [("on", "On"), ("ask", "Ask"), ("off", "Off")]
                             ) { value in
                                 RemoteWorkspaceSettingsPatch(browserDefaultAccess: value)
                             }
-                            Toggle(
-                                "Browser screenshots go to gallery",
+                            SettingsToggleRow(
+                                "Save browser screenshots",
+                                subtitle: "Add them to the session's gallery.",
                                 isOn: boolBinding(
                                     key: "screenshots",
                                     settings.mcpAutoAddBrowserScreenshots
@@ -693,23 +715,12 @@ private struct HostAccessSettingsPanel: View {
                         }
                     }
                 } else {
-                    Section {
-                        Text("Waiting for \(scopeName)'s settings…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.mutedForeground)
-                    }
+                    SettingsWaitingSection(scopeName: scopeName)
                 }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-                }
+                SettingsErrorSection(message: errorMessage)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         // Server truth arrived — drop the optimistic layer.
         .onChange(of: settings) { _ in
@@ -720,11 +731,13 @@ private struct HostAccessSettingsPanel: View {
 
     private func accessPicker(
         _ title: String,
+        subtitle: String,
         key: String,
         value: String,
         options: [(String, String)],
         patch: @escaping (String) -> RemoteWorkspaceSettingsPatch
     ) -> some View {
+        SettingsRow(title, subtitle: subtitle) {
         Picker(
             title,
             selection: Binding(
@@ -739,7 +752,10 @@ private struct HostAccessSettingsPanel: View {
                 Text(option.1).tag(option.0)
             }
         }
+        .labelsHidden()
         .pickerStyle(.segmented)
+        .fixedSize()
+        }
     }
 
     private func boolBinding(
@@ -800,32 +816,19 @@ private struct HostTranscriptsSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Transcripts",
-                        description: "A session's conversation, rendered as Markdown — "
-                            + "what \"Copy transcript\" copies and what agents read."
+                        description: TranscriptsSettingsCopy.pageDescription
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let settings {
                     transcriptSection(settings)
                 } else {
-                    Section {
-                        Text("Waiting for \(scopeName)'s settings…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.mutedForeground)
-                    }
+                    SettingsWaitingSection(scopeName: scopeName)
                 }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-                }
+                SettingsErrorSection(message: errorMessage)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         // Server truth arrived — drop the optimistic layer.
         .onChange(of: settings) { _ in
@@ -838,9 +841,7 @@ private struct HostTranscriptsSettingsPanel: View {
         Section {
             transcriptToggle(
                 title: "Session info header",
-                subtitle: "Start with the session's title, ID, CLI, and model. "
-                    + "The ID lets another agent target this session with the "
-                    + "Sessions MCP tools.",
+                subtitle: TranscriptsSettingsCopy.sessionInfo,
                 key: "sessionInfo",
                 on: settings.includeSessionInfo
             ) { RemoteTranscriptSettingsUpdate(includeSessionInfo: $0) }
@@ -901,24 +902,13 @@ private struct HostTranscriptsSettingsPanel: View {
                 .pickerStyle(.menu)
                 .fixedSize()
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Range")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("How much of the conversation to include.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsRowLabel("Range", subtitle: TranscriptsSettingsCopy.range)
                 }
             }
+            .help(TranscriptsSettingsCopy.rangeHelp)
         } header: {
-            SettingsSectionHeader(
-                title: "Transcript content",
-                description: "What \"Copy transcript\" (right-click a session) puts on "
-                    + "the clipboard as Markdown. These options also drive the defaults "
-                    + "for agents reading a session's transcript. Range is the default "
-                    + "for agent reads; the Copy transcript menu picks its own range."
-            )
+            SettingsSectionHeader(title: "Include")
         }
     }
 
@@ -944,17 +934,7 @@ private struct HostTranscriptsSettingsPanel: View {
             .labelsHidden()
             .controlSize(.small)
         } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            SettingsRowLabel(title, subtitle: subtitle)
         }
     }
 
@@ -995,73 +975,49 @@ private struct HostNotificationsSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Notifications",
-                        description: "How \(name) flags sessions that need you. "
-                            + "Applies to \(name)'s own instance — live if it "
-                            + "is running, otherwise from its next launch."
-                    )
-                    .padding(.bottom, 4)
-                }
-
-                Section {
-                    Button("Use \(defaultWorkspaceLabel)'s notifications") {
-                        revertToDefault()
-                    }
-                    .disabled(!hasOverride)
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Inherits from \(defaultWorkspaceLabel)",
-                        description: "\(name) uses \(defaultWorkspaceLabel)'s "
-                            + "notification settings until a setting below is "
-                            + "changed. Revert drops \(name)'s own values."
+                        description: "How \(name) tells you a session needs you."
                     )
                 }
 
                 Section {
-                    LabeledContent {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: { menuAttention },
-                                set: { newValue in
-                                    menuAttention = newValue
-                                    guard loaded else { return }
-                                    hasOverride = true
-                                    suite.set(
-                                        newValue,
-                                        forKey: UnpeelStore.menuAttentionDetectionKey
-                                    )
-                                    WorkspacesSettingsPanel.pingReloadAppearance(
-                                        homeDir: URL(fileURLWithPath: home, isDirectory: true)
-                                    )
-                                }
-                            )
-                        )
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .controlSize(.small)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Flag menus waiting for a choice")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.foreground)
-                            Text("Show the yellow attention dot when an agent draws a "
-                                + "pick-an-option menu. These prompts send no signal on "
-                                + "their own, so Unpeel reads them off the screen.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.mutedForeground)
-                                .fixedSize(horizontal: false, vertical: true)
+                    SettingsRow(
+                        "Match \(defaultWorkspaceLabel)",
+                        subtitle: "Use \(defaultWorkspaceLabel)'s notification settings."
+                    ) {
+                        Button("Use \(defaultWorkspaceLabel)'s notifications") {
+                            revertToDefault()
                         }
+                        .disabled(!hasOverride)
                     }
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Attention",
-                        description: "When a session is waiting for you to answer an "
-                            + "on-screen menu."
+                }
+
+                Section {
+                    SettingsToggleRow(
+                        NotificationsSettingsCopy.menuTitle,
+                        subtitle: NotificationsSettingsCopy.menuSubtitle,
+                        isOn: Binding(
+                            get: { menuAttention },
+                            set: { newValue in
+                                menuAttention = newValue
+                                guard loaded else { return }
+                                hasOverride = true
+                                suite.set(
+                                    newValue,
+                                    forKey: UnpeelStore.menuAttentionDetectionKey
+                                )
+                                WorkspacesSettingsPanel.pingReloadAppearance(
+                                    homeDir: URL(fileURLWithPath: home, isDirectory: true)
+                                )
+                            }
+                        )
                     )
+                    .help(NotificationsSettingsCopy.menuHelp
+                        + " Applies to \(name) right away if it is running, otherwise on its next launch.")
+                } header: {
+                    SettingsSectionHeader(title: "Attention")
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onAppear(perform: load)
     }
@@ -1116,24 +1072,20 @@ private struct HostFeaturesSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Features",
-                        description: "\(name)'s optional features. Some "
-                            + "changes fully apply when \(name) next launches."
+                        description: "Optional features for \(name). Some apply on its next launch."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 Section {
-                    Button("Use \(defaultWorkspaceLabel)'s features") {
-                        revertToDefault()
+                    SettingsRow(
+                        "Match \(defaultWorkspaceLabel)",
+                        subtitle: "Use \(defaultWorkspaceLabel)'s features."
+                    ) {
+                        Button("Use \(defaultWorkspaceLabel)'s features") {
+                            revertToDefault()
+                        }
+                        .disabled(!hasOverride)
                     }
-                    .disabled(!hasOverride)
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Inherits from \(defaultWorkspaceLabel)",
-                        description: "\(name) uses \(defaultWorkspaceLabel)'s "
-                            + "features until a toggle below is "
-                            + "changed. Revert drops \(name)'s own values."
-                    )
                 }
 
                 Section {
@@ -1155,8 +1107,7 @@ private struct HostFeaturesSettingsPanel: View {
                     }
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onAppear(perform: load)
     }
@@ -1222,19 +1173,11 @@ private struct HostFeaturesSettingsPanel: View {
             ))
             .labelsHidden()
             .toggleStyle(.switch)
+            .controlSize(.small)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(feature.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                Text(feature.summary)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 460, alignment: .leading)
-            }
+            SettingsRowLabel(feature.title, subtitle: feature.summary)
         }
+        .help(feature.detail)
     }
 }
 
@@ -1259,7 +1202,7 @@ private struct RemoteAppearanceSettingsPanel: View {
     @State private var errorMessage: String?
 
     private var scopeName: String {
-        store.selectedScopeDisplayName ?? "the selected Host"
+        store.selectedScopeDisplayName ?? "this workspace"
     }
 
     private var settings: RemoteAppearanceSettings? {
@@ -1272,113 +1215,87 @@ private struct RemoteAppearanceSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Appearance",
-                        description: "How Controllers look while scoped to \(scopeName). "
-                            + "The Host stores these values, so another Mac or phone "
-                            + "uses the same workspace appearance."
+                        description: "How \(scopeName) looks on every device that opens it."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let settings {
                     Section {
-                        Picker(
-                            "Mode",
-                            selection: Binding(
-                                get: {
-                                    modeOverride
-                                        ?? ThemePreference(rawValue: settings.theme)
-                                        ?? .system
-                                },
-                                set: { value in
-                                    modeOverride = value
-                                    apply(RemoteAppearanceSettingsUpdate(
-                                        theme: value.rawValue
-                                    ))
-                                }
-                            )
-                        ) {
-                            ForEach(ThemePreference.allCases) { preference in
-                                Text(preference.title).tag(preference)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "Mode",
-                            description: "Applies to this Controller's window, sidebar "
-                                + "and terminal colors while \(scopeName) is active."
-                        )
-                    }
-
-                    Section {
-                        HStack(spacing: 6) {
-                            ForEach(AppTint.allCases) { tint in
-                                AppTintSwatch(
-                                    tint: tint,
-                                    isSelected: (tintOverride
-                                        ?? AppTint(rawValue: settings.appTint)
-                                        ?? .none) == tint
-                                ) {
-                                    tintOverride = tint
-                                    apply(RemoteAppearanceSettingsUpdate(
-                                        appTint: tint.rawValue
-                                    ))
+                        SettingsRow("Mode", subtitle: "System follows this Mac.") {
+                            Picker(
+                                "Mode",
+                                selection: Binding(
+                                    get: {
+                                        modeOverride
+                                            ?? ThemePreference(rawValue: settings.theme)
+                                            ?? .system
+                                    },
+                                    set: { value in
+                                        modeOverride = value
+                                        apply(RemoteAppearanceSettingsUpdate(
+                                            theme: value.rawValue
+                                        ))
+                                    }
+                                )
+                            ) {
+                                ForEach(ThemePreference.allCases) { preference in
+                                    Text(preference.title).tag(preference)
                                 }
                             }
-                            Spacer()
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .fixedSize()
                         }
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "App color",
-                            description: "Washes the Controller chrome and identifies "
-                                + "\(scopeName) in workspace pickers."
-                        )
-                    }
 
-                    Section {
-                        Picker(
-                            "Session titles",
-                            selection: Binding(
-                                get: {
-                                    titleModeOverride
-                                        ?? SessionTitleMode(
-                                            rawValue: settings.sessionTitleMode
-                                        )
-                                        ?? .agent
-                                },
-                                set: { value in
-                                    titleModeOverride = value
-                                    apply(RemoteAppearanceSettingsUpdate(
-                                        sessionTitleMode: value.rawValue
-                                    ))
-                                }
-                            )
-                        ) {
-                            ForEach(SessionTitleMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
+                        SettingsRow("App color", subtitle: "Tints the window and \(scopeName)'s dot.") {
+                            AppTintPicker(
+                                selection: tintOverride
+                                    ?? AppTint(rawValue: settings.appTint)
+                                    ?? .none
+                            ) { tint in
+                                tintOverride = tint
+                                apply(RemoteAppearanceSettingsUpdate(
+                                    appTint: tint.rawValue
+                                ))
                             }
                         }
-                        .pickerStyle(.menu)
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "Session titles",
-                            description: "What names new sessions on the Host until you "
-                                + "rename them. Running session hosts read this live."
-                        )
-                    }
 
-                    Section {
-                        OpenResourcesSettingsRows(runtime: runtime)
+                        SettingsRow("Session titles", subtitle: "How sessions are named until you rename them.") {
+                            Picker(
+                                "Session titles",
+                                selection: Binding(
+                                    get: {
+                                        titleModeOverride
+                                            ?? SessionTitleMode(
+                                                rawValue: settings.sessionTitleMode
+                                            )
+                                            ?? .agent
+                                    },
+                                    set: { value in
+                                        titleModeOverride = value
+                                        apply(RemoteAppearanceSettingsUpdate(
+                                            sessionTitleMode: value.rawValue
+                                        ))
+                                    }
+                                )
+                            ) {
+                                ForEach(SessionTitleMode.allCases) { mode in
+                                    Text(mode.title).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .fixedSize()
+                        }
+                        .help(SessionTitleMode.settingsHelp)
                     } header: {
-                        SettingsSectionHeader(
-                            title: "Open resources",
-                            description: "Choose which Host-side App opens each supported type in this workspace."
-                        )
+                        SettingsSectionHeader(title: "Theme")
                     }
 
                     Section {
                         TransparencySliderRow(
                             title: "Background",
+                            subtitle: "The window and sidebar.",
                             value: Binding(
                                 get: { backgroundOverride ?? settings.backgroundOpacity },
                                 set: { value in
@@ -1389,6 +1306,7 @@ private struct RemoteAppearanceSettingsPanel: View {
                         )
                         TransparencySliderRow(
                             title: "Surface",
+                            subtitle: "The terminal and pages.",
                             value: Binding(
                                 get: { surfaceOverride ?? settings.surfaceOpacity },
                                 set: { value in
@@ -1397,49 +1315,35 @@ private struct RemoteAppearanceSettingsPanel: View {
                                 }
                             )
                         )
-                        HStack {
-                            Spacer()
-                            Button("Revert to default") {
-                                resetTransparency()
-                            }
-                            .controlSize(.small)
+                        SettingsResetRow {
+                            resetTransparency()
                         }
                     } header: {
-                        SettingsSectionHeader(
-                            title: "Transparency",
-                            description: "Controls this Controller's background and "
-                                + "terminal surface whenever \(scopeName) is selected."
-                        )
+                        SettingsSectionHeader(title: "Transparency")
                     }
+                    .help(TransparencySliderRow.help)
 
                     TerminalFontSection(
                         family: $terminalFont.family,
                         size: $terminalFont.size,
                         lineHeight: $terminalFont.lineHeight,
-                        description: "Fonts render on this Mac, so this is this "
-                            + "Controller's own setting: it applies to \(scopeName)'s "
-                            + "terminals and every other workspace alike. ⌘+ and ⌘− "
-                            + "zoom all panes; ⌘0 returns to "
+                        description: "Fonts belong to this Mac, so this applies to \(scopeName) "
+                            + "and every other workspace. ⌘+ and ⌘− zoom all panes; ⌘0 returns to "
                             + "\(Int(TerminalFontModel.defaultSize)) pt."
                     )
-                } else {
+
                     Section {
-                        Text("Waiting for \(scopeName)'s appearance…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.mutedForeground)
+                        OpenResourcesSettingsRows(runtime: runtime)
+                    } header: {
+                        SettingsSectionHeader(title: "Open with")
                     }
+                } else {
+                    SettingsWaitingSection(scopeName: scopeName)
                 }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-                }
+                SettingsErrorSection(message: errorMessage)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onChange(of: settings) { _ in
             modeOverride = nil
@@ -1542,7 +1446,7 @@ private struct RemoteNotificationsSettingsPanel: View {
     @State private var errorMessage: String?
 
     private var scopeName: String {
-        store.selectedScopeDisplayName ?? "the selected Host"
+        store.selectedScopeDisplayName ?? "this workspace"
     }
 
     private var settings: RemoteNotificationSettings? {
@@ -1555,117 +1459,61 @@ private struct RemoteNotificationsSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Notifications",
-                        description: "How \(scopeName) flags sessions that need you, "
-                            + "plus delivery diagnostics for this Controller Mac."
+                        description: "How \(scopeName) tells you a session needs you."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let settings {
                     Section {
-                        LabeledContent {
-                            Toggle(
-                                "",
-                                isOn: Binding(
-                                    get: {
-                                        menuAttentionOverride
-                                            ?? settings.menuAttentionDetection
-                                    },
-                                    set: { value in
-                                        menuAttentionOverride = value
-                                        apply(RemoteNotificationSettingsUpdate(
-                                            menuAttentionDetection: value
-                                        ))
-                                    }
-                                )
+                        SettingsToggleRow(
+                            NotificationsSettingsCopy.menuTitle,
+                            subtitle: NotificationsSettingsCopy.menuSubtitle,
+                            isOn: Binding(
+                                get: {
+                                    menuAttentionOverride
+                                        ?? settings.menuAttentionDetection
+                                },
+                                set: { value in
+                                    menuAttentionOverride = value
+                                    apply(RemoteNotificationSettingsUpdate(
+                                        menuAttentionDetection: value
+                                    ))
+                                }
                             )
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                            .controlSize(.small)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Flag menus waiting for a choice")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Theme.foreground)
-                                Text("Show the yellow attention dot when an agent draws "
-                                    + "a pick-an-option menu on the Host.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.mutedForeground)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "Attention",
-                            description: "Applied by the Host to its session activity "
-                                + "before every Controller receives it."
                         )
+                        .help(NotificationsSettingsCopy.menuHelp
+                            + " \(scopeName) applies this before any device sees it.")
+                    } header: {
+                        SettingsSectionHeader(title: "Attention")
                     }
                 }
 
-                Section {
-                    Button(notifier.lastTestDiagnostic.isChecking
-                        ? "Sending…"
-                        : "Send a test notification on this Mac"
-                    ) {
-                        notifier.sendTestNotification()
-                    }
-                    .disabled(notifier.lastTestDiagnostic.isChecking)
-
-                    SettingsValueRow(
-                        label: "Last Mac test",
-                        value: notifier.lastTestDiagnostic.label
-                    )
-
-                    if notifier.lastTestDiagnostic.needsSystemSettings {
-                        Button("Open Mac Notification Settings…") {
-                            if let url = URL(
-                                string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
-                            ) {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                    }
-                } header: {
-                    SettingsSectionHeader(
-                        title: "This Mac",
-                        description: "Tests the notification banner on the Controller "
-                            + "you are using now; it does not run anything on \(scopeName)."
-                    )
-                }
+                MacNotificationTestSection(
+                    footnote: "Tests the banner on this Mac only."
+                )
 
                 Section {
                     SettingsValueRow(
-                        label: "Phone registration",
+                        label: "Phone notifications",
                         value: runtime.supportsHostOperation(
                             RemoteHostRuntime.HostOperation.pushRegister
-                        ) ? "Supported" : "Not advertised by this Host"
+                        ) ? "Supported" : "Not supported"
                     )
                     SettingsValueRow(
                         label: "Notify when done",
                         value: runtime.supportsHostOperation(
                             RemoteHostRuntime.HostOperation.notifyWhenDoneSet
-                        ) ? "Available per session" : "Not advertised by this Host"
+                        ) ? "Available per session" : "Not supported"
                     )
                 } header: {
-                    SettingsSectionHeader(
-                        title: "Host delivery",
-                        description: "Phone delivery is shown only when the Host "
-                            + "advertises it. Upstash/Linux Hosts can still surface "
-                            + "attention here without pretending to own an APNs path."
-                    )
+                    SettingsSectionHeader(title: "\(scopeName) can send")
                 }
+                .help("Shown as \(scopeName) reports it. A Linux server can still flag "
+                    + "sessions here even without phone delivery.")
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-                }
+                SettingsErrorSection(message: errorMessage)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onChange(of: settings) { _ in menuAttentionOverride = nil }
     }
@@ -1697,7 +1545,7 @@ private struct RemoteFeaturesSettingsPanel: View {
     @State private var errorMessage: String?
 
     private var scopeName: String {
-        store.selectedScopeDisplayName ?? "the selected Host"
+        store.selectedScopeDisplayName ?? "this workspace"
     }
 
     private var settings: RemoteExperimentalSettings? {
@@ -1714,16 +1562,14 @@ private struct RemoteFeaturesSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Features",
-                        description: "Optional features owned by \(scopeName). Session-tool "
-                            + "changes apply to sessions started after the toggle."
+                        description: "Optional features for \(scopeName). New sessions pick up changes."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let settings {
                     if features.isEmpty {
                         Section {
-                            Text("No optional features are available in this build.")
+                            Text("No optional features right now.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.mutedForeground)
                         }
@@ -1747,23 +1593,12 @@ private struct RemoteFeaturesSettingsPanel: View {
                         }
                     }
                 } else {
-                    Section {
-                        Text("Waiting for \(scopeName)'s feature settings…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.mutedForeground)
-                    }
+                    SettingsWaitingSection(scopeName: scopeName)
                 }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-                }
+                SettingsErrorSection(message: errorMessage)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onChange(of: settings) { _ in overrides = [:] }
     }
@@ -1785,19 +1620,11 @@ private struct RemoteFeaturesSettingsPanel: View {
             )
             .labelsHidden()
             .toggleStyle(.switch)
+            .controlSize(.small)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(feature.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                Text(feature.summary)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.mutedForeground)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 460, alignment: .leading)
-            }
+            SettingsRowLabel(feature.title, subtitle: feature.summary)
         }
+        .help(feature.detail)
     }
 
     private func value(
@@ -1869,43 +1696,87 @@ private struct HostSettingsUpdateRequiredPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsPaneHeader(
-                title: tab.title,
-                description: runtime.snapshot == nil
-                    ? "Waiting for \(scopeName)'s settings and capabilities…"
-                    : "\(scopeName) is running an older Unpeel Host that "
-                        + "doesn't support remote \(tab.title) editing."
-            )
-            .padding(EdgeInsets(top: 20, leading: 20, bottom: 10, trailing: 20))
-
-            if runtime.snapshot == nil {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Reconnecting to \(scopeName)…")
+            Form {
+                Section {} header: {
+                    SettingsPaneHeader(
+                        title: tab.title,
+                        description: runtime.snapshot == nil
+                            ? "Connecting to \(scopeName)…"
+                            : "Update Unpeel on \(scopeName) to change these settings here."
+                    )
                 }
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.mutedForeground)
-                .padding(.horizontal, 20)
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Update Unpeel on \(scopeName), then reconnect this "
-                        + "workspace. Its settings stay unchanged until the "
-                        + "Host advertises the required capability.")
-                    if let protocolLabel {
-                        Text("\(protocolLabel) · needs "
-                            + RemoteHostRuntime.HostOperation.workspaceSettingsSet)
-                            .font(.system(size: 11, design: .monospaced))
+
+                Section {
+                    if runtime.snapshot == nil {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Reconnecting to \(scopeName)…")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.mutedForeground)
+                        }
+                        .padding(.vertical, SettingsLayout.rowVerticalPadding)
+                    } else {
+                        SettingsRow(
+                            "\(scopeName) needs an update",
+                            subtitle: "Its settings stay as they are until then."
+                        ) {
+                            EmptyView()
+                        }
+                        .help([
+                            "Update Unpeel on \(scopeName), then reconnect.",
+                            protocolLabel.map {
+                                "\($0) · needs \(RemoteHostRuntime.HostOperation.workspaceSettingsSet)"
+                            },
+                        ].compactMap { $0 }.joined(separator: " "))
                     }
                 }
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.mutedForeground)
-                .padding(.horizontal, 20)
             }
-
-            Spacer()
+            .settingsForm()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The workspace picker's face: tint dot centered in the rows' icon column,
+/// name on the rows' label edge. Store-free so layout tests can measure it.
+struct SettingsScopePickerLabel: View {
+    let name: String
+    let tint: AppTint
+    var showsChevron = true
+    var hovering = false
+
+    private typealias M = SettingsSidebarMetrics
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle()
+                .fill(Color(nsColor: tint.nsSwatch))
+                .frame(width: 8, height: 8)
+                .frame(width: M.iconColumn, height: M.iconColumn)
+                .settingsNavFrame("Workspace.icon")
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.foreground)
+                .lineLimit(1)
+                .settingsNavFrame("Workspace.label")
+                .padding(.leading, M.iconLabelGap)
+            Spacer(minLength: 4)
+            if showsChevron {
+                AppIconView(icon: .chevronUpDown, size: 9, weight: .semibold)
+                    .foregroundStyle(Theme.mutedForeground)
+            }
+        }
+        .padding(.leading, M.rowLeading)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, minHeight: M.rowHeight + 4, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: M.pillRadius, style: .continuous)
+                .fill(hovering ? Theme.hoverRow : Theme.foreground.opacity(0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: M.pillRadius, style: .continuous)
+                .strokeBorder(Theme.resizerLine.opacity(0.5), lineWidth: 1)
+        )
+        .contentShape(Rectangle())
     }
 }
 
@@ -1918,31 +1789,12 @@ private struct SettingsScopePickerControl: View {
 
     var body: some View {
         Button(action: present) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Color(nsColor: (activeRow?.tint ?? .none).nsSwatch))
-                    .frame(width: 8, height: 8)
-                Text(activeName)
-                    .font(Theme.rowLabelFont)
-                    .foregroundStyle(Theme.foreground)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if WorkspaceFeature.pickerEnabled {
-                    AppIconView(icon: .chevronUpDown, size: 9, weight: .semibold)
-                        .foregroundStyle(Theme.mutedForeground)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(hovering ? Theme.hoverRow : Theme.foreground.opacity(0.05))
+            SettingsScopePickerLabel(
+                name: activeName,
+                tint: activeRow?.tint ?? .none,
+                showsChevron: WorkspaceFeature.pickerEnabled,
+                hovering: hovering
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Theme.resizerLine.opacity(0.5), lineWidth: 1)
-            )
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!WorkspaceFeature.pickerEnabled)
@@ -1963,7 +1815,7 @@ private struct SettingsScopePickerControl: View {
         .onReceive(
             NotificationCenter.default.publisher(for: .unpeelWorkspaceListChanged)
         ) { _ in refreshActiveRow() }
-        .help("The active workspace — the workspace settings above the This Mac divider follow it")
+        .help("The workspace these settings apply to")
     }
 
     private var activeName: String {
@@ -2009,7 +1861,7 @@ struct SettingsContentHost: View {
             // fixed chrome (pane header, CTA rows) align with the cards by
             // using the same 20pt horizontal padding.
             panelContent
-                .frame(maxWidth: 740)
+                .frame(maxWidth: SettingsLayout.columnWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .mask(panelTopFade)
                 // Card chrome, like the terminal panes and the other
@@ -2491,6 +2343,10 @@ struct AppearanceSettingsPanel: View {
         return options
     }
 
+    private var defaultWorkspaceName: String {
+        UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
@@ -2500,9 +2356,8 @@ struct AppearanceSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Appearance",
-                        description: "How Unpeel looks. System follows your macOS appearance."
+                        description: "How Unpeel looks on this Mac."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 // Decision 4: a workspace instance inherits the default
@@ -2510,114 +2365,74 @@ struct AppearanceSettingsPanel: View {
                 // revert right here.
                 if !UnpeelWorkspaceContext.isDefaultInstance {
                     Section {
-                        Button(
-                            "Use \(UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal")'s appearance"
+                        SettingsRow(
+                            "Match \(defaultWorkspaceName)",
+                            subtitle: "Use \(defaultWorkspaceName)'s mode, transparency and font. Color stays."
                         ) {
-                            store.revertAppearanceToInheritedBaseline()
-                        }
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "Inherits from \(UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal")",
-                            description: "This workspace uses the default "
-                                + "workspace's appearance until a setting "
-                                + "below is changed. Revert drops its own "
-                                + "mode, transparency and font; its color stays."
-                        )
-                    }
-                }
-
-                Section {
-                    Picker("Mode", selection: Binding(
-                        get: { store.themePreference },
-                        set: { store.setThemePreference($0) }
-                    )) {
-                        ForEach(ThemePreference.allCases) { preference in
-                            Text(preference.title).tag(preference)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Mode",
-                        description: "Applies to the window, sidebar and terminal colors. "
-                            + "Claude Code has its own theme setting — run /config inside "
-                            + "Claude Code and change Theme to match."
-                    )
-                }
-
-                Section {
-                    HStack(spacing: 6) {
-                        ForEach(AppTint.allCases) { tint in
-                            AppTintSwatch(tint: tint, isSelected: store.appTint == tint) {
-                                store.setAppTint(tint)
+                            Button("Use \(defaultWorkspaceName)'s appearance") {
+                                store.revertAppearanceToInheritedBaseline()
                             }
                         }
-                        Spacer()
                     }
-                } header: {
-                    SettingsSectionHeader(
-                        title: "App color",
-                        description: "Washes this workspace's window chrome — sidebar, "
-                            + "content, and terminal canvas. Each workspace keeps its "
-                            + "own color (also editable per workspace in Settings ▸ "
-                            + "Workspaces)."
-                    )
                 }
 
                 Section {
-                    Picker("Session titles", selection: Binding(
-                        get: { store.sessionTitleMode },
-                        set: { store.setSessionTitleMode($0) }
-                    )) {
-                        ForEach(SessionTitleMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
+                    SettingsRow("Mode", subtitle: "System follows your Mac.") {
+                        Picker("Mode", selection: Binding(
+                            get: { store.themePreference },
+                            set: { store.setThemePreference($0) }
+                        )) {
+                            ForEach(ThemePreference.allCases) { preference in
+                                Text(preference.title).tag(preference)
+                            }
                         }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
                     }
-                    .pickerStyle(.menu)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
+                    .help("Claude Code has its own theme. Run /config in Claude Code to match it.")
+
+                    SettingsRow("App color", subtitle: "Tints this workspace's window.") {
+                        AppTintPicker(selection: store.appTint) { store.setAppTint($0) }
+                    }
+                    .help("Each workspace keeps its own color. You can also change it in Workspaces.")
+
+                    SettingsRow("Session titles", subtitle: "How sessions are named until you rename them.") {
+                        Picker("Session titles", selection: Binding(
+                            get: { store.sessionTitleMode },
+                            set: { store.setSessionTitleMode($0) }
+                        )) {
+                            ForEach(SessionTitleMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                    }
+                    .help(SessionTitleMode.settingsHelp)
                 } header: {
-                    SettingsSectionHeader(
-                        title: "Session titles",
-                        description: "What names a session in the sidebar until you "
-                            + "rename it. First prompt titles it once from your first "
-                            + "message. Live from agent follows the agent's own task "
-                            + "summary as it works (agents that publish one — Claude "
-                            + "today), falling back to the first prompt until it "
-                            + "appears. Renaming a session always wins."
-                    )
+                    SettingsSectionHeader(title: "Theme")
                 }
 
                 Section {
                     TransparencySliderRow(
                         title: "Background",
+                        subtitle: "The window and sidebar.",
                         value: $transparency.backgroundOpacity
                     )
                     TransparencySliderRow(
                         title: "Surface",
+                        subtitle: "The terminal and pages.",
                         value: $transparency.surfaceOpacity
                     )
-                    HStack {
-                        Spacer()
-                        Button("Revert to default") {
-                            transparency.resetToDefaults()
-                        }
-                        .controlSize(.small)
-                        .disabled(transparency.isDefault)
+                    SettingsResetRow(disabled: transparency.isDefault) {
+                        transparency.resetToDefaults()
                     }
                 } header: {
-                    SettingsSectionHeader(
-                        title: "Transparency",
-                        description: "Background is the window backdrop — the sidebar "
-                            + "and everything behind the content; below 100% the "
-                            + "desktop shows through it, natively blurred. Surface "
-                            + "covers the terminal canvas, settings, and the other "
-                            + "pages on top of it. 100% is fully opaque. Terminal "
-                            + "text always stays fully opaque."
-                    )
+                    SettingsSectionHeader(title: "Transparency")
                 }
+                .help(TransparencySliderRow.help)
 
                 TerminalFontSection(
                     family: $terminalFont.family,
@@ -2627,82 +2442,61 @@ struct AppearanceSettingsPanel: View {
                 )
 
                 Section {
-                    Picker("Editor", selection: Binding(
-                        get: { store.codeEditor },
-                        set: { store.setCodeEditor($0) }
-                    )) {
-                        ForEach(editorOptions, id: \.id) { target in
-                            Label {
-                                Text(target.title)
-                            } icon: {
-                                WorkspaceAppIconView(target: target, size: 16)
+                    SettingsRow("Editor", subtitle: "Used by Open in editor.") {
+                        Picker("Editor", selection: Binding(
+                            get: { store.codeEditor },
+                            set: { store.setCodeEditor($0) }
+                        )) {
+                            ForEach(editorOptions, id: \.id) { target in
+                                Label {
+                                    Text(target.title)
+                                } icon: {
+                                    WorkspaceAppIconView(target: target, size: 16)
+                                }
+                                .tag(target.codeEditorID ?? "")
                             }
-                            .tag(target.codeEditorID ?? "")
                         }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
                     }
-                    .pickerStyle(.menu)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
 
                     OpenResourcesSettingsRows(runtime: store.remoteHostRuntime)
                 } header: {
-                    SettingsSectionHeader(
-                        title: "Open resources",
-                        description: "Choose what opens each supported type in this workspace. The editor is "
-                            + "also used by \"Open in editor\" and the titlebar open button."
-                    )
+                    SettingsSectionHeader(title: "Open with")
                 }
 
                 Section {
-                    Picker("⌘T", selection: $store.commandTAction) {
-                        ForEach(CommandTAction.allCases) { action in
-                            Text(action.title).tag(action)
+                    SettingsRow("⌘T opens", subtitle: "What a new tab starts with.") {
+                        Picker("⌘T", selection: $store.commandTAction) {
+                            ForEach(CommandTAction.allCases) { action in
+                                Text(action.title).tag(action)
+                            }
                         }
-                    }
-                    .pickerStyle(.segmented)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-
-                    LabeledContent {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: { store.showSessionGallery },
-                                set: { store.showSessionGallery = $0 }
-                            )
-                        )
-                        .toggleStyle(.switch)
                         .labelsHidden()
-                        .controlSize(.small)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Session gallery")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.foreground)
-                            Text("Photo chip in the terminal title bar with the "
-                                + "session's captures, plus Take Screenshot (⇧⌘S) "
-                                + "to shoot into the session and attach it to the "
-                                + "prompt. Turn off if you use your own screenshot "
-                                + "tools.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.mutedForeground)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
                     }
-                } header: {
-                    SettingsSectionHeader(
-                        title: "Terminal",
-                        description: "Choose what ⌘T opens and configure extras around "
-                            + "the terminal view."
+
+                    SettingsToggleRow(
+                        "Session gallery",
+                        subtitle: "Screenshots in the title bar, and ⇧⌘S to take one.",
+                        isOn: Binding(
+                            get: { store.showSessionGallery },
+                            set: { store.showSessionGallery = $0 }
+                        )
                     )
+                    .help("Take Screenshot (⇧⌘S) saves into the session and attaches it to "
+                        + "the prompt. Turn this off if you use your own screenshot tool.")
+                } header: {
+                    SettingsSectionHeader(title: "Terminal")
                 }
 
                 if GlobalPaletteController.isAvailable {
                     GlobalPaletteShortcutSection()
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
     }
 }
@@ -2745,20 +2539,22 @@ struct TerminalFontSection: View {
 
     var body: some View {
         Section {
-            Picker(
-                "Font",
-                selection: Binding(
-                    get: { family ?? "" },
-                    set: { family = $0.isEmpty ? nil : $0 }
-                )
-            ) {
-                ForEach(familyOptions, id: \.self) { option in
-                    familyLabel(option).tag(option)
+            SettingsRow("Font") {
+                Picker(
+                    "Font",
+                    selection: Binding(
+                        get: { family ?? "" },
+                        set: { family = $0.isEmpty ? nil : $0 }
+                    )
+                ) {
+                    ForEach(familyOptions, id: \.self) { option in
+                        familyLabel(option).tag(option)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            .pickerStyle(.menu)
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.foreground)
 
             LabeledContent {
                 HStack(spacing: 8) {
@@ -2775,9 +2571,7 @@ struct TerminalFontSection: View {
                     .controlSize(.small)
                 }
             } label: {
-                Text("Size")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
+                SettingsRowLabel("Size", subtitle: "⌘+ and ⌘− change it too.")
             }
 
             LabeledContent {
@@ -2795,29 +2589,18 @@ struct TerminalFontSection: View {
                     .controlSize(.small)
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Line height")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("Extra space between rows, as a percentage of the font's own cell height.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                }
+                SettingsRowLabel("Line height", subtitle: "Extra space between lines.")
             }
 
-            HStack {
-                Spacer()
-                Button("Revert to default") {
-                    family = nil
-                    size = TerminalFontModel.defaultSize
-                    lineHeight = TerminalFontModel.defaultLineHeight
-                }
-                .controlSize(.small)
-                .disabled(isDefault)
+            SettingsResetRow(disabled: isDefault) {
+                family = nil
+                size = TerminalFontModel.defaultSize
+                lineHeight = TerminalFontModel.defaultLineHeight
             }
         } header: {
-            SettingsSectionHeader(title: "Terminal font", description: description)
+            SettingsSectionHeader(title: "Terminal font")
         }
+        .help(description)
         .onAppear {
             if families.isEmpty {
                 // Off the main thread: the first scan instantiates a face per
@@ -2845,10 +2628,9 @@ struct TerminalFontSection: View {
 
     /// Shared copy for the local panels: the chords are the same everywhere.
     static let localDescription =
-        "Family and size for every terminal on this Mac. ⌘+ and ⌘− zoom all "
-        + "panes together; ⌘0 returns to \(Int(TerminalFontModel.defaultSize)) pt. "
-        + "Ghostty falls back to other installed faces for glyphs the chosen "
-        + "font lacks."
+        "Applies to every terminal on this Mac. ⌘+ and ⌘− zoom all panes; "
+        + "⌘0 returns to \(Int(TerminalFontModel.defaultSize)) pt. Characters the "
+        + "font lacks come from other installed fonts."
 }
 
 /// One opacity/tone slider row: label, slider, and a fixed-width live
@@ -2856,6 +2638,7 @@ struct TerminalFontSection: View {
 /// on `autoValue` (a design detent) the readout says "Auto" instead.
 struct TransparencySliderRow: View {
     let title: String
+    var subtitle: String? = nil
     @Binding var value: Double
     var range = TransparencyModel.opacityRange
     var step = TransparencyModel.opacityStep
@@ -2878,11 +2661,15 @@ struct TransparencySliderRow: View {
                     .frame(width: 38, alignment: .trailing)
             }
         } label: {
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.foreground)
+            SettingsRowLabel(title, subtitle: subtitle)
         }
     }
+
+    /// Settings tooltip for the Transparency group.
+    static let help =
+        "Background is the window backdrop and sidebar; below 100% the desktop "
+        + "shows through, blurred. Surface covers the terminal and pages. "
+        + "Terminal text always stays fully opaque."
 }
 
 /// One App-color chip: the tint's representative color with a selection ring.
@@ -2896,15 +2683,15 @@ struct AppTintSwatch: View {
             ZStack {
                 Circle()
                     .fill(tint.swatch)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 16, height: 16)
                 Circle()
                     .strokeBorder(
                         isSelected ? Theme.foreground : Color.clear,
-                        lineWidth: 2
+                        lineWidth: 1.5
                     )
-                    .frame(width: 27, height: 27)
+                    .frame(width: 22, height: 22)
             }
-            .frame(width: 28, height: 28)
+            .frame(width: 24, height: 24)
         }
         .buttonStyle(.plain)
         .help(tint.title)
@@ -2945,19 +2732,15 @@ struct RemoteSettingsPanel: View {
     /// capability.
     private var remoteDescription: String {
         if let scope = scopedLocalWorkspace {
-            return "Let another Unpeel device control \(scope.name). Devices "
-                + "you pair here reach \(scope.name) only — each workspace "
-                + "pairs its own devices."
+            return "Control \(scope.name) from your phone or another Mac."
         }
         if let scopeName = store.selectedScopeDisplayName {
-            return "Let another Unpeel device control \(scopeName). "
-                + "\(scopeName) mints the credentials; this Mac only forwards "
-                + "the one-time sealed exchange."
+            return "Control \(scopeName) from your phone or another Mac."
         }
         if hasMultipleLocalWorkspaces {
-            return "Let another Unpeel device control this workspace."
+            return "Control this workspace from your phone or another Mac."
         }
-        return "Let another Unpeel device control this Mac."
+        return "Control this Mac from your phone or another Mac."
     }
 
     /// The selected LOCAL workspace scope, if any — the target of the
@@ -2982,7 +2765,6 @@ struct RemoteSettingsPanel: View {
                         title: "Remote Control",
                         description: remoteDescription
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if let scope = scopedLocalWorkspace {
@@ -3007,8 +2789,7 @@ struct RemoteSettingsPanel: View {
                     securitySection
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onAppear {
             store.refreshPairedControllers()
@@ -3054,23 +2835,10 @@ struct RemoteSettingsPanel: View {
     private func scopedWorkspaceSection(_ scope: (home: String, name: String)) -> some View {
         Section {
             if scopedDevices.isEmpty {
-                Text("No devices are paired with \(scope.name).")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.mutedForeground)
+                SettingsRowLabel("No paired devices yet.")
             } else {
                 ForEach(scopedDevices) { device in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(device.name)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.foreground)
-                            .lineLimit(1)
-                        if let platform = device.platform, !platform.isEmpty {
-                            Text(platform)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.mutedForeground)
-                                .lineLimit(1)
-                        }
-                    }
+                    SettingsRowLabel(device.name, subtitle: device.platform)
                 }
             }
 
@@ -3087,26 +2855,21 @@ struct RemoteSettingsPanel: View {
                 ShareWorkspaceSheet(store: store, home: scope.home, workspaceName: scope.name)
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Controls \(scope.name)",
-                description: "Each workspace pairs its own devices — a device "
-                    + "paired here reaches only \(scope.name). Revoke devices "
-                    + "from \(scope.name)'s own Remote Control settings."
-            )
+            SettingsSectionHeader(title: "Paired devices")
         }
+        .help("Each workspace pairs its own devices: a device paired here reaches only "
+            + "\(scope.name). Remove devices from \(scope.name)'s own Remote Control settings.")
     }
 
     /// Link enrollment and the seat live with each instance/machine — say
     /// where, instead of silently hiding them for a scoped workspace.
     private func scopedLinkFootnote(_ scope: (home: String, name: String)) -> some View {
         Section {
-            Text("Unpeel Link enrollment for \(scope.name)'s devices lives in "
-                + "\(scope.name)'s own Remote Control settings; the license "
-                + "covers every workspace on this Mac and is managed from "
-                + "\(UnpeelWorkspaceContext.advertisedHostName)'s scope.")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
+            SettingsRowLabel(
+                "Away from home",
+                subtitle: "Set up Unpeel Link from \(scope.name)'s own window. "
+                    + "Your license is managed from \(UnpeelWorkspaceContext.advertisedHostName)."
+            )
         }
     }
 
@@ -3115,7 +2878,7 @@ struct RemoteSettingsPanel: View {
     /// otherwise say where pairing happens instead of guessing.
     @ViewBuilder
     private var remoteHostSection: some View {
-        let scopeName = store.selectedScopeDisplayName ?? "this Host"
+        let scopeName = store.selectedScopeDisplayName ?? "this workspace"
         Section {
             if store.remoteHostRuntime.supportsHostOperation(
                 RemoteHostRuntime.HostOperation.pairingInvitation
@@ -3129,22 +2892,16 @@ struct RemoteSettingsPanel: View {
                     RemoteHostPairingSheet(store: store, hostName: scopeName)
                 }
             } else {
-                Text("\(scopeName) cannot mint pairing invitations over this "
-                    + "connection. Pair devices from its own running Unpeel "
-                    + "instead — the terminal UI's Settings ▸ Remote, or "
-                    + "`unpeel pair`.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsRowLabel(
+                    "Pair from \(scopeName) itself",
+                    subtitle: "Open Unpeel there, or run `unpeel pair`."
+                )
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Controls \(scopeName)",
-                description: "Each workspace pairs its own devices — a device "
-                    + "paired here reaches only \(scopeName), and its entry is "
-                    + "revocable on \(scopeName) itself."
-            )
+            SettingsSectionHeader(title: "Paired devices")
         }
+        .help("A device paired here reaches only \(scopeName), and you remove it on "
+            + "\(scopeName) itself.")
     }
 
     /// Banner pointing users at the iPhone app's TestFlight beta. Sits
@@ -3154,17 +2911,13 @@ struct RemoteSettingsPanel: View {
         Section {
             HStack(alignment: .center, spacing: 16) {
                 TestFlightIconView()
-                    .frame(width: 84, height: 84)
+                    .frame(width: 56, height: 56)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Unpeel for iPhone is in beta")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.foreground)
-                    Text(
-                        hasMultipleLocalWorkspaces
-                            ? "Join the TestFlight beta to control this workspace from your phone. Open the invite link on your iPhone to install it with TestFlight."
-                            : "Join the TestFlight beta to control this Mac from your phone. Open the invite link on your iPhone to install it with TestFlight."
-                    )
+                    Text("Open the invite on your iPhone to install it with TestFlight.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.mutedForeground)
                         .fixedSize(horizontal: false, vertical: true)
@@ -3199,14 +2952,12 @@ struct RemoteSettingsPanel: View {
             }
 
             SettingsValueRow(
-                label: "Local access",
-                value: management.value.endpoint == nil ? "Unavailable" : "Serving on this network"
+                label: "On this network",
+                value: management.value.endpoint == nil ? "Unavailable" : "Ready"
             )
 
             if management.value.devices.isEmpty {
-                Text("No paired devices.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.mutedForeground)
+                SettingsRowLabel("No paired devices yet.")
             } else {
                 ForEach(management.value.devices) { device in
                     LabeledContent {
@@ -3214,27 +2965,18 @@ struct RemoteSettingsPanel: View {
                             // Link scope is managed in the Unpeel Link
                             // section below; this is just a reminder of the
                             // device's current reach.
-                            Text(device.relayAllowed != false ? "Link" : "Direct only")
+                            Text(device.relayAllowed != false ? "Anywhere" : "Home network only")
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.mutedForeground)
 
-                            Button("Revoke", role: .destructive) {
+                            Button("Remove", role: .destructive) {
                                 store.revokeMobileDevice(device.id)
                             }
                             .buttonStyle(.borderless)
                             .controlSize(.small)
                         }
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(device.name)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Theme.foreground)
-                                .lineLimit(1)
-                            Text(deviceDetail(device))
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.mutedForeground)
-                                .lineLimit(1)
-                        }
+                        SettingsRowLabel(device.name, subtitle: deviceDetail(device))
                     }
                 }
             }
@@ -3256,33 +2998,30 @@ struct RemoteSettingsPanel: View {
                 )
             }
 
-            if hasMultipleLocalWorkspaces {
-                Text("Each workspace on this Mac is shared separately.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         } header: {
             SettingsSectionHeader(
-                title: hasMultipleLocalWorkspaces
-                    ? "Controls This Workspace"
-                    : "Controls This Mac",
-                description: "Devices pair directly over your network and receive their own revocable credential. Revoking one immediately invalidates it."
+                title: "Paired devices",
+                description: hasMultipleLocalWorkspaces
+                    ? "Each workspace on this Mac is shared separately."
+                    : ""
             )
         }
+        .help("Devices pair over your network and each gets its own key. "
+            + "Removing a device cuts it off right away.")
     }
 
     private var securitySection: some View {
         Section {
-            SettingsValueRow(label: "Authentication", value: "Per-device bearer token")
-            SettingsValueRow(label: "Pairing code", value: "One-time, 5 minutes")
-            SettingsValueRow(label: "Stored token", value: "SHA-256 hash")
+            SettingsAdvancedDisclosure(title: "How pairing is secured") {
+                SettingsValueRow(label: "Sign-in", value: "A key for each device")
+                SettingsValueRow(label: "Pairing code", value: "One-time, 5 minutes")
+                SettingsValueRow(label: "Saved key", value: "Stored as a hash")
+            }
         } header: {
-            SettingsSectionHeader(
-                title: "Security",
-                description: "The hook and MCP servers stay localhost-only. Remote Controllers use a separate LAN server."
-            )
+            SettingsSectionHeader(title: "Security")
         }
+        .help("Unpeel's own agent connections stay on this Mac. Paired devices use "
+            + "a separate server on your network.")
     }
 
 }
@@ -3676,11 +3415,10 @@ private struct LinkEnrollmentSection: View {
 
     private var reachDescription: String {
         let target = usesWorkspaceLanguage ? "this workspace" : "this Mac"
-        return "These devices reach \(target) — and these Hosts stay "
-            + "reachable — from any network, through the unpeel.com "
-            + "relay. Session traffic is end-to-end encrypted; notification "
-            + "titles pass through Unpeel and Apple Push. Everything not listed "
-            + "here connects direct-only, on your own network."
+        return "These devices reach \(target), and these machines stay reachable, "
+            + "from any network through unpeel.com. Session traffic is end-to-end "
+            + "encrypted; notification titles pass through Unpeel and Apple. "
+            + "Anything not listed connects only on your own network."
     }
 
     private var enrolledDevices: [RemotePairedDeviceSummary] {
@@ -3707,9 +3445,10 @@ private struct LinkEnrollmentSection: View {
     var body: some View {
         Section {
             if enrolledDevices.isEmpty, enrolledHosts.isEmpty {
-                Text("Nothing is on Link — every connection stays direct, on your own network.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.mutedForeground)
+                SettingsRowLabel(
+                    "Nothing added yet",
+                    subtitle: "Everything connects on your own network only."
+                )
             }
 
             ForEach(enrolledDevices) { device in
@@ -3735,7 +3474,7 @@ private struct LinkEnrollmentSection: View {
             // The uplink serves inbound devices; without one enrolled there
             // is nothing to report.
             if !enrolledDevices.isEmpty {
-                SettingsValueRow(label: "Relay", value: uplink.status.label)
+                SettingsValueRow(label: "Connection", value: uplink.status.label)
             }
 
             Menu {
@@ -3758,14 +3497,15 @@ private struct LinkEnrollmentSection: View {
             }
             .disabled(addCandidatesEmpty)
             .help(addCandidatesEmpty
-                ? "Everything paired is already on Link. Pair a new device or Host from the lists above first."
-                : "Enroll a paired device or Host on Unpeel Link.")
+                ? "Everything paired is already on Link. Pair a new device first."
+                : "Let a paired device or machine connect from anywhere.")
         } header: {
             SettingsSectionHeader(
-                title: "Reachable outside your network (Unpeel Link)",
-                description: reachDescription
+                title: "Away from home",
+                description: "Unpeel Link lets these connect from any network."
             )
         }
+        .help(reachDescription)
     }
 
     private func enrollmentRow(
@@ -3781,22 +3521,13 @@ private struct LinkEnrollmentSection: View {
             Button("Remove from Link", action: remove)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Take this device off Unpeel Link — it then connects only over your own network. Re-add it any time with \u{201C}Add to Link…\u{201D}.")
+                .help("It then connects only on your own network. Add it back any time.")
         } label: {
             HStack(spacing: 10) {
                 AppIconView(icon: icon, size: 13)
                     .foregroundStyle(Theme.mutedForeground)
                     .frame(width: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.foreground)
-                        .lineLimit(1)
-                    Text(detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .lineLimit(1)
-                }
+                SettingsRowLabel(name, subtitle: detail)
             }
         }
     }
@@ -3889,7 +3620,10 @@ struct PairingQRCodeView: View {
 struct NotificationsSettingsPanel: View {
     @ObservedObject var store: UnpeelStore
     @ObservedObject private var uplink = RelayUplinkManager.shared
-    @ObservedObject private var notifier = DesktopNotifier.shared
+
+    private var defaultWorkspaceName: String {
+        UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -3897,10 +3631,8 @@ struct NotificationsSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Notifications",
-                        description: "How Unpeel flags a session that needs you and "
-                            + "when it sends a notification banner."
+                        description: NotificationsSettingsCopy.pageDescription
                     )
-                    .padding(.bottom, 4)
                 }
 
                 // Decision 4 generalized: a workspace instance inherits the
@@ -3908,127 +3640,118 @@ struct NotificationsSettingsPanel: View {
                 // its own; offer the revert right here.
                 if !UnpeelWorkspaceContext.isDefaultInstance {
                     Section {
-                        Button(
-                            "Use \(UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal")'s notifications"
+                        SettingsRow(
+                            "Match \(defaultWorkspaceName)",
+                            subtitle: "Use \(defaultWorkspaceName)'s notification settings."
                         ) {
-                            store.revertNotificationsToInheritedBaseline()
+                            Button("Use \(defaultWorkspaceName)'s notifications") {
+                                store.revertNotificationsToInheritedBaseline()
+                            }
+                            .disabled(!UnpeelStore.hasOwnMenuAttentionSetting)
                         }
-                        .disabled(!UnpeelStore.hasOwnMenuAttentionSetting)
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "Inherits from \(UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal")",
-                            description: "This workspace uses the default "
-                                + "workspace's notification settings until a "
-                                + "setting below is changed. Revert drops its "
-                                + "own values."
-                        )
                     }
                 }
 
-                menuAttentionSection
-                notificationsSection
+                // Select menus (Claude/Codex numbered prompts) fire no
+                // lifecycle hook, so the Host detects them from the rendered
+                // screen; some users prefer to keep the busy spinner instead.
+                Section {
+                    SettingsToggleRow(
+                        NotificationsSettingsCopy.menuTitle,
+                        subtitle: NotificationsSettingsCopy.menuSubtitle,
+                        isOn: Binding(
+                            get: { store.menuAttentionDetectionEnabled },
+                            set: { store.menuAttentionDetectionEnabled = $0 }
+                        )
+                    )
+                    .help(NotificationsSettingsCopy.menuHelp)
+                } header: {
+                    SettingsSectionHeader(title: "Attention")
+                }
+
+                MacNotificationTestSection()
+
+                phoneSection
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
     }
 
-    /// Toggle for surfacing the attention badge when an agent draws a select
-    /// menu (Claude/Codex numbered prompts). These fire no lifecycle hook, so
-    /// the host detects them from the rendered screen; some users may prefer to
-    /// keep the busy spinner instead.
-    private var menuAttentionSection: some View {
+    private var phoneSection: some View {
         Section {
-            LabeledContent {
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { store.menuAttentionDetectionEnabled },
-                        set: { store.menuAttentionDetectionEnabled = $0 }
+            SettingsRow(
+                "Test notification",
+                subtitle: store.mobilePushTargetCount == 0
+                    ? "No paired phone yet."
+                    : "\(store.mobilePushTargetCount) paired phone\(store.mobilePushTargetCount == 1 ? "" : "s") ready."
+            ) {
+                Button("Send test") {
+                    store.sendTestPhoneNotification()
+                }
+                .disabled(store.mobilePushTargetCount == 0)
+            }
+
+            SettingsAdvancedDisclosure(title: "Delivery details") {
+                SettingsValueRow(label: "Unpeel Link", value: uplink.status.label)
+                SettingsValueRow(label: "Last phone push", value: uplink.lastPushDiagnostic.label)
+                if let attemptedAt = uplink.lastPushAttemptAt {
+                    SettingsValueRow(
+                        label: "Last attempt",
+                        value: attemptedAt.formatted(date: .abbreviated, time: .standard)
                     )
-                )
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Flag menus waiting for a choice")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("Show the yellow attention dot when an agent draws a "
-                        + "pick-an-option menu. These prompts send no signal on "
-                        + "their own, so Unpeel reads them off the screen.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Attention",
-                description: "When a session is waiting for you to answer an "
-                    + "on-screen menu."
-            )
+            SettingsSectionHeader(title: "iPhone")
         }
+        .help("Phone alerts go through Unpeel Link even when the terminal connects "
+            + "directly or over SSH. Details tell a missing phone token, a Link "
+            + "problem and an Apple delivery error apart.")
     }
+}
 
-    private var notificationsSection: some View {
+/// Notifications copy shared by the local, scoped and remote panels.
+enum NotificationsSettingsCopy {
+    static let pageDescription = "How Unpeel tells you a session needs you."
+    static let menuTitle = "Flag menus waiting for a choice"
+    static let menuSubtitle = "Show the attention dot when an agent asks you to pick an option."
+    static let menuHelp = "These menus send no signal of their own, so Unpeel reads them off the screen."
+}
+
+/// "This Mac" test-banner card, shared by the local and remote panels.
+struct MacNotificationTestSection: View {
+    var footnote: String? = nil
+    @ObservedObject private var notifier = DesktopNotifier.shared
+
+    var body: some View {
         Section {
-            Button(notifier.lastTestDiagnostic.isChecking
-                ? "Sending…"
-                : "Send a test Mac notification"
+            SettingsRow(
+                "Test notification",
+                subtitle: "Last test: \(notifier.lastTestDiagnostic.label)"
             ) {
-                notifier.sendTestNotification()
+                Button(notifier.lastTestDiagnostic.isChecking ? "Sending…" : "Send test") {
+                    notifier.sendTestNotification()
+                }
+                .disabled(notifier.lastTestDiagnostic.isChecking)
             }
-            .disabled(notifier.lastTestDiagnostic.isChecking)
-
-            SettingsValueRow(
-                label: "Last Mac test",
-                value: notifier.lastTestDiagnostic.label
-            )
 
             if notifier.lastTestDiagnostic.needsSystemSettings {
-                Button("Open Mac Notification Settings…") {
-                    if let url = URL(
-                        string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
-                    ) {
-                        NSWorkspace.shared.open(url)
+                SettingsRow("Notifications are off for Unpeel", subtitle: "Turn them on in System Settings.") {
+                    Button("Open System Settings…") {
+                        if let url = URL(
+                            string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+                        ) {
+                            NSWorkspace.shared.open(url)
+                        }
                     }
                 }
             }
-
-            Button("Send a test phone notification") {
-                store.sendTestPhoneNotification()
-            }
-            .disabled(store.mobilePushTargetCount == 0)
-
-            SettingsValueRow(
-                label: "Paired phone tokens",
-                value: store.mobilePushTargetCount == 0
-                    ? "None registered"
-                    : "\(store.mobilePushTargetCount) ready"
-            )
-            SettingsValueRow(label: "Unpeel Link", value: uplink.status.label)
-            SettingsValueRow(label: "Last phone push", value: uplink.lastPushDiagnostic.label)
-            if let attemptedAt = uplink.lastPushAttemptAt {
-                SettingsValueRow(
-                    label: "Last attempt",
-                    value: attemptedAt.formatted(date: .abbreviated, time: .standard)
-                )
-            }
         } header: {
-            SettingsSectionHeader(
-                title: "Notifications",
-                description: "A macOS banner (and a push to a paired iPhone) when a session "
-                    + "needs input, or finishes if you turned on \u{201C}Notify when done\u{201D} "
-                    + "for it. Phone alerts use Link/APNs even while terminal traffic stays "
-                    + "Direct or SSH. Mac and phone tests exercise their respective delivery "
-                    + "paths; phone diagnostics distinguish a missing APNs token, Link "
-                    + "entitlement failure, and APNs rejection."
-            )
+            SettingsSectionHeader(title: "This Mac", description: footnote ?? "")
         }
+        .help("Banners show when a session needs input, or when it finishes if you "
+            + "turned on Notify when done for it.")
     }
-
 }
 
 // MARK: - Transcripts panel
@@ -4037,6 +3760,15 @@ struct NotificationsSettingsPanel: View {
 /// Shared by the session context menu's "Copy transcript" action (desktop and
 /// phone) and the Sessions MCP `read_transcript` tool (as its defaults), so
 /// all of them stay in sync.
+/// Transcripts copy shared by the local and Host-scoped panels.
+enum TranscriptsSettingsCopy {
+    static let pageDescription = "What Copy transcript copies, and what agents read by default."
+    static let sessionInfo = "Title, ID, agent and model at the top."
+    static let range = "How much of the conversation agents read."
+    static let rangeHelp = "The default when an agent reads a transcript. "
+        + "Copy transcript (right-click a session) picks its own range."
+}
+
 struct TranscriptsSettingsPanel: View {
     @ObservedObject var store: UnpeelStore
 
@@ -4046,16 +3778,13 @@ struct TranscriptsSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Transcripts",
-                        description: "A session's conversation, rendered as Markdown — "
-                            + "what \"Copy transcript\" copies and what agents read."
+                        description: TranscriptsSettingsCopy.pageDescription
                     )
-                    .padding(.bottom, 4)
                 }
 
                 transcriptSection
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
     }
 
@@ -4063,9 +3792,7 @@ struct TranscriptsSettingsPanel: View {
         Section {
             transcriptToggle(
                 title: "Session info header",
-                subtitle: "Start with the session's title, ID, CLI, and model. "
-                    + "The ID lets another agent target this session with the "
-                    + "Sessions MCP tools.",
+                subtitle: TranscriptsSettingsCopy.sessionInfo,
                 on: store.transcriptSettings.includeSessionInfo
             ) { $0.includeSessionInfo = $1 }
             transcriptToggle(
@@ -4114,24 +3841,13 @@ struct TranscriptsSettingsPanel: View {
                 .pickerStyle(.menu)
                 .fixedSize()
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Range")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("How much of the conversation to include.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsRowLabel("Range", subtitle: TranscriptsSettingsCopy.range)
                 }
             }
+            .help(TranscriptsSettingsCopy.rangeHelp)
         } header: {
-            SettingsSectionHeader(
-                title: "Transcript content",
-                description: "What \"Copy transcript\" (right-click a session) puts on "
-                    + "the clipboard as Markdown. These options also drive the defaults "
-                    + "for agents reading a session's transcript. Range is the default "
-                    + "for agent reads; the Copy transcript menu picks its own range."
-            )
+            SettingsSectionHeader(title: "Include")
         }
     }
 
@@ -4156,17 +3872,7 @@ struct TranscriptsSettingsPanel: View {
             .labelsHidden()
             .controlSize(.small)
         } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            SettingsRowLabel(title, subtitle: subtitle)
         }
     }
 
@@ -4175,7 +3881,7 @@ struct TranscriptsSettingsPanel: View {
 // MARK: - Browser MCP panel (Browser Access)
 
 
-private struct SettingsNavRow: View {
+struct SettingsNavRow: View {
     let title: String
     var leadingIcon: AppIcon?
     let isActive: Bool
@@ -4183,26 +3889,35 @@ private struct SettingsNavRow: View {
 
     @State private var hovering = false
 
+    private typealias M = SettingsSidebarMetrics
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 0) {
-                if let leadingIcon {
-                    // .settings-leading: 18×18 slot, margin-right 6.
-                    AppIconView(icon: leadingIcon, size: 16)
-                        .frame(width: 18, height: 18)
-                        .padding(.trailing, 6)
+                // One fixed, centered icon column for every row.
+                Group {
+                    if let leadingIcon {
+                        AppIconView(icon: leadingIcon, size: M.iconSize)
+                    } else {
+                        Color.clear
+                    }
                 }
+                .frame(width: M.iconColumn, height: M.iconColumn)
+                .settingsNavFrame("\(title).icon")
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: isActive ? .semibold : .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .settingsNavFrame("\(title).label")
+                    .padding(.leading, M.iconLabelGap)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(hovering || isActive ? Theme.foreground : Theme.mutedForeground)
-            .padding(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .padding(.leading, M.rowLeading)
+            .padding(.trailing, M.rowLeading)
+            .frame(maxWidth: .infinity, minHeight: M.rowHeight, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: M.pillRadius, style: .continuous)
                     .fill(isActive ? Theme.activeRow : (hovering ? Theme.hoverRow : .clear))
             )
             .contentShape(Rectangle())
@@ -4213,93 +3928,46 @@ private struct SettingsNavRow: View {
     }
 }
 
-// MARK: - System Settings grouped-form helpers
-//
-// Settings panels are grouped SwiftUI Forms (macOS 26 renders the System
-// Settings inset-card anatomy natively: rounded section cards, hairline
-// row separators inset to the labels, standard switches). The helpers
-// below cover the pieces Form does not give us for free on a custom dark
-// vibrancy background.
-
-/// Large bold pane title + muted description (System Settings pane header
-/// treatment). Used as the `header:` of a leading empty Section so it scrolls
-/// with the content under the sticky breadcrumb — grouped-Form *rows* always
-/// grow a card (`listRowBackground(.clear)` is ignored), but Section headers
-/// are background-less, so the title/description live there instead.
-struct SettingsPaneHeader: View {
+/// Small secondary section label in the Settings sidebar, starting at the
+/// rows' icon column edge (Buffer / GitBook style).
+struct SettingsNavSectionHeader: View {
     let title: String
-    var description = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(Theme.foreground)
-            if !description.isEmpty {
-                Text(description)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .lineSpacing(2.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Cap the measure: full-column description lines are hard
-                    // to read at 700pt.
-                    .frame(maxWidth: 560, alignment: .leading)
-            }
-        }
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.mutedForeground.opacity(0.85))
+            .lineLimit(1)
+            .padding(.leading, SettingsSidebarMetrics.rowLeading)
+            .padding(.top, 16)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// Section header block: 13pt semibold title + muted multi-line 12pt
-/// description, like the "Screen & System Audio Recording" header copy in
-/// System Settings. Use as a Section's `header:`.
-struct SettingsSectionHeader: View {
-    let title: String
-    var description = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.foreground)
-            if !description.isEmpty {
-                Text(description)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .lineSpacing(2.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Same readable-measure cap as SettingsPaneHeader.
-                    .frame(maxWidth: 560, alignment: .leading)
-            }
-        }
-        .textCase(nil)
-        // Grouped Form's own section gap is tight on the dark shell; the top
-        // padding here is what separates a section from the card above it.
-        .padding(.top, 14)
-        .padding(.bottom, 6)
+/// Row geometry reported to `SettingsSidebarPanel.onRowFrames`.
+struct SettingsNavRowFramesKey: PreferenceKey {
+    static let space = "settingsSidebar"
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }
 
-/// Label + trailing value text row (System Settings "About"-style rows).
-struct SettingsValueRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        LabeledContent {
-            Text(value)
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .foregroundStyle(Theme.mutedForeground)
-        } label: {
-            Text(label)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.foreground)
-        }
+extension View {
+    func settingsNavFrame(_ key: String) -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(
+                key: SettingsNavRowFramesKey.self,
+                value: [key: proxy.frame(in: .named(SettingsNavRowFramesKey.space))]
+            )
+        })
     }
 }
+
+// The page design system (header, section heading, card, row, tokens)
+// lives in SettingsComponents.swift.
 
 // MARK: - Features panel
 
@@ -4310,16 +3978,18 @@ struct SettingsValueRow: View {
 struct FeaturesSettingsPanel: View {
     @ObservedObject var store: UnpeelStore
 
+    private var defaultWorkspaceName: String {
+        UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Features",
-                        description: "Turn Unpeel's optional features on or off — no "
-                            + "restart needed."
+                        description: "Turn optional features on or off. No restart needed."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 // Decision 4 generalized: a workspace instance inherits the
@@ -4327,29 +3997,25 @@ struct FeaturesSettingsPanel: View {
                 // offer the revert right here.
                 if !UnpeelWorkspaceContext.isDefaultInstance {
                     Section {
-                        Button(
-                            "Use \(UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal")'s features"
+                        SettingsRow(
+                            "Match \(defaultWorkspaceName)",
+                            subtitle: "Use \(defaultWorkspaceName)'s features."
                         ) {
-                            store.revertExperimentalToInheritedBaseline()
-                        }
-                        .disabled(
-                            !AppFeature.all.contains {
-                                UnpeelFeatureFlags.hasOwnSetting($0)
+                            Button("Use \(defaultWorkspaceName)'s features") {
+                                store.revertExperimentalToInheritedBaseline()
                             }
-                        )
-                    } header: {
-                        SettingsSectionHeader(
-                            title: "Inherits from \(UnpeelWorkspaceContext.defaultWorkspaceName ?? "Personal")",
-                            description: "This workspace uses the default "
-                                + "workspace's features until a toggle below "
-                                + "is changed. Revert drops its own values."
-                        )
+                            .disabled(
+                                !AppFeature.all.contains {
+                                    UnpeelFeatureFlags.hasOwnSetting($0)
+                                }
+                            )
+                        }
                     }
                 }
 
                 if UnpeelFeatureFlags.availableFeatures.isEmpty {
                     Section {
-                        Text("No optional features right now. Check back after an update.")
+                        Text("No optional features right now.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.mutedForeground)
                     }
@@ -4373,8 +4039,7 @@ struct FeaturesSettingsPanel: View {
                     }
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
     }
 
@@ -4386,19 +4051,11 @@ struct FeaturesSettingsPanel: View {
             ))
             .labelsHidden()
             .toggleStyle(.switch)
+            .controlSize(.small)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(feature.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
-                Text(feature.summary)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 460, alignment: .leading)
-            }
+            SettingsRowLabel(feature.title, subtitle: feature.summary)
         }
+        .help(feature.detail)
     }
 }
 
@@ -4420,9 +4077,8 @@ struct AdvancedSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Advanced",
-                        description: "Resource usage, cleanup, and on-disk data for Unpeel's terminal hosts."
+                        description: "Cleanup, resource use and troubleshooting."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 cleanupSection
@@ -4430,8 +4086,7 @@ struct AdvancedSettingsPanel: View {
                 terminalsSection
                 diagnosticsSection
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onAppear {
             if !loaded { refresh() }
@@ -4446,35 +4101,43 @@ struct AdvancedSettingsPanel: View {
 
     private var cleanupSection: some View {
         Section {
-            Picker(
-                "Auto-stop inactive terminals",
-                selection: Binding(
-                    get: { store.autoStopMinutes },
-                    set: { store.setAutoStopMinutes($0) }
-                )
-            ) {
-                ForEach(UnpeelStore.autoStopMinuteOptions, id: \.self) { minutes in
-                    Text(UnpeelStore.autoStopLabel(for: minutes)).tag(minutes)
+            SettingsRow("Stop idle sessions", subtitle: "Stopped sessions can be resumed.") {
+                Picker(
+                    "Stop idle sessions",
+                    selection: Binding(
+                        get: { store.autoStopMinutes },
+                        set: { store.setAutoStopMinutes($0) }
+                    )
+                ) {
+                    ForEach(UnpeelStore.autoStopMinuteOptions, id: \.self) { minutes in
+                        Text(UnpeelStore.autoStopLabel(for: minutes)).tag(minutes)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            .pickerStyle(.menu)
-            Picker(
+            SettingsRow(
                 "Stopped sessions to keep",
-                selection: Binding(
-                    get: { store.sidebarVisibleSessionLimit },
-                    set: { store.setSidebarStoppedLimit($0) }
-                )
+                subtitle: "Per project. Pinned and unread always stay."
             ) {
-                ForEach(UnpeelStore.sidebarStoppedLimitOptions, id: \.self) { limit in
-                    Text(UnpeelStore.sidebarStoppedLimitLabel(for: limit)).tag(limit)
+                Picker(
+                    "Stopped sessions to keep",
+                    selection: Binding(
+                        get: { store.sidebarVisibleSessionLimit },
+                        set: { store.setSidebarStoppedLimit($0) }
+                    )
+                ) {
+                    ForEach(UnpeelStore.sidebarStoppedLimitOptions, id: \.self) { limit in
+                        Text(UnpeelStore.sidebarStoppedLimitLabel(for: limit)).tag(limit)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            .pickerStyle(.menu)
         } header: {
-            SettingsSectionHeader(
-                title: "Cleanup",
-                description: "Idle sessions stop like Stop does and can be resumed. Each project keeps only its newest stopped sessions (pinned and unread always stay)."
-            )
+            SettingsSectionHeader(title: "Cleanup")
         }
     }
 
@@ -4484,15 +4147,15 @@ struct AdvancedSettingsPanel: View {
         Section {
             if let memory {
                 SettingsValueRow(
-                    label: "App memory (Unpeel Native)",
+                    label: "App memory",
                     value: formatMB(memory.processFootprintBytes)
                 )
                 SettingsValueRow(
-                    label: "Running terminal hosts",
+                    label: "Running terminals",
                     value: "\(memory.runningHostCount)"
                 )
                 SettingsValueRow(
-                    label: "Hosted sessions on disk",
+                    label: "Saved sessions",
                     value: "\(memory.hostedSessionCount)"
                 )
             } else {
@@ -4501,10 +4164,7 @@ struct AdvancedSettingsPanel: View {
                     .foregroundStyle(Theme.mutedForeground.opacity(0.6))
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Memory",
-                description: "Current process memory usage and active session counts."
-            )
+            SettingsSectionHeader(title: "Memory")
         }
     }
 
@@ -4515,14 +4175,14 @@ struct AdvancedSettingsPanel: View {
 
     private var summaryText: String {
         terminals.isEmpty
-            ? "Live terminal hosts sorted by current CPU usage."
-            : "\(terminals.count) running · \(formatCpu(totalCpu)) CPU · \(formatMB(totalRss)) memory. Sorted by current CPU usage."
+            ? ""
+            : "\(terminals.count) running · \(formatCpu(totalCpu)) CPU · \(formatMB(totalRss)) memory"
     }
 
     private var terminalsSection: some View {
         Section {
             if terminals.isEmpty {
-                Text(loading ? "Loading terminals…" : "No running terminals.")
+                Text(loading ? "Loading…" : "No running terminals.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.mutedForeground)
             } else {
@@ -4532,14 +4192,11 @@ struct AdvancedSettingsPanel: View {
             }
         } header: {
             HStack(alignment: .top, spacing: 12) {
-                SettingsSectionHeader(title: "Running Terminals", description: summaryText)
+                SettingsSectionHeader(title: "Running terminals", description: summaryText)
                 Spacer(minLength: 8)
                 Button(loading ? "Refreshing…" : "Refresh") { refresh() }
                     .controlSize(.small)
                     .disabled(loading)
-                    // Track the header's built-in top padding so the button
-                    // lines up with the title, not the section gap above it.
-                    .padding(.top, 14)
             }
         }
     }
@@ -4638,9 +4295,7 @@ struct AdvancedSettingsPanel: View {
                 }
                 .controlSize(.small)
             } label: {
-                Text("Sessions folder")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
+                SettingsRowLabel("Sessions folder", subtitle: "Where session data is saved.")
             }
             LabeledContent {
                 Button("Show in Finder") {
@@ -4655,15 +4310,11 @@ struct AdvancedSettingsPanel: View {
                 }
                 .controlSize(.small)
             } label: {
-                Text("Hooks trace log")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
+                SettingsRowLabel("Activity log", subtitle: "How agents report busy and idle.")
             }
+            .help("The hooks trace log: the lifecycle events agents send to Unpeel.")
         } header: {
-            SettingsSectionHeader(
-                title: "Diagnostics",
-                description: "Quick access to Unpeel's on-disk session data and hook trace log."
-            )
+            SettingsSectionHeader(title: "Troubleshooting")
         }
     }
 

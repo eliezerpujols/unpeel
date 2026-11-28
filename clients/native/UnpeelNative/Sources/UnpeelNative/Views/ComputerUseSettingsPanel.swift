@@ -12,54 +12,63 @@ struct ComputerUseSettingsPanel: View {
             Section {} header: {
                 SettingsPaneHeader(
                     title: "Computer use",
-                    description: "Agents can see the screen and control apps on this Mac."
+                    description: "Let agents see the screen and use apps on this Mac."
                 )
             }
             Section {
-                Picker("Access", selection: Binding(
-                    get: { store.computerUseAccess },
-                    set: { store.setComputerUseAccess($0) }
-                )) {
-                    ForEach(ComputerAccess.allCases) { access in
-                        Text(access.label).tag(access)
+                SettingsRow(
+                    "Access",
+                    subtitle: store.computerUseAccess.detail(unrestricted: store.computerUnrestricted)
+                ) {
+                    Picker("Access", selection: Binding(
+                        get: { store.computerUseAccess },
+                        set: { store.setComputerUseAccess($0) }
+                    )) {
+                        ForEach(ComputerAccess.allCases) { access in
+                            Text(access.label).tag(access)
+                        }
                     }
+                    .labelsHidden()
+                    .fixedSize()
                 }
-            } footer: {
-                Text(store.computerUseAccess.detail(unrestricted: store.computerUnrestricted))
-                    .foregroundStyle(Theme.mutedForeground)
+                SettingsToggleRow(
+                    "Let agents control any app",
+                    subtitle: "Includes browsers with your accounts, terminals and Unpeel.",
+                    isOn: Binding(
+                        get: { store.computerUnrestricted },
+                        set: store.setComputerUnrestricted
+                    )
+                )
+            } header: {
+                SettingsSectionHeader(title: "Access")
             }
             Section {
-                Toggle("Let agents control any app", isOn: Binding(
-                    get: { store.computerUnrestricted },
-                    set: store.setComputerUnrestricted
-                ))
-            } footer: {
-                Text("Includes browsers with your signed-in accounts, terminals, and Unpeel itself.")
-                    .foregroundStyle(Theme.mutedForeground)
-            }
-            Section {
-                LabeledContent("Computer control") {
+                SettingsRow(
+                    control.snapshot.paused ? "Paused" : "Pause computer use",
+                    subtitle: UnpeelWorkspaceContext.isDefaultInstance && !control.shortcutAvailable
+                        ? "The stop shortcut isn't available. Use Pause or the floating Stop button."
+                        : "Press \(GlobalShortcut.computerStop.displayString) to stop it any time."
+                ) {
                     if control.snapshot.paused {
                         Button("Resume") { control.setPaused(false) }
                     } else {
                         Button("Pause") { control.setPaused(true) }
                     }
                 }
-                LabeledContent("Stop shortcut") {
-                    Text(GlobalShortcut.computerStop.displayString)
-                }
-            } footer: {
-                Text(UnpeelWorkspaceContext.isDefaultInstance && !control.shortcutAvailable
-                     ? "macOS couldn’t register the shortcut. Use Pause here or Stop on the floating pill."
-                     : "Stops running computer actions and pauses computer use across local workspaces.")
-                    .foregroundStyle(Theme.mutedForeground)
+                .help("Stops running actions and pauses computer use in every workspace on this Mac.")
+            } header: {
+                SettingsSectionHeader(title: "Control")
             }
             Section {
-                permissionRow("Screen Recording", granted: screenRecording) {
+                permissionRow(
+                    "Screen Recording", subtitle: "To see the screen.", granted: screenRecording
+                ) {
                     ComputerPermissions.requestScreenRecording()
                     NSWorkspace.shared.open(ComputerPermissions.screenRecordingSettingsURL)
                 }
-                permissionRow("Accessibility", granted: accessibility) {
+                permissionRow(
+                    "Accessibility", subtitle: "To click and type.", granted: accessibility
+                ) {
                     ComputerPermissions.requestAccessibility()
                     NSWorkspace.shared.open(ComputerPermissions.accessibilitySettingsURL)
                 }
@@ -67,8 +76,7 @@ struct ComputerUseSettingsPanel: View {
                 SettingsSectionHeader(title: "macOS permissions")
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+        .settingsForm()
         .onAppear(perform: refreshPermissions)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
@@ -76,9 +84,9 @@ struct ComputerUseSettingsPanel: View {
     }
 
     private func permissionRow(
-        _ name: String, granted: Bool, grant: @escaping () -> Void
+        _ name: String, subtitle: String, granted: Bool, grant: @escaping () -> Void
     ) -> some View {
-        LabeledContent(name) {
+        SettingsRow(name, subtitle: subtitle) {
             HStack(spacing: 12) {
                 Text(granted ? "Granted" : "Not granted")
                     .foregroundStyle(Theme.mutedForeground)

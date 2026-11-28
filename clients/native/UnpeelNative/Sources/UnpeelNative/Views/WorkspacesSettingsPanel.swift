@@ -95,14 +95,9 @@ struct WorkspacesSettingsPanel: View {
                     SettingsPaneHeader(
                         title: "Workspaces",
                         description: RemoteHostFeature.pickerEnabled
-                            ? "Every workspace this app can be in — on this Mac and "
-                                + "on remote machines. Selecting one scopes the whole "
-                                + "app to it; drag to reorder."
-                            : "Every workspace on this Mac has its own sessions, projects, "
-                                + "presets, and settings. Selecting one scopes this window to it; "
-                                + "drag to reorder."
+                            ? "Each workspace keeps its own sessions and settings, here or on another machine."
+                            : "Each workspace keeps its own sessions, projects and settings."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 workspacesSection
@@ -111,8 +106,7 @@ struct WorkspacesSettingsPanel: View {
                     proRequiredSection
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
         .onAppear(perform: refresh)
         .onReceive(refreshTimer) { _ in
@@ -230,15 +224,14 @@ struct WorkspacesSettingsPanel: View {
         } header: {
             SettingsSectionHeader(
                 title: "All workspaces",
-                description: RemoteHostFeature.pickerEnabled
-                    ? "Click the color dot to set a workspace's color, or the ⋯ menu "
-                        + "to rename or remove it. Drag to reorder — the sidebar "
-                        + "switcher matches. Add Workspace… covers this Mac, pairing, and SSH."
-                    : "Click a workspace to select it. Set each one's color with its dot, "
-                        + "use the ⋯ menu to rename or remove it, and drag to reorder — "
-                        + "the sidebar switcher matches."
+                description: "Click one to switch to it. Drag to reorder."
             )
         }
+        .help(RemoteHostFeature.pickerEnabled
+            ? "Set a color with the dot; rename or remove with the ⋯ menu. The sidebar "
+                + "switcher uses the same order. Add Workspace… covers this Mac, pairing and SSH."
+            : "Set a color with the dot; rename or remove with the ⋯ menu. The sidebar "
+                + "switcher uses the same order.")
     }
 
     @ViewBuilder
@@ -530,14 +523,10 @@ struct WorkspacesSettingsPanel: View {
                 AppIconView(icon: .lockFilled, size: 12, weight: .medium)
                     .foregroundStyle(Theme.mutedForeground)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Extra workspaces require Unpeel Link")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.foreground)
-                    Text("Unpeel Link adds workspaces, remote control from your iPhone, and "
-                        + "Unpeel Remote access from anywhere — $59 per seat per year.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsRowLabel(
+                        "More workspaces need Unpeel Link",
+                        subtitle: "Link also adds iPhone control and access from anywhere."
+                    )
                     if let onOpenPro {
                         Button("Open Unpeel Link Settings", action: onOpenPro)
                             .controlSize(.small)
@@ -556,22 +545,12 @@ struct WorkspacesSettingsPanel: View {
     private var selectedWorkspaceColorSection: some View {
         if let row = rows.first(where: isScoped) {
             Section {
-                HStack(spacing: 12) {
-                    ForEach(AppTint.allCases) { tint in
-                        AppTintSwatch(tint: tint, isSelected: row.tint == tint) {
-                            setRowTint(tint, row: row)
-                        }
-                    }
-                    Spacer(minLength: 0)
+                SettingsRow("App color", subtitle: "Tints \(row.name)'s window and its phones.") {
+                    AppTintPicker(selection: row.tint) { setRowTint($0, row: row) }
                 }
-                .padding(.vertical, 2)
+                .help("Set any other workspace's color with its dot in the list above.")
             } header: {
-                SettingsSectionHeader(
-                    title: "App color for \(row.name)",
-                    description: "Washes \(row.name)'s window chrome and shows on "
-                        + "its paired phones. Any other workspace's color is set "
-                        + "from its row's dot in the list above."
-                )
+                SettingsSectionHeader(title: row.name)
             }
         }
     }

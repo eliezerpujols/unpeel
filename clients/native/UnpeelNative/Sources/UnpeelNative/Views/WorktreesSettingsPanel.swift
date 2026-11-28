@@ -22,24 +22,16 @@ struct WorktreesSettingsPanel: View {
                 Section {} header: {
                     SettingsPaneHeader(
                         title: "Worktrees",
-                        description: "Isolated git checkouts so several agents can "
-                            + "work the same repo without touching each other's files. "
-                            + "Create one from a git project, or show the worktrees "
-                            + "agents make for themselves."
+                        description: "Separate copies of a project, so agents can work side by side."
                     )
-                    .padding(.bottom, 4)
                 }
 
                 if isLocalScope {
                     agentWorktreesSection
-                    if store.isExperimentalEnabled(.sessionsMcp) {
-                        sessionCreateSection
-                    }
                 }
                 worktreesListSection
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
         }
     }
 
@@ -47,77 +39,35 @@ struct WorktreesSettingsPanel: View {
     /// discovery runs in this instance's UnpeelStore, not on a remote Host.
     private var agentWorktreesSection: some View {
         Section {
-            LabeledContent {
-                Toggle("", isOn: $store.showAgentWorktrees)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show agent worktrees")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("Show the working copies agents create for themselves "
-                        + "(Claude Code and similar) as folders under their "
-                        + "project in the sidebar.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } header: {
-            SettingsSectionHeader(
-                title: "Agent worktrees",
-                description: "Some agents make their own git worktree of a "
-                    + "project to work in. Turn this on to see those worktrees "
-                    + "in the sidebar; turning it off hides them again without "
-                    + "deleting anything."
+            SettingsToggleRow(
+                "Show agent worktrees",
+                subtitle: "Show copies agents make for themselves in the sidebar.",
+                isOn: $store.showAgentWorktrees
             )
-        }
-    }
+            .help("Some agents, like Claude Code, make their own worktree to work in. "
+                + "Turning this off hides them again without deleting anything.")
 
-    /// Same MCP grant as Settings ▸ Sessions use, surfaced here because it
-    /// is a worktree permission. Bound to the same store field.
-    private var sessionCreateSection: some View {
-        Section {
-            LabeledContent {
-                Toggle(
-                    "",
+            if store.isExperimentalEnabled(.sessionsMcp) {
+                // Same MCP grant as Settings ▸ Permissions, surfaced here
+                // because it is a worktree permission. Same store field.
+                SettingsToggleRow(
+                    "Let agents create worktrees",
+                    subtitle: "You still start sessions in them.",
                     isOn: Binding(
                         get: { store.mcpWorktreeAccess },
                         set: { store.setMcpWorktreeAccess($0) }
                     )
                 )
-                .toggleStyle(.switch)
-                .labelsHidden()
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Let sessions create worktrees")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text("Agents can prepare isolated git worktrees as child "
-                        + "projects in the sidebar. Launching sessions into "
-                        + "them is still up to you. Applies immediately.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Session access",
-                description: "Whether sessions may prepare worktrees through "
-                    + "Unpeel MCP. They still cannot launch sessions themselves."
-            )
+            SettingsSectionHeader(title: "Agents")
         }
     }
 
     private var worktreesListSection: some View {
         Section {
             if worktreeRows.isEmpty {
-                Text(emptyListCopy)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsRowLabel("No worktrees yet", subtitle: emptyListCopy)
             } else {
                 ForEach(worktreeRows) { row in
                     worktreeRow(row)
@@ -128,22 +78,15 @@ struct WorktreesSettingsPanel: View {
                 newWorktreeControl
             }
         } header: {
-            SettingsSectionHeader(
-                title: "This workspace",
-                description: worktreeRows.isEmpty
-                    ? "Worktrees registered under this workspace's projects."
-                    : "Each worktree is a child folder of its project in the sidebar."
-            )
+            SettingsSectionHeader(title: "In this workspace")
         }
     }
 
     private var emptyListCopy: String {
         if isLocalScope, !store.showAgentWorktrees {
-            return "No worktrees in this workspace. Create one from a git "
-                + "project, or turn on Show agent worktrees to adopt copies "
-                + "agents make for themselves."
+            return "Create one from a git project, or show agent worktrees above."
         }
-        return "No worktrees in this workspace."
+        return "Create one from a git project."
     }
 
     @ViewBuilder

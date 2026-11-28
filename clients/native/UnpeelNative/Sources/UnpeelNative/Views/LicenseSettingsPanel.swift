@@ -55,9 +55,7 @@ struct LinkLicenseSections: View {
                     .focused($nameFieldFocused)
                     .onSubmit { store.setProfileDisplayName(nameInput) }
             } label: {
-                Text("Display name")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
+                SettingsRowLabel("Display name")
             }
             LabeledContent {
                 HStack(spacing: 4) {
@@ -80,15 +78,12 @@ struct LinkLicenseSections: View {
                     }
                 }
             } label: {
-                Text("Avatar")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
+                SettingsRowLabel("Avatar")
             }
         } header: {
             SettingsSectionHeader(
                 title: "Presence",
-                description: "How you appear to others connected to the same Host — "
-                    + "the name and avatar on presence chips."
+                description: "How others connected to this workspace see you."
             )
         }
         .onAppear { nameInput = store.profileDisplayName }
@@ -113,27 +108,23 @@ struct LinkLicenseSections: View {
                     .foregroundStyle(Theme.foreground)
             }
             SettingsValueRow(label: "Licensed to", value: payload.email)
-            SettingsValueRow(label: "Seats", value: "\(payload.seats) Hosts")
+            SettingsValueRow(label: "Seats", value: "\(payload.seats) machines")
 
-            LabeledContent {
-                Button(license.working ? "Deactivating…" : "Deactivate this Host") {
+            SettingsRow(
+                "Free this Mac's seat",
+                subtitle: "Use your key on a different machine."
+            ) {
+                Button(license.working ? "Deactivating…" : "Deactivate") {
                     Task { await license.deactivate() }
                 }
                 .controlSize(.small)
                 .disabled(license.working)
-            } label: {
-                Text("Release seat")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.foreground)
             }
             lastErrorText
         } header: {
-            SettingsSectionHeader(
-                title: "Unpeel Link subscription",
-                description: "One compatibility seat activates one Host. Deactivating frees this Host's "
-                    + "seat so you can use the key on a different machine."
-            )
+            SettingsSectionHeader(title: "Unpeel Link subscription")
         }
+        .help("Each seat activates one machine.")
     }
 
     // MARK: - Revoked
@@ -147,8 +138,8 @@ struct LinkLicenseSections: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.foreground)
             }
-            Text("The subscription for \(payload.email) has ended or been refunded. Unpeel "
-                + "keeps working — renew or enter a different key to use Unpeel Link again.")
+            Text("The subscription for \(payload.email) has ended. Unpeel keeps working; "
+                + "renew or enter another key to use Link again.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
@@ -167,21 +158,12 @@ struct LinkLicenseSections: View {
     private var freeSection: some View {
         Section {
             ForEach(Self.proFeatures, id: \.title) { feature in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    AppIconView(icon: feature.icon, size: 12, weight: .medium)
+                HStack(alignment: .center, spacing: 12) {
+                    AppIconView(icon: feature.icon, size: 14, weight: .medium)
                         .foregroundStyle(Theme.accent)
-                        .frame(width: 16)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(feature.title)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.foreground)
-                        Text(feature.detail)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                        .frame(width: 18)
+                    SettingsRowLabel(feature.title, subtitle: feature.detail)
                 }
-                .padding(.vertical, 1)
             }
             keyField
             activateButton
@@ -189,9 +171,7 @@ struct LinkLicenseSections: View {
         } header: {
             SettingsSectionHeader(
                 title: "Get Unpeel Link",
-                description: "Unpeel is free on your Mac; Link is the relay above — "
-                    + "$59 per seat per year, one compatibility seat activates one Host. Paste the key "
-                    + "from your purchase email to activate."
+                description: "$59 per machine per year. Paste the key from your purchase email."
             )
         } footer: {
             activationFooter
@@ -201,18 +181,18 @@ struct LinkLicenseSections: View {
     private static let proFeatures: [(icon: AppIcon, title: String, detail: String)] = [
         (
             .antenna,
-            "Unpeel Remote",
-            "Reach your Macs from anywhere over an end-to-end encrypted relay."
+            "Reach your Macs from anywhere",
+            "End-to-end encrypted, from any network."
         ),
         (
             .phone,
-            "iPhone remote control",
-            "Pair the Unpeel iOS app to steer sessions from your phone."
+            "Control sessions from your iPhone",
+            "Pair the Unpeel iPhone app."
         ),
         (
             .people,
             "Workspaces",
-            "Run separate Unpeel instances with their own sessions and settings."
+            "Separate sessions and settings on one Mac."
         )
     ]
 

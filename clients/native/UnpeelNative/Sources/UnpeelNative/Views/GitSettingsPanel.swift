@@ -32,34 +32,37 @@ struct GitSettingsPanel: View {
         VStack(spacing: 0) {
             Form {
                 Section {} header: {
-                    SettingsPaneHeader(title: "Git", description: "GitHub access and Git identity on \(hostName).")
-                        .padding(.bottom, 4)
+                    SettingsPaneHeader(title: "Git", description: "GitHub sign-in and your commit name on \(hostName).")
                 }
                 if canRead {
                     if let settings, hasLoaded {
                         githubSection(settings)
                         identitySection(settings)
                         Section {
-                            Text("These settings use this Host’s user account. Workspaces running under the same user share Git identity and GitHub sign-in.")
-                                .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
-                            Button("Refresh status") { perform(.init(action: "refresh")) }
-                                .disabled(busy || !canWrite)
+                            SettingsRow(
+                                "Shared settings",
+                                subtitle: "Every workspace under the same user account uses these."
+                            ) {
+                                Button("Refresh") { perform(.init(action: "refresh")) }
+                                    .disabled(busy || !canWrite)
+                            }
                         }
                     } else {
-                        Section { ProgressView("Checking Git on this Host…").controlSize(.small) }
+                        SettingsWaitingSection(scopeName: hostName)
                     }
                 } else {
                     Section {
-                        Text("Connect to this workspace and update Unpeel on its Host to use Git settings.")
-                            .foregroundStyle(Theme.mutedForeground)
+                        SettingsRowLabel(
+                            "Not available yet",
+                            subtitle: "Connect to \(hostName) and update Unpeel there to use Git settings."
+                        )
                     }
                 }
                 if let message = errorMessage ?? settings?.operation?.error ?? settings?.error ?? connectionError {
                     Section { Text(message).foregroundStyle(.red).textSelection(.enabled) }
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .settingsForm()
 
             if let sessionID = installerSessionID {
                 VStack(spacing: 0) {
@@ -96,34 +99,33 @@ struct GitSettingsPanel: View {
             }
             Button("Cancel", role: .cancel) { disconnectAccount = nil }
         } message: {
-            Text("Removes this account from GitHub CLI on this Host. Other workspaces using the same server user are affected. It does not revoke the authorization on GitHub.")
+            Text("Signs this account out of GitHub CLI on \(hostName), for every workspace under the same user. It stays authorized on GitHub.")
         }
     }
 
     @ViewBuilder
     private func githubSection(_ settings: RemoteGitSettings) -> some View {
-        Section("GitHub") {
+        Section {
             if !settings.githubCliInstalled {
-                Text("GitHub CLI is not installed on this Host.")
+                SettingsRowLabel("GitHub CLI isn't installed", subtitle: "Unpeel uses it to sign in to GitHub.")
                 if let command = settings.githubCliInstallCommand {
                     Text(command).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                     Button("Install GitHub CLI…") { install(command) }
                         .disabled(submitting || runtime.snapshot?.projects.isEmpty != false)
                     if runtime.snapshot?.projects.isEmpty != false {
-                        Text("Add a folder to this workspace to open a setup terminal.")
+                        Text("Add a folder to this workspace first.")
                             .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
                     }
                 }
                 Link("GitHub CLI installation instructions", destination: URL(string: "https://cli.github.com/")!)
             } else {
                 HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(settings.github.state == "connected" ? "Connected as @\(settings.github.login ?? "")" : settings.github.state == "error" ? "GitHub connection needs attention" : "Not connected")
-                        if settings.github.environmentToken {
-                            Text("Authentication comes from an environment token on this Host.")
-                                .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
-                        }
-                    }
+                    SettingsRowLabel(
+                        settings.github.state == "connected" ? "Connected as @\(settings.github.login ?? "")" : settings.github.state == "error" ? "GitHub connection needs attention" : "Not connected",
+                        subtitle: settings.github.environmentToken
+                            ? "Signed in with a token from the environment."
+                            : credentialStorageNote(settings)
+                    )
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                     if let login = settings.github.login, !settings.github.environmentToken {
@@ -135,21 +137,6 @@ struct GitSettingsPanel: View {
                             initiatedLoginID = action.requestID
                             perform(action)
                         }.disabled(busy || !canWrite)
-                    }
-                }
-                Text("GitHub credentials stay on this Host. This sign-in flow does not send them to Unpeel’s service.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
-                if settings.github.state == "connected", !settings.github.environmentToken {
-                    switch settings.github.credentialStorage {
-                    case "keyring":
-                        Text("Stored in this Host’s system credential store.")
-                            .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
-                    case "file":
-                        Text("GitHub CLI is storing the token in a plain-text file on this Host. Configure a system credential store and sign in again to use it.")
-                            .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
-                    default:
-                        Text("This GitHub CLI version does not report credential storage. Check it on the Host with gh auth status.")
-                            .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
                     }
                 }
                 if settings.github.state == "connected" {
@@ -165,7 +152,7 @@ struct GitSettingsPanel: View {
                     if let code = operation.userCode, operation.githubAuthorizationURL != nil {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(code).font(.system(size: 24, weight: .semibold, design: .monospaced)).textSelection(.enabled)
-                            Text("Paste this code into GitHub in your browser to authorize \(hostName).")
+                            Text("Paste this code into GitHub in your browser.")
                                 .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
                             Button("Copy Code and Open GitHub") { openAuthorization(operation) }
                         }
@@ -176,22 +163,38 @@ struct GitSettingsPanel: View {
                         .disabled(submitting || !canWrite)
                 }
             }
+        } header: {
+            SettingsSectionHeader(title: "GitHub")
+        }
+        .help("Your GitHub sign-in stays on \(hostName). It is never sent to Unpeel's service.")
+    }
+
+    /// One short line about where GitHub CLI keeps the token.
+    private func credentialStorageNote(_ settings: RemoteGitSettings) -> String? {
+        guard settings.github.state == "connected" else { return nil }
+        switch settings.github.credentialStorage {
+        case "keyring": return "Saved in the system keychain."
+        case "file": return "Saved in a plain-text file. Set up a keychain and sign in again."
+        default: return "Run gh auth status to see where it's saved."
         }
     }
 
     private func identitySection(_ settings: RemoteGitSettings) -> some View {
-        Section("Git identity") {
+        Section {
             if settings.gitInstalled {
                 TextField("Name", text: Binding(get: { name }, set: { name = $0; identityEdited = true }))
                 TextField("Email", text: Binding(get: { email }, set: { email = $0; identityEdited = true }))
-                Text("Used for new commits. Repository-specific Git configuration can override these defaults.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.mutedForeground)
-                Button("Save identity") { perform(.init(action: "setIdentity", name: name, email: email)) }
-                    .disabled(busy || !canWrite || (name == settings.name && email == settings.email))
+                SettingsResetRow(title: "Save") {
+                    perform(.init(action: "setIdentity", name: name, email: email))
+                }
+                .disabled(busy || !canWrite || (name == settings.name && email == settings.email))
             } else {
-                Text("Git is not installed on this Host.").foregroundStyle(Theme.mutedForeground)
+                SettingsRowLabel("Git isn't installed on \(hostName)")
             }
+        } header: {
+            SettingsSectionHeader(title: "Commit name and email", description: "Used for new commits.")
         }
+        .help("A repository's own Git settings can override these.")
     }
 
     @MainActor private func poll() async {

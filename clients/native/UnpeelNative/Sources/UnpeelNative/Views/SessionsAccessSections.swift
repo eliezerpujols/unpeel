@@ -2,7 +2,7 @@
 //  SessionsAccessSections.swift
 //  UnpeelNative
 //
-//  The Sessions half of Settings ▸ Agent access.
+//  The Sessions half of Settings ▸ Permissions.
 //
 
 import SwiftUI
@@ -15,79 +15,27 @@ struct SessionsAccessSections: View {
 
     var body: some View {
         Group {
-            accessModelSection
-            writeAccessSection
-            worktreeAccessSection
-            gallerySection
+            sessionsSection
             approvedPairsSection
             approvedAppsSection
         }
     }
 
-    /// Explains the access model: reads are open everywhere and every write to
-    /// another session goes through the policy below.
-    private var accessModelSection: some View {
+    /// Reads are open everywhere; writes to another session follow the
+    /// app-wide policy (applied live — the host re-reads it on every write).
+    /// Worktree prep (create_worktree/list_worktrees) only shows while the
+    /// Worktrees feature is on; session creation stays user-only either way.
+    /// Browser screenshots land in the gallery by default; turning that off
+    /// keeps diagnostic captures private until an agent publishes one with
+    /// `add_to_gallery`.
+    private var sessionsSection: some View {
         Section {
-            Text("Every session can read every other session. Writing to another session "
-                + "follows the setting below — by default Unpeel asks you the first time and "
-                + "remembers your answer per pair. Sidebar groups are organizational only, "
-                + "and agents never create or close sessions unless you right-click one and "
-                + "set its Agent access to Create & remove.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
-        } header: {
-            SettingsSectionHeader(
-                title: "Sessions",
-                description: "How agent sessions can see and control each other. Reads are open; "
-                    + "writes follow the policy below."
-            )
-        }
-    }
-
-    /// The app-wide inter-session write policy. Applied live — the host
-    /// re-reads it on every write.
-    /// Let sessions create Unpeel-managed worktrees (create_worktree/
-    /// list_worktrees actions). Only rendered while the Worktrees
-    /// experimental feature is on; session creation stays user-only either
-    /// way — this grants checkout prep, not agent spawning.
-    @ViewBuilder
-    private var worktreeAccessSection: some View {
-        if UnpeelFeatureFlags.isEnabled(.worktrees) {
-            Section {
-                LabeledContent {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { store.mcpWorktreeAccess },
-                            set: { store.setMcpWorktreeAccess($0) }
-                        )
-                    )
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .controlSize(.small)
-                } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Let sessions create worktrees")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.foreground)
-                        Text("Agents can prepare isolated git worktrees as child projects "
-                            + "in the sidebar. Launching sessions into them is still up to "
-                            + "you. Applies immediately.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-    }
-
-    private var writeAccessSection: some View {
-        Section {
-            LabeledContent {
+            SettingsRow(
+                "Typing into other sessions",
+                subtitle: store.mcpNonChildWriteAccess.detail
+            ) {
                 Picker(
-                    "",
+                    "Typing into other sessions",
                     selection: Binding(
                         get: { store.mcpNonChildWriteAccess },
                         set: { store.setMcpNonChildWriteAccess($0) }
@@ -100,62 +48,35 @@ struct SessionsAccessSections: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Writing to other sessions")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text(store.mcpNonChildWriteAccess.detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
-        } header: {
-            SettingsSectionHeader(
-                title: "Write access",
-                description: "What happens when a session writes to another session."
-            )
-        }
-    }
+            .help("Agents can always read your other sessions. Starting or closing "
+                + "sessions stays with you unless you right-click a session and set its "
+                + "Agent access to Create & remove.")
 
-    /// Browser screenshots have always landed in the gallery. Keep that as
-    /// the default while letting users who take many diagnostic captures keep
-    /// them private until an agent publishes a selected image with
-    /// `add_to_gallery`.
-    private var gallerySection: some View {
-        Section {
-            LabeledContent {
-                Toggle(
-                    "",
+            if UnpeelFeatureFlags.isEnabled(.worktrees) {
+                SettingsToggleRow(
+                    "Let agents create worktrees",
+                    subtitle: "Separate copies of a project. You still start sessions in them.",
                     isOn: Binding(
-                        get: { store.mcpAutoAddBrowserScreenshots },
-                        set: { store.setMcpAutoAddBrowserScreenshots($0) }
+                        get: { store.mcpWorktreeAccess },
+                        set: { store.setMcpWorktreeAccess($0) }
                     )
                 )
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Add browser screenshots automatically")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.foreground)
-                    Text(store.mcpAutoAddBrowserScreenshots
-                        ? "Browser MCP screenshots appear in the current session's gallery."
-                        : "Browser captures stay out of the gallery until an agent adds a "
-                            + "selected image with Sessions use. Explicit phone screenshot "
-                            + "requests are still added.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
-        } header: {
-            SettingsSectionHeader(
-                title: "Gallery",
-                description: "Choose whether Browser MCP captures are published as they are taken."
+
+            SettingsToggleRow(
+                "Save browser screenshots",
+                subtitle: store.mcpAutoAddBrowserScreenshots
+                    ? "They go straight to the session's gallery."
+                    : "Only images an agent chooses to share are added.",
+                isOn: Binding(
+                    get: { store.mcpAutoAddBrowserScreenshots },
+                    set: { store.setMcpAutoAddBrowserScreenshots($0) }
+                )
             )
+            .help("Screenshots you ask for from your phone are always added.")
+        } header: {
+            SettingsSectionHeader(title: "Sessions")
         }
     }
 
@@ -165,40 +86,30 @@ struct SessionsAccessSections: View {
         Section {
             let pairs = approvedPairs
             if pairs.isEmpty {
-                Text("No approved sessions. When you allow a write from the approval "
-                    + "dialog, the pair appears here.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsRowLabel(
+                    "None yet",
+                    subtitle: "Sessions you allow from an approval prompt show up here."
+                )
             } else {
                 ForEach(pairs, id: \.id) { pair in
-                    LabeledContent {
+                    SettingsRow(
+                        "\(store.sessionDisplayName(pair.caller)) → "
+                            + "\(store.sessionDisplayName(pair.target))",
+                        subtitle: "Can type into this session without asking."
+                    ) {
                         Button("Revoke") {
                             store.revokeMcpWriteApproval(
                                 caller: pair.caller, target: pair.target
                             )
                         }
                         .controlSize(.small)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("\(store.sessionDisplayName(pair.caller)) → "
-                                + "\(store.sessionDisplayName(pair.target))")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.foreground)
-                            Text("Can type into the session without asking.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.mutedForeground)
-                        }
                     }
                 }
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Approved sessions",
-                description: "Write approvals you've granted. Each lives until either "
-                    + "session is removed."
-            )
+            SettingsSectionHeader(title: "Approved sessions")
         }
+        .help("An approval lasts until either session is removed.")
     }
 
     private var approvedPairs: [(id: String, caller: String, target: String)] {
@@ -209,42 +120,32 @@ struct SessionsAccessSections: View {
             .sorted { $0.id < $1.id }
     }
 
+    /// App-panel launch approvals ("Apps" are shown as Plugins in the UI).
     private var approvedAppsSection: some View {
         Section {
             let approvals = approvedApps
             if approvals.isEmpty {
-                Text("No approved Apps. An agent asks before it starts an App panel "
-                    + "for the first time.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsRowLabel(
+                    "None yet",
+                    subtitle: "An agent asks before it opens a plugin panel the first time."
+                )
             } else {
                 ForEach(approvals, id: \.id) { approval in
-                    LabeledContent {
+                    SettingsRow(
+                        "\(store.sessionDisplayName(approval.caller)) → \(approval.appID)",
+                        subtitle: "Can open this plugin beside it without asking."
+                    ) {
                         Button("Revoke") {
                             store.revokeMcpAppOpenApproval(
                                 caller: approval.caller, appID: approval.appID
                             )
                         }
                         .controlSize(.small)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("\(store.sessionDisplayName(approval.caller)) → "
-                                + approval.appID)
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.foreground)
-                            Text("Can start this App as a companion panel without asking.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.mutedForeground)
-                        }
                     }
                 }
             }
         } header: {
-            SettingsSectionHeader(
-                title: "Approved Apps",
-                description: "App-panel launch approvals you've granted to agent sessions."
-            )
+            SettingsSectionHeader(title: "Approved plugins")
         }
     }
 
@@ -257,4 +158,3 @@ struct SessionsAccessSections: View {
     }
 
 }
-
