@@ -207,6 +207,10 @@ struct TitleBarView: View {
     /// Vertical nudge for the centered title (the compact strip rides it
     /// up a touch to align with the traffic lights).
     var titleYOffset: CGFloat = 0
+    /// RootView hides the title when the window is too narrow for it
+    /// (`TitlebarLayout`); it is still laid out (invisibly) so its natural
+    /// width keeps being measured.
+    @Environment(\.titlebarShowsTitle) private var showsTitle
 
     // No background fill: with panes as rounded cards the strip floats on
     // the window backdrop, collapsed sidebar included.
@@ -214,6 +218,12 @@ struct TitleBarView: View {
         ZStack {
             WindowDragArea()
             titleText
+                .fixedSize()
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: TitlebarTitleWidthKey.self, value: proxy.size.width)
+                })
+                .opacity(showsTitle ? 1 : 0)
+                .accessibilityHidden(!showsTitle)
                 .offset(y: titleYOffset)
         }
         .frame(maxWidth: .infinity)

@@ -31,6 +31,10 @@ struct RootView: View {
     /// Collapsed-sidebar peek: hovering the sidebar toggle floats the sidebar
     /// over the content as a rounded card; it stays while the pointer is on
     /// the toggle or the card and hides shortly after it leaves both.
+    /// Which titlebar items fit the window (TitlebarLayout); measurements
+    /// live in the box so only a changed result re-renders.
+    @State private var titlebarVisibility = TitlebarLayout.Visibility()
+    @State private var titlebarFit = TitlebarFitBox()
     @State private var sidebarPeekShown = false
     @State private var sidebarPeekToggleHovered = false
     @State private var sidebarPeekCardHovered = false
@@ -331,6 +335,19 @@ struct RootView: View {
         .overlay(alignment: .top) {
             if store.showsWindowTitleStrip {
                 WindowTitleStrip(store: store)
+                    .environment(\.titlebarShowsTitle, titlebarVisibility.showsTitle)
+                    .onPreferenceChange(TitlebarTitleWidthKey.self) { width in
+                        updateTitlebarFit { $0.titleWidth = width }
+                    }
+                    .onPreferenceChange(TitlebarTrailingWidthKey.self) { width in
+                        updateTitlebarFit { $0.trailingWidth = width }
+                    }
+                    .onDisappear {
+                        updateTitlebarFit {
+                            $0.titleWidth = nil
+                            $0.trailingWidth = 0
+                        }
+                    }
                     .padding(.top, surfaceInset)
                     .transition(.opacity)
             }
@@ -373,6 +390,28 @@ struct RootView: View {
             if !collapsed { endSidebarPeek() }
         }
         .overlay(alignment: .topLeading) { titlebarButtons }
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { updateTitlebarFit { $0.windowWidth = proxy.size.width } }
+                .onChange(of: proxy.size.width) { width in
+                    updateTitlebarFit { $0.windowWidth = width }
+                }
+        })
+        .onChange(of: store.sidebarCollapsed) { _ in updateTitlebarFit { _ in } }
+        .onChange(of: store.windowIsFullScreen) { _ in updateTitlebarFit { _ in } }
+    }
+
+    /// Re-resolve which titlebar items fit. Only a changed result is
+    /// published, so a live resize does not re-render RootView per frame.
+    private func updateTitlebarFit(_ change: (inout TitlebarLayout.Metrics) -> Void) {
+        change(&titlebarFit.metrics)
+        titlebarFit.metrics.leadingInset = store.windowIsFullScreen ? 12 : 80
+        titlebarFit.metrics.items = [.sidebarToggle, .activity, .pin]
+            + (store.sidebarCollapsed ? [.newSession] : [])
+        let next = TitlebarLayout.resolve(titlebarFit.metrics, previous: titlebarVisibility)
+        if next != titlebarVisibility {
+            titlebarVisibility = next
+        }
     }
 
     // MARK: - Collapsed sidebar peek
@@ -454,6 +493,7 @@ struct RootView: View {
 
             // Global across every cached workspace. Remote project trees are
             // indexed when their bootstrap changes, not during this render.
+            if titlebarVisibility.shows(.activity) {
             TitlebarActivityMenuButton(
                 model: store.globalActivityMenu,
                 onSelect: { item in
@@ -470,21 +510,13 @@ struct RootView: View {
                 canMarkAllRead: { store.canMarkActivityItemsRead($0) },
                 onMarkAllRead: { store.markActivityItemsRead($0) }
             )
-
-            TitlebarWindowPinButton(model: WindowPinModel.shared)
-
-            if store.selectedHostScope == .local {
-                // ⇧⌘R jumps straight to the Local recent-activity page.
-                Button("") { store.toggleRecentActivity() }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
-                    .buttonStyle(.plain)
-                    .frame(width: 0, height: 0)
-                    .opacity(0)
-                    .accessibilityHidden(true)
-
             }
 
-            if store.sidebarCollapsed {
+            if titlebarVisibility.shows(.pin) {
+                TitlebarWindowPinButton(model: WindowPinModel.shared)
+            }
+
+            if store.sidebarCollapsed, titlebarVisibility.shows(.newSession) {
                 // While a full-content page covers the workspace, "+" (new
                 // session) is the wrong verb — offer the way back instead.
                 if store.settingsVisible || store.recentActivityVisible {
@@ -498,6 +530,18 @@ struct RootView: View {
                         selection: store.sessionSelection
                     )
                 }
+            }
+        }
+        // ⇧⌘R jumps straight to the Local recent-activity page. Behind the
+        // row, not in it, so it adds no spacing to the measured group.
+        .background {
+            if store.selectedHostScope == .local {
+                Button("") { store.toggleRecentActivity() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .buttonStyle(.plain)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
             }
         }
         // Clear of the traffic lights, vertically centered in the 38px bar.
@@ -672,6 +716,12 @@ private struct WorkspaceTitleStrip: View {
                         )
                     }
                 }
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: TitlebarTrailingWidthKey.self,
+                        value: proxy.size.width + Theme.surfaceInset
+                    )
+                })
                 .padding(.trailing, Theme.surfaceInset)
                 // Ride up with the title so chips sit level with the
                 // traffic lights in the tighter collapsed strip.
