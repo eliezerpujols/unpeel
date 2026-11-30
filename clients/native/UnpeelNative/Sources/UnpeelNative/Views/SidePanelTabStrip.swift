@@ -313,34 +313,78 @@ struct SidePanelTabChip: View {
     }
 }
 
-/// Header-sized icon button (the strip's +, zoom and hide controls).
+/// Header-sized icon button (the strip's +, expand/collapse, hide and "…"
+/// controls, and the main pane header's): one icon size, hit target, tint
+/// and hover/pressed background for every pane header control.
 struct SidePanelIconButton: View {
     let icon: AppIcon
     let help: String
     var isOn = false
     let action: () -> Void
 
-    @State private var hovering = false
-
     var body: some View {
         Button(action: action) {
-            AppIconView(icon: icon, size: 14)
-                .foregroundStyle(
-                    hovering || isOn
-                        ? Theme.foreground
-                        : Theme.foreground.opacity(0.75)
-                )
-                .frame(width: 26, height: SidePanelTabStrip<EmptyView>.chipHeight)
-                .background {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(hovering || isOn ? Theme.hoverRow : .clear)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            AppIconView(icon: icon, size: PaneHeaderIconButtonStyle.iconSize)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(PaneHeaderIconButtonStyle(isOn: isOn, snapshotKey: help))
         .help(help)
         .accessibilityLabel(help)
-        .animation(.easeInOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// The shared look of a pane header icon button. Hover lights the rounded
+/// background; press lights it a step stronger.
+struct PaneHeaderIconButtonStyle: ButtonStyle {
+    static let iconSize: CGFloat = 14
+    static let width: CGFloat = 26
+    static var height: CGFloat { SidePanelTabStrip<EmptyView>.chipHeight }
+    static let cornerRadius: CGFloat = 7
+
+    var isOn = false
+    /// Identifies the button for offscreen review renders (its help text).
+    var snapshotKey: String? = nil
+
+    #if DEBUG
+    /// Offscreen review renders only: draw these buttons as hovered.
+    nonisolated(unsafe) static var hoveredForSnapshots: Set<String> = []
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledBody(configuration: configuration, isOn: isOn, forcedHover: Self.forcedHover(snapshotKey))
+    }
+
+    private static func forcedHover(_ key: String?) -> Bool {
+        #if DEBUG
+        return key.map { hoveredForSnapshots.contains($0) } ?? false
+        #else
+        return false
+        #endif
+    }
+
+    private struct StyledBody: View {
+        let configuration: Configuration
+        let isOn: Bool
+        let forcedHover: Bool
+        @State private var hovering = false
+
+        var body: some View {
+            let lit = hovering || forcedHover || isOn || configuration.isPressed
+            let shape = RoundedRectangle(
+                cornerRadius: PaneHeaderIconButtonStyle.cornerRadius, style: .continuous
+            )
+            configuration.label
+                .foregroundStyle(lit ? Theme.foreground : Theme.foreground.opacity(0.75))
+                .frame(width: PaneHeaderIconButtonStyle.width, height: PaneHeaderIconButtonStyle.height)
+                .background {
+                    if configuration.isPressed {
+                        shape.fill(Theme.foreground.opacity(0.14))
+                    } else if lit {
+                        shape.fill(Theme.hoverRow)
+                    }
+                }
+                .contentShape(shape)
+                .onHover { hovering = $0 }
+                .animation(.easeInOut(duration: 0.12), value: hovering)
+        }
     }
 }

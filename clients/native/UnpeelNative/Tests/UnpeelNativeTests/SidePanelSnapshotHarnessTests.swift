@@ -43,6 +43,7 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
             TerminalPaneContainer.terminalStandInForSnapshots = nil
             TerminalPaneContainer.hoveredTabForSnapshots = nil
             TerminalPaneContainer.launcherSelectionForSnapshots = 0
+            PaneHeaderIconButtonStyle.hoveredForSnapshots = []
         }
 
         // A small real folder for the Files tab.
@@ -174,6 +175,17 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
                 ids.groupID = shellTab.groupID
             }),
         ]
+        scenes += [
+            // "…" is the same button as +: hover both to compare.
+            Scene(name: "more-and-plus-hover", size: wide, setup: { _, _ in
+                try buildThreeTabs()
+                PaneHeaderIconButtonStyle.hoveredForSnapshots = ["More", "New Tab (⌘D)"]
+            }),
+            Scene(name: "more-hover", size: wide, setup: { _, _ in
+                try buildThreeTabs()
+                PaneHeaderIconButtonStyle.hoveredForSnapshots = ["More"]
+            }),
+        ]
         // UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES=a,b renders only those scenes.
         let only = env["UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES"].map {
             Set($0.split(separator: ",").map(String.init))
@@ -183,6 +195,7 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
             let appearance = NSAppearance(named: appearanceName)
             for scene in scenes where only?.contains(scene.name) ?? true {
                 controller.clearZoom()
+                PaneHeaderIconButtonStyle.hoveredForSnapshots = []
                 try scene.setup(store, ids)
                 TerminalPaneContainer.hoveredTabForSnapshots = scene.hoveredTab == "terminal"
                     ? ids.terminalTab : nil

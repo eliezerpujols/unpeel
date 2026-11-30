@@ -2078,13 +2078,13 @@ struct TerminalPaneContainer: View {
         for pane: PresentedPane,
         entry: SessionEntry?
     ) -> some View {
+        // Same button as its neighbours (+, expand, hide): one style for
+        // every pane header icon.
         PaneMoreMenuButton(makeMenu: { controller in
             paneMenu(for: pane, entry: entry, controller: controller)
         }) {
-            paneControlGlyph(.more)
+            AppIconView(icon: .more, size: PaneHeaderIconButtonStyle.iconSize)
         }
-        .frame(width: 26, height: Theme.sessionRowHeight)
-        .contentShape(Rectangle())
         .help("More")
     }
 
@@ -2306,13 +2306,6 @@ struct TerminalPaneContainer: View {
         }
     }
 
-    private func paneControlGlyph(_ icon: AppIcon) -> some View {
-        AppIconView(icon: icon, size: 9, weight: .semibold)
-            .foregroundStyle(Theme.foreground.opacity(0.75))
-            .frame(width: 26, height: Theme.sessionRowHeight)
-            .contentShape(Rectangle())
-    }
-
     // MARK: Divider
 
     /// The gap between a split's two children doubles as the resize grab
@@ -2421,7 +2414,7 @@ private struct PaneMoreMenuButton<Label: View>: View {
         } label: {
             label()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PaneHeaderIconButtonStyle(snapshotKey: "More"))
         .compatFocusEffectDisabled()
         .background(PaneMoreMenuAnchor(controller: controller))
         .accessibilityLabel("More")
