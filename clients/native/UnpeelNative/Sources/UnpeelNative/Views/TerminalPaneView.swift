@@ -836,7 +836,7 @@ struct TerminalPaneContainer: View {
             if let request = store.terminalPaneFocusRequest {
                 focusRequestedPane(request)
             }
-            performSideChatPaste(store.sideChatPasteRequest)
+            performSideChatInput(store.sideChatInputRequest)
         }
         .onChange(of: presentedPanes.map(\.paneID)) { _ in
             syncActivePane()
@@ -845,7 +845,7 @@ struct TerminalPaneContainer: View {
         .onChange(of: store.terminalPaneFocusRequest) { request in
             if let request { focusRequestedPane(request) }
         }
-        .onChange(of: store.sideChatPasteRequest) { performSideChatPaste($0) }
+        .onChange(of: store.sideChatInputRequest) { performSideChatInput($0) }
         .onReceive(
             NotificationCenter.default.publisher(
                 for: .unpeelCloseActivePane,
@@ -1304,13 +1304,6 @@ struct TerminalPaneContainer: View {
             // Session banners are pane-scoped: in a split only the affected
             // pane shows them, painted on its own surface color.
             paneBanners(for: entry, background: background)
-            if store.sideChatPromptNotes.contains(entry.id) {
-                SideChatPromptNoteBar(
-                    background: Color(nsColor: background)
-                        .opacity(transparency.surfaceOpacity),
-                    onDismiss: { store.dismissSideChatPromptNote(entry.id) }
-                )
-            }
 
             ZStack {
                 // Under-surface backstop: with a translucent terminal the
@@ -1592,35 +1585,27 @@ struct TerminalPaneContainer: View {
         )
     }
 
-    /// Run the store's side chat paste on this container's surface for that
-    /// Session, if it shows it. The request stays queued until a mounted
+    /// Run the store's side chat input on this container's surface for
+    /// that Session, if it shows it. A prompt stays queued until a mounted
     /// pane takes it.
-    private func performSideChatPaste(_ request: SideChatPasteRequest?, attempt: Int = 0) {
+    private func performSideChatInput(_ request: SideChatInputRequest?, attempt: Int = 0) {
         guard let request,
               presentedPanes.contains(where: { $0.content.sessionID == request.sessionID })
         else { return }
-        let pasted: Bool
-        if usesRemoteTerminalTransport {
-            pasted = store.remoteHostRuntime.pasteIntoTerminalPane(
-                request.sessionID, text: request.text, submit: request.submit
-            )
-        } else {
-            pasted = cache.existingPane(for: request.sessionID).map {
-                SideChatInput.deliver(request.text, submit: request.submit, to: $0)
-            } ?? false
-        }
-        if pasted {
-            store.completeSideChatPaste(request)
-        } else if attempt < 40 {
+        let target: SideChatInputTarget? = usesRemoteTerminalTransport
+            ? store.remoteHostRuntime.sideChatInputTarget(for: request.sessionID)
+            : cache.existingPane(for: request.sessionID)
+        if let target, SideChatInput.perform(request, on: target) {
+            store.completeSideChatInput(request)
+        } else if case .prompt = request.kind, attempt < 40 {
             // Surface not attached yet: retry briefly (about 10 s).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                if store.sideChatPasteRequest == request {
-                    performSideChatPaste(request, attempt: attempt + 1)
+                if store.sideChatInputRequest == request {
+                    performSideChatInput(request, attempt: attempt + 1)
                 }
             }
         } else {
-            // Never attached: leave the prompt to the user, as on timeout.
-            store.abandonSideChatPaste(request)
+            store.completeSideChatInput(request)
         }
     }
 

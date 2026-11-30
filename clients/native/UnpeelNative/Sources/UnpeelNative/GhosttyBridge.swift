@@ -1024,7 +1024,12 @@ final class GhosttyTerminalPane: NSView {
     /// `ghostty_surface_t` internal, so we pull it out with reflection. Do
     /// not ship this; ask upstream for a public accessor instead.
     func dumpScreenText() -> String? {
-        guard let surface else { return nil }
+        surface.flatMap(Self.screenText(of:))
+    }
+
+    /// The `ghostty_surface_read_text` read behind `dumpScreenText`, shared
+    /// with the Host-managed pane (side chat's one submit check).
+    fileprivate static func screenText(of surface: TerminalSurface) -> String? {
         guard let raw = Mirror(reflecting: surface).children
             .first(where: { $0.label == "surface" })?
             .value as? ghostty_surface_t
@@ -2735,6 +2740,10 @@ extension GhosttyTerminalPane: SideChatInputTarget {
     func writeSideChatReturn() {
         pressReturn()
     }
+
+    func sideChatScreenText() -> String? {
+        dumpScreenText()
+    }
 }
 
 /// Host-managed surface: the same text call; its bytes leave through the
@@ -2746,5 +2755,9 @@ extension RemoteGhosttyTerminalPane: SideChatInputTarget {
 
     func writeSideChatReturn() {
         callbackRelay.sendInput(Data("\r".utf8))
+    }
+
+    func sideChatScreenText() -> String? {
+        surface.flatMap(GhosttyTerminalPane.screenText(of:))
     }
 }

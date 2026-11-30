@@ -12868,30 +12868,33 @@ final class UnpeelStore: ObservableObject {
 
     /// Prompts waiting for their side chat to become ready.
     private(set) var sideChatDeliveries = SideChatDeliveries()
-    /// The paste the pane showing that Session should perform next.
-    @Published private(set) var sideChatPasteRequest: SideChatPasteRequest?
-    /// Side chats whose prompt was pasted without Return (timeout path).
-    @Published private(set) var sideChatPromptNotes: Set<String> = []
+    /// The input the pane showing that Session should perform next.
+    @Published private(set) var sideChatInputRequest: SideChatInputRequest?
     private var sideChatSnapshotObserver: AnyCancellable?
-    private var sideChatPasteQueue: [SideChatPasteRequest] = []
+    private var sideChatInputQueue: [SideChatInputRequest] = []
 
+    /// Called once the tab is bound to its Session. Evaluates the current
+    /// Host state right away — an agent that already reported idle gets the
+    /// prompt now — then on every Host snapshot (the idle edge).
     func queueSideChatPrompt(_ prompt: String, for sessionID: String) {
         sideChatDeliveries.queue(prompt, for: sessionID, now: Date())
         if sideChatSnapshotObserver == nil {
-            // Re-check on every Host snapshot: readiness is what the Host
-            // publishes, never a fixed sleep.
             sideChatSnapshotObserver = remoteHostRuntime.$snapshot
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.evaluateSideChatDeliveries() }
         }
-        // The one timer: the bounded fallback.
-        DispatchQueue.main.asyncAfter(deadline: .now() + SideChat.readinessTimeout + 0.1) { [weak self] in
-            self?.evaluateSideChatDeliveries()
-        }
+        scheduleSideChatCheck(after: SideChat.readinessTimeout + 0.1)
         evaluateSideChatDeliveries()
     }
 
-    /// Decide each pending prompt from the Host's published activity.
+    private func scheduleSideChatCheck(after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.evaluateSideChatDeliveries()
+        }
+    }
+
+    /// Decide each prompt (and each post-send submit check) from the Host's
+    /// published activity.
     private func evaluateSideChatDeliveries() {
         let sessions = remoteHostRuntime.snapshot?.sessions ?? []
         let requests = sideChatDeliveries.evaluate(now: Date()) { id in
@@ -12901,36 +12904,30 @@ final class UnpeelStore: ObservableObject {
                 )
             }
         }
-        requests.forEach(enqueueSideChatPaste)
-        if sideChatPromptNotes != sideChatDeliveries.notes {
-            sideChatPromptNotes = sideChatDeliveries.notes
+        for request in requests {
+            if case .prompt = request.kind {
+                // The one submit check, unless the agent turns working first.
+                scheduleSideChatCheck(after: SideChat.submitDelay + SideChat.submitConfirmDelay + 0.1)
+            }
+            enqueueSideChatInput(request)
         }
-        if sideChatDeliveries.isEmpty, sideChatPromptNotes.isEmpty {
+        if sideChatDeliveries.isEmpty {
             sideChatSnapshotObserver = nil
         }
     }
 
-    private func enqueueSideChatPaste(_ request: SideChatPasteRequest) {
-        if sideChatPasteRequest == nil {
-            sideChatPasteRequest = request
+    private func enqueueSideChatInput(_ request: SideChatInputRequest) {
+        if sideChatInputRequest == nil {
+            sideChatInputRequest = request
         } else {
-            sideChatPasteQueue.append(request)
+            sideChatInputQueue.append(request)
         }
     }
 
-    /// The pane performed (or can never perform) the paste.
-    func completeSideChatPaste(_ request: SideChatPasteRequest) {
-        guard sideChatPasteRequest == request else { return }
-        sideChatPasteRequest = sideChatPasteQueue.isEmpty ? nil : sideChatPasteQueue.removeFirst()
-    }
-
-    func abandonSideChatPaste(_ request: SideChatPasteRequest) {
-        completeSideChatPaste(request)
-    }
-
-        func dismissSideChatPromptNote(_ sessionID: String) {
-        sideChatDeliveries.dismissNote(sessionID)
-        sideChatPromptNotes = sideChatDeliveries.notes
+    /// The pane performed (or can never perform) the request.
+    func completeSideChatInput(_ request: SideChatInputRequest) {
+        guard sideChatInputRequest == request else { return }
+        sideChatInputRequest = sideChatInputQueue.isEmpty ? nil : sideChatInputQueue.removeFirst()
     }
 
     // MARK: Files panes

@@ -696,47 +696,6 @@ struct ResumeFailedBar: View {
     }
 }
 
-/// Side chat timeout path: the prompt is in the input line, unsent.
-struct SideChatPromptNoteBar: View {
-    let background: Color
-    let onDismiss: () -> Void
-    @State private var dismissHovering = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            AppIconView(icon: .sideChat, size: 12)
-                .foregroundStyle(Theme.mutedForeground)
-            Text(SideChat.pasteOnlyNote)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.foreground)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 8)
-            Button(action: onDismiss) {
-                AppIconView(icon: .close, size: 10, weight: .semibold)
-                    .foregroundStyle(dismissHovering ? Theme.foreground : Theme.mutedForeground)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(dismissHovering ? Theme.foreground.opacity(0.10) : .clear)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { dismissHovering = $0 }
-            .accessibilityLabel("Dismiss side chat note")
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(background)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Theme.foreground.opacity(0.08))
-                .frame(height: 1)
-        }
-    }
-}
-
 // MARK: - Warm pane host (hidden pre-attach mounting)
 
 /// Mounts panes for pre-warm sessions into a hidden container that tracks

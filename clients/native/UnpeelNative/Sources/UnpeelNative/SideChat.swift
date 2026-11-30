@@ -6,24 +6,25 @@
 //  started with one prompt that names the main Session so the agent can
 //  read it through Unpeel's sessions tools. The launch is the ordinary
 //  preset launch (command untouched — "Launches are plain"); the prompt is
-//  pasted as input once the Host reports the agent ready. Pure rules live
-//  here so they are testable; UnpeelStore drives the delivery.
+//  written to the session input once the Host reports the agent ready.
+//  Pure rules live here so they are testable; UnpeelStore drives delivery.
 //
 
 import Foundation
 import UnpeelShared
 
 enum SideChat {
-    /// How long to wait for the Host's ready report before pasting the
-    /// prompt without submitting it.
-    static let readinessTimeout: TimeInterval = 30
-    /// Gap between the paste and Return, so a TUI sees the end of the
+    /// How long to wait for the Host's ready report before sending anyway.
+    static let readinessTimeout: TimeInterval = 10
+    /// Gap between the prompt and Return, so a TUI sees the end of the
     /// bracketed paste before the submit key.
     static let submitDelay: TimeInterval = 0.2
+    /// After Return, how long the agent has to turn working before the
+    /// one extra Return is considered.
+    static let submitConfirmDelay: TimeInterval = 2
 
     static let tileHelp = "Ask questions or make follow-up requests about this session in a new tab"
     static let noAgentHelp = "Add an agent in Settings ▸ Agents"
-    static let pasteOnlyNote = "Side chat prompt is ready — press Return to send"
 
     static func tabLabel(mainTitle: String) -> String {
         "Side chat · \(mainTitle)"
@@ -51,52 +52,62 @@ enum SideChat {
         return agents.first
     }
 
-    enum Step: Equatable {
-        case wait
-        case pasteAndSubmit
-        case pasteOnly
-    }
-
-    /// Ready means the Host has heard from the agent itself (its program
-    /// report, a hook, or the screen tier for a recognized agent) and it is
-    /// idle. Before that the agent may still be drawing its first prompt,
-    /// so nothing is sent. Past the timeout the prompt is pasted without
-    /// Return, except into a blocked agent (a trust or select menu), where
-    /// typed text could pick an option.
-    static func step(
+    /// Ready: the Host has heard from the agent itself (its program report,
+    /// a hook, or the screen tier) and it is idle — checked against the
+    /// CURRENT state, so a report that landed before the delivery was
+    /// registered sends at once. Past the timeout the prompt goes anyway,
+    /// with Return, unless the agent is blocked on a trust or select menu:
+    /// then it waits until that menu is gone.
+    static func isReady(
         activity: RemoteActivityState?,
         source: String?,
         elapsed: TimeInterval,
         timeout: TimeInterval = readinessTimeout
-    ) -> Step {
+    ) -> Bool {
         let heard = ["program", "hooks", "screen"].contains(source ?? "")
-        if heard, activity == .idle || activity == .done {
-            return .pasteAndSubmit
-        }
-        if elapsed >= timeout, activity != .blocked {
-            return .pasteOnly
-        }
-        return .wait
+        if heard, activity == .idle || activity == .done { return true }
+        return elapsed >= timeout && activity != .blocked
+    }
+
+    /// Whether the input line still shows the unsent prompt: its tail, or
+    /// Claude Code's collapsed "[Pasted text …]" placeholder. Whitespace is
+    /// ignored because the terminal wraps the line.
+    static func inputStillHoldsPrompt(screen: String, prompt: String) -> Bool {
+        let squash: (String) -> String = { $0.filter { !$0.isWhitespace } }
+        let tail = squash(String(prompt.suffix(48)))
+        let visible = squash(screen)
+        return visible.contains(tail) || screen.contains("[Pasted text")
     }
 }
 
-/// One-shot request for the pane that shows `sessionID` to paste `text`
-/// into its terminal (and press Return when `submit`). Fresh nonce per
-/// request, like the pane focus request.
-struct SideChatPasteRequest: Equatable {
+/// One-shot input request for the pane that shows `sessionID`. Fresh nonce
+/// per request, like the pane focus request.
+struct SideChatInputRequest: Equatable {
+    enum Kind: Equatable {
+        /// Write the prompt, then Return.
+        case prompt(String)
+        /// The agent did not start working after Return: press Return once
+        /// more if the input line still holds the prompt.
+        case confirmSubmit(prompt: String)
+    }
+
     let sessionID: String
-    let text: String
-    let submit: Bool
+    let kind: Kind
     var nonce = UUID()
 }
 
-/// Prompts waiting for their side chat to become ready, and the side chats
-/// whose prompt was pasted without Return. Pure: the store feeds it Host
-/// activity and performs the paste requests it returns.
+/// Prompts waiting for their side chat to become ready, then the one
+/// submit check after each send. Pure: the store feeds it Host activity
+/// and performs the input requests it returns.
 struct SideChatDeliveries: Equatable {
     struct Pending: Equatable {
         let prompt: String
         let queuedAt: Date
+    }
+
+    struct Sent: Equatable {
+        let prompt: String
+        let sentAt: Date
     }
 
     struct Row {
@@ -106,19 +117,18 @@ struct SideChatDeliveries: Equatable {
     }
 
     private(set) var pending: [String: Pending] = [:]
-    /// Side chats showing "press Return to send".
-    private(set) var notes: Set<String> = []
+    private(set) var sent: [String: Sent] = [:]
 
-    var isEmpty: Bool { pending.isEmpty }
+    var isEmpty: Bool { pending.isEmpty && sent.isEmpty }
 
     mutating func queue(_ prompt: String, for sessionID: String, now: Date) {
         pending[sessionID] = Pending(prompt: prompt, queuedAt: now)
     }
 
-    /// Each prompt is removed the moment its paste is decided, so it is
-    /// delivered exactly once.
-    mutating func evaluate(now: Date, row: (String) -> Row?) -> [SideChatPasteRequest] {
-        var requests: [SideChatPasteRequest] = []
+    /// Each prompt is removed the moment its send is decided (exactly one
+    /// send), and each send gets at most one extra Return.
+    mutating func evaluate(now: Date, row: (String) -> Row?) -> [SideChatInputRequest] {
+        var requests: [SideChatInputRequest] = []
         for sessionID in pending.keys.sorted() {
             guard let item = pending[sessionID] else { continue }
             let current = row(sessionID)
@@ -126,26 +136,32 @@ struct SideChatDeliveries: Equatable {
                 pending.removeValue(forKey: sessionID)
                 continue
             }
-            let step = SideChat.step(
+            guard SideChat.isReady(
                 activity: current?.activity,
                 source: current?.source,
                 elapsed: now.timeIntervalSince(item.queuedAt)
-            )
-            guard step != .wait else { continue }
+            ) else { continue }
             pending.removeValue(forKey: sessionID)
-            let submit = step == .pasteAndSubmit
-            if !submit { notes.insert(sessionID) }
-            requests.append(SideChatPasteRequest(sessionID: sessionID, text: item.prompt, submit: submit))
+            sent[sessionID] = Sent(prompt: item.prompt, sentAt: now)
+            requests.append(SideChatInputRequest(sessionID: sessionID, kind: .prompt(item.prompt)))
         }
-        // The note goes once the agent is working on the prompt.
-        for sessionID in notes where row(sessionID)?.activity == .working {
-            notes.remove(sessionID)
+        for sessionID in sent.keys.sorted() {
+            guard let item = sent[sessionID] else { continue }
+            let current = row(sessionID)
+            // Working (or asking for something): the prompt was submitted.
+            if current?.exited == true || current?.activity == .working || current?.activity == .blocked {
+                sent.removeValue(forKey: sessionID)
+                continue
+            }
+            guard now.timeIntervalSince(item.sentAt)
+                    >= SideChat.submitDelay + SideChat.submitConfirmDelay
+            else { continue }
+            sent.removeValue(forKey: sessionID)
+            requests.append(SideChatInputRequest(
+                sessionID: sessionID, kind: .confirmSubmit(prompt: item.prompt)
+            ))
         }
         return requests
-    }
-
-    mutating func dismissNote(_ sessionID: String) {
-        notes.remove(sessionID)
     }
 }
 
@@ -156,6 +172,8 @@ protocol SideChatInputTarget: AnyObject {
     /// bracketed paste. False when the surface is not ready.
     func writeSideChatText(_ text: String) -> Bool
     func writeSideChatReturn()
+    /// The terminal's visible text, for the one submit check.
+    func sideChatScreenText() -> String?
 }
 
 /// Writes the prompt straight to the session input — never through the
@@ -177,5 +195,21 @@ enum SideChatInput {
             }
         }
         return true
+    }
+
+    /// Perform one request. False when the surface is not ready yet (the
+    /// pane retries the prompt; a submit check is simply dropped).
+    @discardableResult
+    static func perform(_ request: SideChatInputRequest, on target: SideChatInputTarget) -> Bool {
+        switch request.kind {
+        case let .prompt(text):
+            return deliver(text, submit: true, to: target)
+        case let .confirmSubmit(prompt):
+            if let screen = target.sideChatScreenText(),
+               SideChat.inputStillHoldsPrompt(screen: screen, prompt: prompt) {
+                target.writeSideChatReturn()
+            }
+            return true
+        }
     }
 }

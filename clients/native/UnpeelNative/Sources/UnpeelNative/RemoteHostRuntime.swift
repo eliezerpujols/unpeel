@@ -1118,15 +1118,13 @@ final class RemoteHostRuntime: ObservableObject {
         return pane
     }
 
-    /// Paste into the presented pane for `sessionID` (side chat prompt).
-    /// False when that pane is not mounted yet.
-    @discardableResult
-    func pasteIntoTerminalPane(_ sessionID: String, text: String, submit: Bool) -> Bool {
+    /// The presented pane for `sessionID` as a side chat input target; nil
+    /// while that pane is not mounted.
+    func sideChatInputTarget(for sessionID: String) -> SideChatInputTarget? {
         guard terminalSessionIsPresented(sessionID),
-              let key = paneKey(for: sessionID),
-              let pane = paneCache.existingPane(for: key)
-        else { return false }
-        return SideChatInput.deliver(text, submit: submit, to: pane)
+              let key = paneKey(for: sessionID)
+        else { return nil }
+        return paneCache.existingPane(for: key)
     }
 
     /// Explicit effect seams are useful to non-pane controls and keep every
@@ -3455,6 +3453,10 @@ final class RemoteHostRuntime: ObservableObject {
             && minuteBucket(lhs.updatedAtUnixMs) == minuteBucket(rhs.updatedAtUnixMs)
             && lhs.status == rhs.status
             && lhs.activity == rhs.activity
+            // An agent's first program report usually keeps `activity` at
+            // idle and only moves the source ("none" → "program"). Readiness
+            // (side chat) keys on that edge, so it must publish.
+            && lhs.activitySource == rhs.activitySource
             && lhs.unread == rhs.unread
             && lhs.pinned == rhs.pinned
             && lhs.worktreePath == rhs.worktreePath

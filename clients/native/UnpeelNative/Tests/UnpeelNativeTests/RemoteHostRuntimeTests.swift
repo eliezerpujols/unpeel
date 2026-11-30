@@ -354,6 +354,16 @@ final class RemoteHostRuntimeTests: XCTestCase {
         XCTAssertFalse(RemoteHostRuntime.snapshotContentEqual(shell, claude))
     }
 
+    /// PANE-5 regression: a fresh Session is published idle with source
+    /// "none"; the agent's OSC 7501 idle report changes only the source.
+    /// That edge was dropped as "unchanged", so side chat readiness never
+    /// saw it and fell back after the timeout.
+    func testContentEqualityNoticesActivitySourceOnlyChanges() {
+        let fresh = makeSnapshot(sessions: [makeSession(id: "chat", activitySource: "none")])
+        let reported = makeSnapshot(sessions: [makeSession(id: "chat", activitySource: "program")])
+        XCTAssertFalse(RemoteHostRuntime.snapshotContentEqual(fresh, reported))
+    }
+
     func testContentEqualityNoticesAppAlertChanges() {
         let base = makeSnapshot(sessions: [makeSession(
             id: "session", updatedAt: 60_001
@@ -3217,7 +3227,8 @@ final class RemoteHostRuntimeTests: XCTestCase {
         worktreeBranch: String? = nil,
         latestAlertBody: String? = nil,
         latestAlertAt: Int64? = nil,
-        capabilities: RemoteSessionCapabilities? = nil
+        capabilities: RemoteSessionCapabilities? = nil,
+        activitySource: String? = nil
     ) -> RemoteSessionSummary {
         RemoteSessionSummary(
             id: id,
@@ -3231,6 +3242,7 @@ final class RemoteHostRuntimeTests: XCTestCase {
             updatedAtUnixMs: updatedAt,
             status: status,
             activity: activity,
+            activitySource: activitySource,
             unread: unread,
             worktreePath: worktreePath,
             worktreeBranch: worktreeBranch,

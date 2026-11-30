@@ -81,62 +81,112 @@ final class SideChatTests: XCTestCase {
 
     // MARK: Delivery
 
-    func testPromptIsSentOnlyAfterTheHostReportsReadyAndSubmittedOnce() {
+    /// Live bug: Claude reported idle over OSC 7501 about 1 s after launch,
+    /// before the tab was bound and the delivery registered. The current
+    /// state must count — the prompt goes at once, with Return.
+    func testIdleReportedBeforeTheDeliveryBindsSendsImmediately() {
+        let start = Date(timeIntervalSince1970: 1000)
+        var deliveries = SideChatDeliveries()
+        deliveries.queue("hello", for: "chat", now: start)
+        let sent = deliveries.evaluate(now: start) { _ in .init(activity: .idle, source: "program") }
+        XCTAssertEqual(sent.map(\.kind), [.prompt("hello")])
+        XCTAssertTrue(deliveries.pending.isEmpty)
+    }
+
+    func testPromptIsSentOnlyAfterTheHostReportsReadyAndOnlyOnce() {
         let start = Date(timeIntervalSince1970: 1000)
         var deliveries = SideChatDeliveries()
         deliveries.queue("hello", for: "chat", now: start)
         var row = SideChatDeliveries.Row(activity: .starting, source: nil)
 
-        // Starting, idle-without-a-report, and working: wait.
+        // Starting, idle with no report yet ("none"), and working: wait.
         XCTAssertTrue(deliveries.evaluate(now: start + 1) { _ in row }.isEmpty)
-        row = .init(activity: .idle, source: nil)
+        row = .init(activity: .idle, source: "none")
         XCTAssertTrue(deliveries.evaluate(now: start + 2) { _ in row }.isEmpty)
         row = .init(activity: .working, source: "hooks")
         XCTAssertTrue(deliveries.evaluate(now: start + 3) { _ in row }.isEmpty)
 
-        // The agent's own report says idle: paste and submit.
+        // The idle edge: only the source changes to the agent's own report.
         row = .init(activity: .idle, source: "program")
-        let sent = deliveries.evaluate(now: start + 4) { _ in row }
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(sent.first?.text, "hello")
-        XCTAssertEqual(sent.first?.submit, true)
-        XCTAssertTrue(deliveries.isEmpty)
-        // Never again.
+        XCTAssertEqual(deliveries.evaluate(now: start + 4) { _ in row }.map(\.kind), [.prompt("hello")])
+        // Never sent again.
+        row = .init(activity: .working, source: "program")
         XCTAssertTrue(deliveries.evaluate(now: start + 5) { _ in row }.isEmpty)
-        XCTAssertTrue(deliveries.notes.isEmpty)
+        XCTAssertTrue(deliveries.isEmpty)
 
         for source in ["hooks", "screen"] {
             var other = SideChatDeliveries()
             other.queue("x", for: "c", now: start)
-            XCTAssertEqual(other.evaluate(now: start + 1) { _ in .init(activity: .done, source: source) }.first?.submit, true)
+            XCTAssertEqual(other.evaluate(now: start) { _ in .init(activity: .done, source: source) }.count, 1)
         }
     }
 
-    func testTimeoutPastesWithoutSubmittingAndShowsTheNote() {
+    func testTimeoutSendsWithReturnAfterTenSecondsButWaitsOutABlockedAgent() {
+        XCTAssertEqual(SideChat.readinessTimeout, 10)
         let start = Date(timeIntervalSince1970: 1000)
         var deliveries = SideChatDeliveries()
         deliveries.queue("hello", for: "chat", now: start)
-        let row = SideChatDeliveries.Row(activity: .starting, source: nil)
-        XCTAssertTrue(deliveries.evaluate(now: start + 29) { _ in row }.isEmpty)
+        XCTAssertTrue(deliveries.evaluate(now: start + 9) { _ in .init(activity: .starting) }.isEmpty)
+        // A trust/select menu: keep waiting past the timeout.
+        XCTAssertTrue(deliveries.evaluate(now: start + 20) { _ in .init(activity: .blocked, source: "screen") }.isEmpty)
+        // Menu gone: send, and a prompt always carries its Return.
+        XCTAssertEqual(
+            deliveries.evaluate(now: start + 21) { _ in .init(activity: .starting) }.map(\.kind),
+            [.prompt("hello")]
+        )
 
-        let sent = deliveries.evaluate(now: start + SideChat.readinessTimeout) { _ in row }
-        XCTAssertEqual(sent.map(\.submit), [false])
-        XCTAssertEqual(deliveries.notes, ["chat"])
-        XCTAssertEqual(SideChat.pasteOnlyNote, "Side chat prompt is ready — press Return to send")
+        var plain = SideChatDeliveries()
+        plain.queue("hi", for: "c", now: start)
+        XCTAssertEqual(plain.evaluate(now: start + 10) { _ in .init(activity: .unknown) }.count, 1)
 
-        // The note clears once the user sends it and the agent works.
-        _ = deliveries.evaluate(now: start + 40) { _ in .init(activity: .working, source: "hooks") }
-        XCTAssertTrue(deliveries.notes.isEmpty)
+        var gone = SideChatDeliveries()
+        gone.queue("hi", for: "c", now: start)
+        XCTAssertTrue(gone.evaluate(now: start + 1) { _ in .init(exited: true) }.isEmpty)
+        XCTAssertTrue(gone.isEmpty)
     }
 
-    func testTimeoutNeverTypesIntoABlockedAgentAndAnExitedChatIsDropped() {
+    func testOneSubmitCheckWhenTheAgentDoesNotStartWorking() {
         let start = Date(timeIntervalSince1970: 1000)
         var deliveries = SideChatDeliveries()
         deliveries.queue("hello", for: "chat", now: start)
-        XCTAssertTrue(deliveries.evaluate(now: start + 60) { _ in .init(activity: .blocked, source: "screen") }.isEmpty)
-        XCTAssertFalse(deliveries.isEmpty)
-        XCTAssertTrue(deliveries.evaluate(now: start + 61) { _ in .init(activity: nil, source: nil, exited: true) }.isEmpty)
+        let idle = SideChatDeliveries.Row(activity: .idle, source: "program")
+        XCTAssertEqual(deliveries.evaluate(now: start) { _ in idle }.count, 1)
+        // Within ~2 s: no check yet.
+        XCTAssertTrue(deliveries.evaluate(now: start + 1) { _ in idle }.isEmpty)
+        // Still idle after Return + 2 s: exactly one check, never another.
+        let check = deliveries.evaluate(now: start + 2.3) { _ in idle }
+        XCTAssertEqual(check.map(\.kind), [.confirmSubmit(prompt: "hello")])
+        XCTAssertTrue(deliveries.evaluate(now: start + 10) { _ in idle }.isEmpty)
         XCTAssertTrue(deliveries.isEmpty)
+
+        // Working within the window: no check at all.
+        var ok = SideChatDeliveries()
+        ok.queue("hello", for: "chat", now: start)
+        _ = ok.evaluate(now: start) { _ in idle }
+        XCTAssertTrue(ok.evaluate(now: start + 1) { _ in .init(activity: .working, source: "program") }.isEmpty)
+        XCTAssertTrue(ok.evaluate(now: start + 5) { _ in idle }.isEmpty)
+    }
+
+    func testSubmitCheckPressesReturnOnlyWhenTheInputStillHoldsThePrompt() {
+        let prompt = SideChat.prompt(mainTitle: "Plan", sessionID: "s1")
+        let check = SideChatInputRequest(sessionID: "chat", kind: .confirmSubmit(prompt: prompt))
+
+        let stuck = FakeInput()
+        // The terminal wraps the line; whitespace differs.
+        let wrapped = "> " + prompt.prefix(60) + "\n  " + prompt.dropFirst(60)
+        stuck.screen = String(wrapped)
+        XCTAssertTrue(SideChatInput.perform(check, on: stuck))
+        XCTAssertEqual(stuck.events, ["return"])
+
+        let collapsed = FakeInput()
+        collapsed.screen = "> [Pasted text #1 +1 lines]"
+        SideChatInput.perform(check, on: collapsed)
+        XCTAssertEqual(collapsed.events, ["return"])
+
+        let empty = FakeInput()
+        empty.screen = "> "
+        SideChatInput.perform(check, on: empty)
+        XCTAssertTrue(empty.events.isEmpty)
     }
 
     // MARK: Plain launch
@@ -159,6 +209,8 @@ final class SideChatTests: XCTestCase {
     private final class FakeInput: SideChatInputTarget {
         var events: [String] = []
         var ready = true
+        var screen: String?
+        func sideChatScreenText() -> String? { screen }
         func writeSideChatText(_ text: String) -> Bool {
             guard ready else { return false }
             events.append("text:\(text)")

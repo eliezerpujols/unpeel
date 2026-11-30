@@ -274,20 +274,25 @@ command or any provider config:
 > example read its screen or transcript). Don't type into that session or
 > change anything in it unless I ask you to.
 
-It is sent once the Host reports the agent ready: activity `idle` or `done`
-whose `activitySource` is `program`, `hooks` or `screen` (re-checked on every
-Host snapshot; a fresh row with no report yet is not ready). It is written
-straight to the tab's session input through its terminal surface
-(`ghostty_surface_text`, `SideChatInput`), which adds the bracketed-paste
-markers (`ESC[200~` … `ESC[201~`) only while the agent has bracketed paste
-(mode 2004) on and sends plain text otherwise; locally the bytes go to the
-attached PTY, on a paired or SSH Host through `session.input.write`. The
-pasteboard is never used, so clipboard managers never record the prompt and a
-copy made meanwhile is never clobbered. Return follows 0.2 s later. If the
-agent is not ready within 30 s the prompt is written without Return and the tab shows "Side chat prompt is ready
-— press Return to send" (it clears once the agent starts working); a
-blocked agent (a trust or select menu) is never typed into. Writes from the
-side chat into the main Session still follow Settings ▸ Permissions.
+It is sent as soon as the Host reports the agent ready: activity `idle` or
+`done` whose `activitySource` is `program`, `hooks` or `screen`. The check
+runs against the current state when the tab binds (an agent that reported
+idle before that gets the prompt at once) and again on every Host snapshot
+(the idle edge; `RemoteHostRuntime.sessionRenderEqual` compares
+`activitySource`, so a change of source alone is published). A fresh row
+with no report yet (`none`) is not ready. The prompt is written straight to
+the tab's session input through its terminal surface (`ghostty_surface_text`,
+`SideChatInput`), which adds the bracketed-paste markers (`ESC[200~` …
+`ESC[201~`) only while the agent has bracketed paste (mode 2004) on and sends
+plain text otherwise; locally the bytes go to the attached PTY, on a paired
+or SSH Host through `session.input.write`. The pasteboard is never used.
+Return follows 0.2 s later. Not ready within 10 s: the prompt is sent anyway,
+with Return, unless the agent is blocked on a trust or select menu, in which
+case it waits until the menu is gone. If the agent has not turned working
+2 s after Return and its input line still shows the prompt (a screen check
+of the pane), Return is pressed once more, never again. Writes from the side
+chat into the main Session still follow Settings ▸ Permissions.
+
 Closing the last tab dissolves the group (the panel disappears); hiding
 keeps the tabs and their Sessions in the group. The main header shows
 **Open Side Panel** (⌘D) when there is no panel, or **Show Side Panel**
