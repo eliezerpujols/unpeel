@@ -28,7 +28,10 @@ struct PluginSettingsItem: Identifiable, Equatable {
 }
 
 enum PluginSettingsList {
-    static func items(in snapshot: RemoteBootstrapSnapshot?) -> [PluginSettingsItem] {
+    static func items(
+        in snapshot: RemoteBootstrapSnapshot?,
+        pluginsEnabled: Bool = UnpeelFeatureFlags.pluginsEnabled
+    ) -> [PluginSettingsItem] {
         guard let snapshot else { return [] }
         var items = (snapshot.workspaceSettings?.availableAgents ?? []).map {
             PluginSettingsItem(id: $0.id, name: $0.name, command: $0.command, appID: nil,
@@ -41,13 +44,17 @@ enum PluginSettingsList {
                                integrationManualCommand: $0.integrationManualCommand,
                                commands: [])
         }
-        items += (snapshot.availableApps ?? []).map {
-            PluginSettingsItem(id: $0.id, name: $0.name, command: $0.command, appID: $0.id,
-                               installed: $0.installed, installCommand: $0.installCommand,
-                               websiteURL: nil, installedVersion: $0.installedVersion, availableVersion: $0.version,
-                               isApp: true, isCustom: false, commands: [])
+        if pluginsEnabled {
+            items += (snapshot.availableApps ?? []).map {
+                PluginSettingsItem(id: $0.id, name: $0.name, command: $0.command, appID: $0.id,
+                                   installed: $0.installed, installCommand: $0.installCommand,
+                                   websiteURL: nil, installedVersion: $0.installedVersion, availableVersion: $0.version,
+                                   isApp: true, isCustom: false, commands: [])
+            }
         }
-        for preset in snapshot.presets where preset.projectID == nil {
+        let filter = PluginPresetFilter(pluginsEnabled: pluginsEnabled, apps: snapshot.availableApps)
+        let presets = filter.visibleHostPresets(snapshot.presets.filter { $0.projectID == nil })
+        for preset in presets {
             let executable = (preset.command.split(separator: " ").first.map(String.init) ?? "")
                 .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
             let fallback = items.first { $0.command == URL(fileURLWithPath: executable).lastPathComponent }?.id
@@ -63,7 +70,7 @@ enum PluginSettingsList {
         }
         // Until the first explicit row move, retain the user's existing launch
         // order, then append catalog entries with no configured commands.
-        let presetOrder = snapshot.presets.filter { $0.projectID == nil }.compactMap { preset in
+        let presetOrder = presets.compactMap { preset in
             items.first { $0.commands.contains(where: { $0.id == preset.id }) }?.id
         }
         let order = (snapshot.workspaceSettings?.pluginOrder ?? []) + presetOrder

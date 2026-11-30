@@ -649,7 +649,7 @@ final class UnpeelStore: ObservableObject {
     /// loaded preset is enabled.
     @Published private(set) var enabledPresets: [Preset] = []
 
-    /// All global presets, in flat list order, backing launch surfaces. The
+    /// Launchable global presets, in flat list order, backing launch surfaces. The
     /// property name remains for source compatibility; launch choices are no
     /// longer filtered by PATH availability.
     @Published private(set) var availablePresets: [Preset] = []
@@ -3988,12 +3988,12 @@ final class UnpeelStore: ObservableObject {
     /// non-animated so the Metal-backed terminal surface is never part of
     /// an opacity/frame animation (that's what caused the settings blink).
     func openSettings(tab: SettingsTab? = nil) {
-        if let tab {
-            settingsTab = (tab == .mobile && !UnpeelFeatureFlags.mobileRemoteControlEnabled)
-                ? .agents
-                : tab
-        } else if settingsTab == .mobile && !UnpeelFeatureFlags.mobileRemoteControlEnabled {
-            settingsTab = .agents
+        let requested = (tab ?? settingsTab).resolvingPlugins()
+        let resolved = requested == .mobile && !UnpeelFeatureFlags.mobileRemoteControlEnabled
+            ? .agents
+            : requested
+        if tab != nil || resolved != settingsTab {
+            settingsTab = resolved
         }
         // The settings nav takes over the sidebar list area; drop the
         // main-pane library so Back always returns to the project tree.
@@ -9066,7 +9066,9 @@ final class UnpeelStore: ObservableObject {
         for manifest: HostedSessionManifest
     ) -> SessionRestartRecommendation? {
         if let version = manifest.hostProtocolVersion,
-           version < requiredSessionHostProtocolVersion {
+           version < requiredSessionHostProtocolVersion,
+           UnpeelFeatureFlags.pluginsEnabled || manifest.activeApp == nil,
+           PluginPresetFilter().allows(command: manifest.session.command ?? "") {
             return SessionRestartRecommendation(
                 token: "host-protocol:\(requiredSessionHostProtocolVersion)",
                 message: "Reload to use the updated terminal host.",
@@ -9922,7 +9924,9 @@ final class UnpeelStore: ObservableObject {
         forceFresh: Bool = false,
         stoppedOnly: Bool = true
     ) -> Bool {
-        guard !restartingSessionIDs.contains(sessionID) else { return false }
+        guard sessionAllowsRelaunch(sessionID),
+              !restartingSessionIDs.contains(sessionID)
+        else { return false }
         beginRemoteRestartPlaceholder(sessionID)
         performRemoteVerb("Couldn't restart the session", onFailure: { [weak self] in
             self?.endRemoteRestartPlaceholder(sessionID)
@@ -10061,6 +10065,7 @@ final class UnpeelStore: ObservableObject {
     /// Live managed launches that returned to their shell use the separate
     /// Resume Agent gate below.
     func sessionCanRestart(_ sessionID: String) -> Bool {
+        guard sessionAllowsRelaunch(sessionID) else { return false }
         if routesSessionVerbThroughHost(sessionID),
            let summary = remoteSummary(for: sessionID) {
             guard summary.status == .exited else { return false }
@@ -10080,7 +10085,8 @@ final class UnpeelStore: ObservableObject {
     /// way out of a wedged one. Apps keep no scrollback worth preserving, so
     /// the terminal-replacement verb is the right primitive.
     func sessionCanRestartApp(_ sessionID: String) -> Bool {
-        guard let entry = displaySessionsByID[sessionID],
+        guard UnpeelFeatureFlags.pluginsEnabled,
+              let entry = displaySessionsByID[sessionID],
               entry.isLive,
               entry.activeApp != nil,
               !restartingSessionIDs.contains(sessionID)
@@ -10099,7 +10105,9 @@ final class UnpeelStore: ObservableObject {
     /// without the capability fall back to the stopped-only replacement
     /// restart (which refuses a running Session, as before).
     func reloadSession(_ sessionID: String, failure: String = "Couldn't reload the terminal") {
-        guard !restartingSessionIDs.contains(sessionID) else { return }
+        guard sessionAllowsRelaunch(sessionID),
+              !restartingSessionIDs.contains(sessionID)
+        else { return }
         guard remoteHostRuntime.supportsHostOperation(RemoteHostRuntime.HostOperation.reload)
         else {
             restartSession(sessionID, stoppedOnly: false)
@@ -10108,6 +10116,15 @@ final class UnpeelStore: ObservableObject {
         performRemoteVerb(failure) { runtime in
             try await runtime.reloadSession(sessionID)
         }
+    }
+
+    private func sessionAllowsRelaunch(_ sessionID: String) -> Bool {
+        guard !UnpeelFeatureFlags.pluginsEnabled,
+              let session = (displaysHostProjection ? remoteSessionsByID : sessionsByID)[sessionID]
+        else { return true }
+        let filter = PluginPresetFilter(pluginsEnabled: false, apps: remoteHostRuntime.snapshot?.availableApps)
+        return session.activeApp == nil
+            && filter.allows(command: session.command)
     }
 
     /// The sidebar's Stop is offered for a live, resumable launch: the
@@ -10918,15 +10935,25 @@ final class UnpeelStore: ObservableObject {
         path: String,
         fromSessionID sessionID: String
     ) -> Bool {
-        let snapshot = remoteHostRuntime.snapshot
-        let apps = (snapshot?.availableApps ?? []).filter {
-            snapshot?.workspaceSettings?.pluginActivation?[$0.id] != false
-        }
         // Every workspace on this Mac gets the same existence check and
         // editor fallback, including those rendered by the remote transport.
         if selectedHostScope.isLocalMachine,
            ClickablePath.resolveFile(path, workingDirectory: nil) == nil {
             return false
+        }
+        let snapshot = remoteHostRuntime.snapshot
+        let apps = (snapshot?.availableApps ?? []).filter {
+            snapshot?.workspaceSettings?.pluginActivation?[$0.id] != false
+        }
+        if !UnpeelFeatureFlags.pluginsEnabled {
+            guard selectedHostScope.isLocalMachine else { return false }
+            if let mediaType = RemoteAppSummary.mediaType(forPath: path, in: apps),
+               snapshot?.openers?["file:\(mediaType)"] == "system" {
+                openClickedFileWithSystem(path)
+            } else {
+                openClickedFileInEditor(match, path: path)
+            }
+            return true
         }
         guard let mediaType = RemoteAppSummary.mediaType(forPath: path, in: apps) else {
             guard selectedHostScope.isLocalMachine else { return false }
@@ -12757,7 +12784,8 @@ final class UnpeelStore: ObservableObject {
     /// collapse the group's presentation to solo), then bind the launcher
     /// pane. The pane tree itself is Controller view state in every scope.
     private func launchRemoteSessionIntoPane(launcherPaneID: String, preset: Preset) {
-        guard let location = paneLayoutState.location(ofPane: launcherPaneID),
+        guard canLaunchPreset(command: preset.command, presetID: preset.id),
+              let location = paneLayoutState.location(ofPane: launcherPaneID),
               let group = paneLayoutState.groups.first(where: {
                   $0.id == location.groupID
               }),
@@ -13709,7 +13737,8 @@ final class UnpeelStore: ObservableObject {
     /// a panel pane must never steal the user's current selection; the pane
     /// appearing IS the feedback.
     func launchInProjectSidebar(preset: Preset) {
-        guard projectSidebarLauncher?.pendingSessionID == nil else { return }
+        guard canLaunchPreset(command: preset.command, presetID: preset.id),
+              projectSidebarLauncher?.pendingSessionID == nil else { return }
         let anchorID = projectSidebarLauncher?.afterSessionID
         guard let rootID = currentRootProjectID else {
             projectSidebarLauncher = nil
@@ -14018,7 +14047,7 @@ final class UnpeelStore: ObservableObject {
             return preset
         }
         let enabled = merged
-        let available = merged
+        let available = PluginPresetFilter().visiblePresets(merged)
         // Starred presets grouped by CLI, in flat-list order; the strip shows
         // one chip per group (dropdown when a CLI has 2+ starred presets).
         let groups = collectQuickPresetGroups(available)
@@ -15991,6 +16020,10 @@ final class UnpeelStore: ObservableObject {
         sourcePresetID: String? = nil,
         folderPath: String? = nil
     ) {
+        let presetID = sourcePresetID
+            ?? remotePresetSummaries.first { $0.command == command }?.id
+        guard canLaunchPreset(command: command, presetID: presetID) else { return }
+
         // Remote scope: session creation is a Host operation. The matching
         // Host preset id is preferred so the Host resolves its own catalog;
         // a bare command travels as-is. No local spawn can happen here.
@@ -16000,8 +16033,6 @@ final class UnpeelStore: ObservableObject {
         // mounted hid that selection for sibling workspaces and remote
         // Hosts (most visibly after Agents → Install).
         settingsVisible = false
-        let presetID = sourcePresetID
-            ?? remotePresetSummaries.first { $0.command == command }?.id
         performRemoteVerb("Couldn't start the session") { runtime in
             try await runtime.createSession(
                 projectID: projectID,
@@ -16231,13 +16262,23 @@ extension UnpeelStore {
         displaysHostProjection ? remotePresets : availablePresets
     }
 
+    private func canLaunchPreset(command: String, presetID: String?) -> Bool {
+        guard !UnpeelFeatureFlags.pluginsEnabled else { return true }
+        let filter = PluginPresetFilter(pluginsEnabled: false, apps: remoteHostRuntime.snapshot?.availableApps)
+        let preset = remotePresetSummaries.first { $0.id == presetID }
+        if let preset, preset.command != command, !filter.allows(command: command) {
+            return false
+        }
+        return filter.allows(command: preset?.command ?? command, pluginID: preset?.pluginID)
+    }
+
     #if DEBUG
     /// Tests and offscreen previews only: show these presets without
     /// writing app-state.json.
     /// Pins them: later reloads of app-state.json leave them alone.
     func setAvailablePresetsForTesting(_ presets: [Preset]) {
         presetsPinnedForTesting = true
-        availablePresets = presets
+        availablePresets = PluginPresetFilter().visiblePresets(presets)
     }
     #endif
 
@@ -16510,8 +16551,9 @@ extension UnpeelStore {
 
         // Presets: the Host's enabled list, in Host order; stars become the
         // same quick-launch chips the local strip renders.
-        let presets = snapshot.presets
-            .filter { $0.enabled && $0.projectID == nil }
+        let apps = snapshot.availableApps
+        let presets = PluginPresetFilter(apps: apps).visibleHostPresets(remotePresetSummaries)
+            .filter(\.enabled)
             .map { summary in
                 Preset(
                     id: summary.id,
@@ -16522,7 +16564,7 @@ extension UnpeelStore {
                 )
             }
         remotePresets = presets
-        remoteQuickPresetGroups = collectQuickPresetGroups(presets, apps: snapshot.availableApps ?? [])
+        remoteQuickPresetGroups = collectQuickPresetGroups(presets, apps: apps ?? [])
 
         // Build the tree with the exact local algorithm: top-level projects,
         // inline child folders (worktrees + groups), sessions in Host order

@@ -1898,25 +1898,26 @@ struct TerminalPaneContainer: View {
             menu.addItem(controller.item("Manage Agents…", appIcon: .gear) {
                 store.openSettings(tab: .agents)
             })
-            // Plugins, likewise.
-            menu.addItem(.separator())
-            if #available(macOS 14, *) {
-                menu.addItem(.sectionHeader(title: "Plugins"))
-            } else {
-                let header = NSMenuItem(title: "Plugins", action: nil, keyEquivalent: "")
-                header.isEnabled = false
-                menu.addItem(header)
+            if UnpeelFeatureFlags.pluginsEnabled {
+                menu.addItem(.separator())
+                if #available(macOS 14, *) {
+                    menu.addItem(.sectionHeader(title: "Plugins"))
+                } else {
+                    let header = NSMenuItem(title: "Plugins", action: nil, keyEquivalent: "")
+                    header.isEnabled = false
+                    menu.addItem(header)
+                }
+                for preset in split.plugins {
+                    menu.addItem(presetMenuItem(
+                        preset,
+                        controller: controller,
+                        action: { launch(preset, into: pane) }
+                    ))
+                }
+                menu.addItem(controller.item("Manage Plugins…", appIcon: .gear) {
+                    store.openSettings(tab: .plugins)
+                })
             }
-            for preset in split.plugins {
-                menu.addItem(presetMenuItem(
-                    preset,
-                    controller: controller,
-                    action: { launch(preset, into: pane) }
-                ))
-            }
-            menu.addItem(controller.item("Manage Plugins…", appIcon: .gear) {
-                store.openSettings(tab: .plugins)
-            })
         }
 
         if case .files = pane.content {

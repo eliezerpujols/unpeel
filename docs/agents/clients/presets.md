@@ -49,9 +49,16 @@ Quick preset selection rules (`Presets.swift`):
 
 ### Agents and Plugins
 
+This Mac build ships with Plugins off. Settings sends Plugins links to
+Agents and hides Plugin presets, opener choices, and approval controls. Existing
+Plugin panes keep running, and their presets and opener preferences stay stored.
+Local file links use the preferred editor or an explicitly configured system
+opener. The native Files pane remains available. For development,
+`UNPEEL_DEV_PLUGINS=1` restores the Plugin controls for the Mac app process.
+
 GitHub sign-in and Git identity live in Settings → Git; see [Git settings](git-settings.md).
 
-`PluginSettingsPanel` is one list implementation with two scopes: Settings ▸
+`PluginSettingsPanel` supports two scopes when Plugins are enabled: Settings ▸
 **Agents** (agent CLIs and custom commands) and Settings ▸ **Plugins** (Unpeel
 Apps under their user-facing name). Both combine installation, activation, and
 launch command editing for the selected Host, including local loopback, over

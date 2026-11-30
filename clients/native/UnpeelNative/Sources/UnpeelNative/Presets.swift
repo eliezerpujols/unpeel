@@ -87,10 +87,60 @@ extension Preset {
     }
 }
 
+/// The Host catalog identifies Apps with or without saved presets. The
+/// first-party binaries also need to be recognized before bootstrap or on
+/// older Hosts that send presets without an App catalog.
+struct PluginPresetFilter {
+    private static let firstPartyBinaries: Set<String> = [
+        "unpeel-markdown", "unpeel-filetree", "unpeel-diffs", "unpeel-usage",
+    ]
+
+    let pluginsEnabled: Bool
+    let apps: [RemoteAppSummary]?
+
+    init(pluginsEnabled: Bool = UnpeelFeatureFlags.pluginsEnabled, apps: [RemoteAppSummary]? = nil) {
+        self.pluginsEnabled = pluginsEnabled
+        self.apps = apps
+    }
+
+    func allows(command: String, pluginID: String? = nil) -> Bool {
+        if pluginsEnabled { return true }
+        if let pluginID, pluginID.hasPrefix("unpeel.app.") || apps?.contains(where: { $0.id == pluginID }) == true {
+            return false
+        }
+        guard let binary = Self.binaryName(command) else { return true }
+        if Self.firstPartyBinaries.contains(binary) { return false }
+        if let apps {
+            return !apps.contains { Self.binaryName($0.command) == binary }
+        }
+        return !UnpeelAppIconCatalog.isPluginCommand(command)
+    }
+
+    func visiblePresets(_ presets: [Preset]) -> [Preset] {
+        presets.filter { allows(command: $0.command) }
+    }
+
+    func visibleHostPresets(_ presets: [RemotePresetSummary]) -> [RemotePresetSummary] {
+        presets.filter { allows(command: $0.command, pluginID: $0.pluginID) }
+    }
+
+    private static func binaryName(_ command: String) -> String? {
+        guard let head = command.split(whereSeparator: \.isWhitespace).first else { return nil }
+        let executable = head.trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+        return (executable as NSString).lastPathComponent.lowercased()
+    }
+}
+
 /// The new-session menus list agents (and custom commands) first and the
 /// installed Plugins in their own section at the bottom. Plugin identity is
 /// the Host's App catalog by command, the same source the icons use.
-func splitPresetsForNewSessionMenu(_ presets: [Preset]) -> (agents: [Preset], plugins: [Preset]) {
+func splitPresetsForNewSessionMenu(
+    _ presets: [Preset],
+    pluginsEnabled: Bool = UnpeelFeatureFlags.pluginsEnabled
+) -> (agents: [Preset], plugins: [Preset]) {
+    guard pluginsEnabled else {
+        return (PluginPresetFilter(pluginsEnabled: false).visiblePresets(presets), [])
+    }
     var agents: [Preset] = []
     var plugins: [Preset] = []
     for preset in presets {

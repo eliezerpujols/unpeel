@@ -78,7 +78,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// `profiles` was the released developer deep-link spelling before the
     /// isolated-instance feature became Workspaces. It was never persisted as
     /// app state, but accepting it keeps existing snapshot/dev commands valid.
-    static func compatibleRawValue(_ rawValue: String) -> SettingsTab? {
+    static func compatibleRawValue(
+        _ rawValue: String,
+        pluginsEnabled: Bool = UnpeelFeatureFlags.pluginsEnabled
+    ) -> SettingsTab? {
         switch rawValue {
         // Agents & Apps split into Agents and Plugins (2026-09-16); the
         // one-page MCP group (MCP Settings, Sessions use, Browser use)
@@ -87,8 +90,12 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case "sessions", "browser": return .agentAccess
         case "profiles": return .workspaces
         case "features": return .features
-        default: return SettingsTab(rawValue: rawValue)
+        default: return SettingsTab(rawValue: rawValue)?.resolvingPlugins(pluginsEnabled: pluginsEnabled)
         }
+    }
+
+    func resolvingPlugins(pluginsEnabled: Bool = UnpeelFeatureFlags.pluginsEnabled) -> SettingsTab {
+        self == .plugins && !pluginsEnabled ? .agents : self
     }
 
     static var visibleCases: [SettingsTab] {
@@ -101,9 +108,13 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         SettingsTabGroup.allCases.flatMap(\.tabs)
     }
 
-    static func visibleCases(computerUseControllable: Bool) -> [SettingsTab] {
+    static func visibleCases(
+        computerUseControllable: Bool,
+        pluginsEnabled: Bool = UnpeelFeatureFlags.pluginsEnabled
+    ) -> [SettingsTab] {
         navOrder.filter { tab in
             switch tab {
+            case .plugins: return pluginsEnabled
             case .mobile: return UnpeelFeatureFlags.mobileRemoteControlEnabled
             // Sessions use and Browser use are Settings ▸ Features toggles;
             // the access page exists while either is on.
@@ -1332,10 +1343,12 @@ private struct RemoteAppearanceSettingsPanel: View {
                             + "\(Int(TerminalFontModel.defaultSize)) pt."
                     )
 
-                    Section {
-                        OpenResourcesSettingsRows(runtime: runtime)
-                    } header: {
-                        SettingsSectionHeader(title: "Open with")
+                    if UnpeelFeatureFlags.pluginsEnabled {
+                        Section {
+                            OpenResourcesSettingsRows(runtime: runtime)
+                        } header: {
+                            SettingsSectionHeader(title: "Open with")
+                        }
                     }
                 } else {
                     SettingsWaitingSection(scopeName: scopeName)
@@ -2066,8 +2079,9 @@ func resolvedSettingsTab(_ store: UnpeelStore) -> SettingsTab {
     let visible = SettingsTab.visibleCases(
         computerUseControllable: store.canEditComputerUse
     )
-    if visible.contains(store.settingsTab) {
-        return store.settingsTab
+    let selected = store.settingsTab.resolvingPlugins()
+    if visible.contains(selected) {
+        return selected
     }
     return visible.first ?? .presets
 }
@@ -2461,7 +2475,9 @@ struct AppearanceSettingsPanel: View {
                         .fixedSize()
                     }
 
-                    OpenResourcesSettingsRows(runtime: store.remoteHostRuntime)
+                    if UnpeelFeatureFlags.pluginsEnabled {
+                        OpenResourcesSettingsRows(runtime: store.remoteHostRuntime)
+                    }
                 } header: {
                     SettingsSectionHeader(title: "Open with")
                 }
