@@ -183,7 +183,7 @@ enum AppIcon: String, CaseIterable, Sendable {
         case .windowPinFill:
             return .init(strokes: ##"<path d="M3 21L8 16" stroke-linecap="round" stroke-linejoin="round"/>"##, fill: ##"<path d="M13.2585 18.8714C9.51516 18.0215 5.97844 14.4848 5.12853 10.7415C4.99399 10.1489 4.92672 9.85266 5.12161 9.37197C5.3165 8.89129 5.55457 8.74255 6.03071 8.44509C7.10705 7.77265 8.27254 7.55888 9.48209 7.66586C11.1793 7.81598 12.0279 7.89104 12.4512 7.67048C12.8746 7.44991 13.1622 6.93417 13.7376 5.90269L14.4664 4.59604C14.9465 3.73528 15.1866 3.3049 15.7513 3.10202C16.316 2.89913 16.6558 3.02199 17.3355 3.26771C18.9249 3.84236 20.1576 5.07505 20.7323 6.66449C20.978 7.34417 21.1009 7.68401 20.898 8.2487C20.6951 8.8134 20.2647 9.05346 19.4039 9.53358L18.0672 10.2792C17.0376 10.8534 16.5229 11.1406 16.3024 11.568C16.0819 11.9955 16.162 12.8256 16.3221 14.4859C16.4399 15.7068 16.2369 16.88 15.5555 17.9697C15.2577 18.4458 15.1088 18.6839 14.6283 18.8786C14.1477 19.0733 13.8513 19.006 13.2585 18.8714Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF"/>"##)
         case .settings:
-            return .init(strokes: HugeiconsGlyph.settings02, glass: true)
+            return .init(strokes: HugeiconsGlyph.settings02)
         case .plusBold:
             return .init(strokes: HugeiconsGlyph.plusSign, minimumStroke: 1.9)
         case .plus:
@@ -191,19 +191,19 @@ enum AppIcon: String, CaseIterable, Sendable {
         case .collapseAll:
             return .init(strokes: HugeiconsGlyph.unfoldLess)
         case .mobile:
-            return .init(strokes: HugeiconsGlyph.smartPhone01, glass: true)
+            return .init(strokes: HugeiconsGlyph.smartPhone01)
         case .sidebarToggle:
-            return .init(strokes: HugeiconsGlyph.sidebarLeft, glass: true)
+            return .init(strokes: HugeiconsGlyph.sidebarLeft)
         case .projectSidebar:
-            return .init(strokes: HugeiconsGlyph.sidebarRight, glass: true)
+            return .init(strokes: HugeiconsGlyph.sidebarRight)
         case .back:
             return .init(strokes: HugeiconsGlyph.arrowLeft02)
         case .activityBell:
-            return .init(strokes: HugeiconsGlyph.notification01, glass: true)
+            return .init(strokes: HugeiconsGlyph.notification01)
         case .orchestrator:
             return .init(strokes: HugeiconsGlyph.hierarchySquare02)
         case .broadcast:
-            return .init(strokes: HugeiconsGlyph.radioTower, glass: true)
+            return .init(strokes: HugeiconsGlyph.radioTower)
         case .splitPanes:
             return .init(strokes: ##""##, fill: ##"<path d="M3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF"/>"##, cutout: ##"<path d="M12 2.5V21.5" stroke="#000000" stroke-linecap="round" stroke-width="2.3"/>"##)
         case .splitPane:
@@ -213,37 +213,37 @@ enum AppIcon: String, CaseIterable, Sendable {
         case .globe:
             return .init(strokes: HugeiconsGlyph.globe02)
         case .settingsAppearance:
-            return .init(strokes: HugeiconsGlyph.contrast, glass: true)
+            return .init(strokes: HugeiconsGlyph.contrast)
         case .settingsPresets:
-            return .init(strokes: HugeiconsGlyph.inputText, glass: true)
+            return .init(strokes: HugeiconsGlyph.inputText)
         case .cursorClick:
             return .init(strokes: HugeiconsGlyph.mousePointerClick)
         case .settingsAgents:
-            return .init(strokes: HugeiconsGlyph.sparkles, glass: true)
+            return .init(strokes: HugeiconsGlyph.sparkles)
         case .settingsGit:
-            return .init(strokes: HugeiconsGlyph.gitBranch, glass: true)
+            return .init(strokes: HugeiconsGlyph.gitBranch)
         case .settingsPlugins:
-            return .init(strokes: HugeiconsGlyph.layoutGrid, glass: true)
+            return .init(strokes: HugeiconsGlyph.layoutGrid)
         case .settingsAgentAccess:
-            return .init(strokes: HugeiconsGlyph.shieldCheck, glass: true)
+            return .init(strokes: HugeiconsGlyph.shieldCheck)
         case .settingsRemote:
-            return .init(strokes: HugeiconsGlyph.monitorSmartphone, glass: true)
+            return .init(strokes: HugeiconsGlyph.monitorSmartphone)
         case .settingsTranscripts:
-            return .init(strokes: HugeiconsGlyph.fileText, glass: true)
+            return .init(strokes: HugeiconsGlyph.fileText)
         case .settingsFeatures:
-            return .init(strokes: HugeiconsGlyph.flaskConical, glass: true)
+            return .init(strokes: HugeiconsGlyph.flaskConical)
         case .settingsMCP:
-            return .init(strokes: HugeiconsGlyph.plug, glass: true)
+            return .init(strokes: HugeiconsGlyph.plug)
         case .settingsSessions:
-            return .init(strokes: HugeiconsGlyph.messagesSquare, glass: true)
+            return .init(strokes: HugeiconsGlyph.messagesSquare)
         case .settingsComputer:
-            return .init(strokes: HugeiconsGlyph.mousePointerClick, glass: true)
+            return .init(strokes: HugeiconsGlyph.mousePointerClick)
         case .settingsBrowser:
-            return .init(strokes: HugeiconsGlyph.globe02, glass: true)
+            return .init(strokes: HugeiconsGlyph.globe02)
         case .settingsWorktrees:
-            return .init(strokes: HugeiconsGlyph.gitFork, glass: true)
+            return .init(strokes: HugeiconsGlyph.gitFork)
         case .settingsAdvanced:
-            return .init(strokes: HugeiconsGlyph.computerTerminal01, glass: true)
+            return .init(strokes: HugeiconsGlyph.computerTerminal01)
         case .stop:
             return .init(strokes: HugeiconsGlyph.stop)
         case .refresh:

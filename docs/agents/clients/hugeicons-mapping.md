@@ -39,40 +39,40 @@ chrome affordances.
 | `ChromeIcon.pushPin` | `pushPin` | `Pin02Icon` | `line` | Upright pushpin preserves the pane pin affordance. |
 | `ChromeIcon.windowPin` | `pin` | `PinIcon` | `line` | Outlined angled pushpin shows Keep on Top is off. |
 | `ChromeIcon.windowPinFill` | `windowPinFill` | `PinIcon` | `filled:1` | The matching silhouette fills in when Keep on Top is on. |
-| `ChromeIcon.settings` | `settings` | `Settings02Icon` | `glass` | Glass-tinted gear opens Settings. |
+| `ChromeIcon.settings` | `settings` | `Settings02Icon` | `line` | Gear opens Settings. |
 | `ChromeIcon.addProjectPlus` | `plusBold` | `PlusSignIcon` | `bold` | Heavier plus for the add-project button. |
 | `ChromeIcon.plus` | `plus` | `PlusSignIcon` | `line` | Standard rounded plus for adding items. |
 | `ChromeIcon.plusBold` | `plusBold` | `PlusSignIcon` | `bold` | Heavier plus for collapsed-sidebar controls. |
 | `ChromeIcon.collapseAll` | `collapseAll` | `UnfoldLessIcon` | `line` | Inward chevrons retain the collapse motion. |
-| `ChromeIcon.mobile` | `mobile` | `SmartPhone01Icon` | `glass` | Glass-tinted phone frame marks mobile controls. |
-| `ChromeIcon.sidebarToggle` | `sidebarToggle` | `SidebarLeftIcon` | `glass` | The left panel marks the main sidebar. |
-| `ChromeIcon.projectSidebar` | `projectSidebar` | `SidebarRightIcon` | `glass` | The right panel marks the project sidebar. |
+| `ChromeIcon.mobile` | `mobile` | `SmartPhone01Icon` | `line` | Phone frame marks mobile controls. |
+| `ChromeIcon.sidebarToggle` | `sidebarToggle` | `SidebarLeftIcon` | `line` | The left panel marks the main sidebar. |
+| `ChromeIcon.projectSidebar` | `projectSidebar` | `SidebarRightIcon` | `line` | The right panel marks the project sidebar. |
 | `ChromeIcon.back` | `back` | `ArrowLeft02Icon` | `line` | Left arrow returns from Settings. |
-| `ChromeIcon.bell` | `activityBell` | `Notification01Icon` | `glass` | Glass-tinted bell marks finished sessions. |
+| `ChromeIcon.bell` | `activityBell` | `Notification01Icon` | `line` | Bell marks finished sessions. |
 | `ChromeIcon.orchestrator` | `orchestrator` | `HierarchySquare02Icon` | `line` | Connected square nodes represent an orchestrator. |
-| `ChromeIcon.broadcast` | `broadcast` | `RadioTowerIcon` | `glass` | Radiating signal marks remote connections. |
+| `ChromeIcon.broadcast` | `broadcast` | `RadioTowerIcon` | `line` | Radiating signal marks remote connections. |
 | `ChromeIcon.splitPanes` | `splitPanes` | `LayoutTwoColumnIcon` | `filled:0/1` | Two filled columns distinguish the split-session status mark. |
 | `ChromeIcon.splitPane` | `splitPane` | `LayoutTwoColumnIcon` | `line` | Vertical divider creates side-by-side panes. |
 | `ChromeIcon.splitPaneDown` | `splitPaneDown` | `LayoutTwoRowIcon` | `line` | Horizontal divider creates stacked panes. |
 | `ChromeIcon.globe` | `globe` | `Globe02Icon` | `line` | Latitude and longitude lines mark local-site links. |
-| `ChromeIcon.settingsAppearance` | `settingsAppearance` | `ContrastIcon` | `glass` | Half-tone circle represents appearance and themes. |
-| `ChromeIcon.settingsPresets` | `settingsPresets` | `InputTextIcon` | `glass` | Framed text input suggests configurable command presets. |
+| `ChromeIcon.settingsAppearance` | `settingsAppearance` | `ContrastIcon` | `line` | Half-tone circle represents appearance and themes. |
+| `ChromeIcon.settingsPresets` | `settingsPresets` | `InputTextIcon` | `line` | Framed text input suggests configurable command presets. |
 | `ChromeIcon.quickPreset` | `cursorClick` | `MousePointerClickIcon` | `line` | Pointer and click rays suggest a one-click preset. |
-| `ChromeIcon.settingsAgents` | `settingsAgents` | `SparklesIcon` | `glass` | Sparkles preserve the Agents motif. |
-| `ChromeIcon.settingsGit` | `settingsGit` | `GitBranchIcon` | `glass` | A branch marks Git configuration. |
-| `ChromeIcon.settingsPlugins` | `settingsPlugins` | `LayoutGridIcon` | `glass` | Four tiles represent the plugin collection. |
-| `ChromeIcon.settingsAgentAccess` | `settingsAgentAccess` | `ShieldCheckIcon` | `glass` | Shield and check indicate access policy. |
-| `ChromeIcon.settingsWorkspaces` | `sidebarToggle` | `SidebarLeftIcon` | `glass` | Left sidebar retains the workspace-window motif. |
-| `ChromeIcon.settingsRemote` | `settingsRemote` | `MonitorSmartphoneIcon` | `glass` | Monitor and phone represent remote control. |
-| `ChromeIcon.settingsTranscripts` | `settingsTranscripts` | `FileTextIcon` | `glass` | A lined document represents transcripts. |
-| `ChromeIcon.settingsNotifications` | `activityBell` | `Notification01Icon` | `glass` | Glass-tinted bell represents notifications. |
-| `ChromeIcon.settingsFeatures` | `settingsFeatures` | `FlaskConicalIcon` | `glass` | Lab flask preserves the experimental-features cue. |
-| `ChromeIcon.settingsMCP` | `settingsMCP` | `PlugIcon` | `glass` | Plug represents connected MCP tools. |
-| `ChromeIcon.settingsSessions` | `settingsSessions` | `MessagesSquareIcon` | `glass` | Overlapping conversation bubbles represent sessions. |
-| `ChromeIcon.settingsComputer` | `settingsComputer` | `MousePointerClickIcon` | `glass` | Pointer with click rays represents computer use. |
-| `ChromeIcon.settingsBrowser` | `settingsBrowser` | `Globe02Icon` | `glass` | Glass-tinted globe represents browser use. |
-| `ChromeIcon.settingsWorktrees` | `settingsWorktrees` | `GitForkIcon` | `glass` | Forked nodes represent multiple worktrees. |
-| `ChromeIcon.settingsAdvanced` | `settingsAdvanced` | `ComputerTerminal01Icon` | `glass` | Framed terminal prompt represents advanced settings. |
+| `ChromeIcon.settingsAgents` | `settingsAgents` | `SparklesIcon` | `line` | Sparkles preserve the Agents motif. |
+| `ChromeIcon.settingsGit` | `settingsGit` | `GitBranchIcon` | `line` | A branch marks Git configuration. |
+| `ChromeIcon.settingsPlugins` | `settingsPlugins` | `LayoutGridIcon` | `line` | Four tiles represent the plugin collection. |
+| `ChromeIcon.settingsAgentAccess` | `settingsAgentAccess` | `ShieldCheckIcon` | `line` | Shield and check indicate access policy. |
+| `ChromeIcon.settingsWorkspaces` | `sidebarToggle` | `SidebarLeftIcon` | `line` | Left sidebar retains the workspace-window motif. |
+| `ChromeIcon.settingsRemote` | `settingsRemote` | `MonitorSmartphoneIcon` | `line` | Monitor and phone represent remote control. |
+| `ChromeIcon.settingsTranscripts` | `settingsTranscripts` | `FileTextIcon` | `line` | A lined document represents transcripts. |
+| `ChromeIcon.settingsNotifications` | `activityBell` | `Notification01Icon` | `line` | Bell represents notifications. |
+| `ChromeIcon.settingsFeatures` | `settingsFeatures` | `FlaskConicalIcon` | `line` | Lab flask preserves the experimental-features cue. |
+| `ChromeIcon.settingsMCP` | `settingsMCP` | `PlugIcon` | `line` | Plug represents connected MCP tools. |
+| `ChromeIcon.settingsSessions` | `settingsSessions` | `MessagesSquareIcon` | `line` | Overlapping conversation bubbles represent sessions. |
+| `ChromeIcon.settingsComputer` | `settingsComputer` | `MousePointerClickIcon` | `line` | Pointer with click rays represents computer use. |
+| `ChromeIcon.settingsBrowser` | `settingsBrowser` | `Globe02Icon` | `line` | Globe represents browser use. |
+| `ChromeIcon.settingsWorktrees` | `settingsWorktrees` | `GitForkIcon` | `line` | Forked nodes represent multiple worktrees. |
+| `ChromeIcon.settingsAdvanced` | `settingsAdvanced` | `ComputerTerminal01Icon` | `line` | Framed terminal prompt represents advanced settings. |
 | `StopActionButton.stopImage` | `stop` | `StopIcon` | `line` | Rounded stop square preserves the session action. |
 | `RestartActionButton.restartImage` | `refresh` | `Refresh01Icon` | `line` | Clockwise arrow preserves the resume action. |
 | `FilesAppMark` | `fileTree` | `FolderTreeIcon` | `line` | Folder hierarchy identifies Files in the Mac launcher. |
