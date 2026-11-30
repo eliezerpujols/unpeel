@@ -259,6 +259,8 @@ struct SessionLauncherView: View {
     /// Pane launcher only: turn this pane into a Files tree. nil hides the
     /// tile (scopes whose folders aren't on this Mac).
     var onOpenFiles: (() -> Void)? = nil
+    /// Overrides the section title ("New tab" in the side panel).
+    var heading: String? = nil
 
     @State private var query: String
     @State private var selectedIndex = 0
@@ -275,9 +277,11 @@ struct SessionLauncherView: View {
         onLaunch: ((Preset) -> Void)? = nil,
         onCancel: (() -> Void)? = nil,
         onOpenFiles: (() -> Void)? = nil,
+        heading: String? = nil,
         initialQuery: String = "",
         initialSelection: Int = 0
     ) {
+        self.heading = heading
         self.store = store
         self.project = project
         self.compact = compact
@@ -383,7 +387,7 @@ struct SessionLauncherView: View {
     }
 
     private var sectionBar: some View {
-        Text(compact ? "New pane" : "New session")
+        Text(heading ?? (compact ? "New pane" : "New session"))
             .font(.system(size: 13))
             .foregroundStyle(Theme.mutedForeground)
             .padding(.leading, 2)

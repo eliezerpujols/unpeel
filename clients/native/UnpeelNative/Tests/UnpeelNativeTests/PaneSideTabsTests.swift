@@ -142,6 +142,35 @@ final class PaneSideTabsTests: XCTestCase {
         XCTAssertTrue(state.groups.isEmpty)
     }
 
+    func testReloadingTheSameLayoutKeepsALivePickerAndFilesTab() throws {
+        let home = home()
+        let controller = PaneLayoutController(controllerHome: home)
+        try controller.mutate { _ = try $0.insertTab("a", beside: "main") }
+        let files = try controller.mutate { try $0.insertLauncherTab(projectID: "p", beside: "main") }
+        try controller.mutate { try $0.bindLauncher(files.paneID, toFilesOf: "p") }
+        let picker = try controller.mutate { try $0.insertLauncherTab(projectID: "p", beside: "main") }
+        // Another frontend rewrites the same durable content.
+        let url = home.appendingPathComponent(PaneLayoutController.storageFileName)
+        let data = try Data(contentsOf: url)
+        Thread.sleep(forTimeInterval: 0.02)
+        try data.write(to: url)
+        controller.reloadFromDisk()
+        XCTAssertNotNil(controller.state.pane(id: picker.paneID))
+        XCTAssertNotNil(controller.state.pane(id: files.paneID))
+    }
+
+    func testDurableProjectionNeverWritesAFilesLeafWhileAPickerIsOpen() throws {
+        var state = PaneLayoutState()
+        _ = try state.insertTab("a", beside: "main")
+        let files = try state.insertLauncherTab(projectID: "p", beside: "main")
+        try state.bindLauncher(files.paneID, toFilesOf: "p")
+        _ = try state.insertLauncherTab(projectID: "p", beside: "main")
+        let durable = try XCTUnwrap(DurablePaneLayout(state: state).groups.first)
+        let restored = DurablePaneLayout(state: state).restoredState()
+        XCTAssertEqual(restored.groups.first?.sessionIDs, ["main", "a"])
+        XCTAssertFalse(String(describing: durable.root).contains("sessionID: \"\""))
+    }
+
     func testMainShareSurvivesTabChanges() throws {
         var state = PaneLayoutState()
         let a = try state.insertTab("a", beside: "main")
@@ -149,5 +178,23 @@ final class PaneSideTabsTests: XCTestCase {
         let b = try state.insertTab("b", beside: "a")
         try state.detachPane(a.paneID)
         XCTAssertEqual(try XCTUnwrap(state.group(id: b.groupID)?.mainShare), 0.62, accuracy: 1e-9)
+    }
+
+    func testTabRowSharesWidthFairlyAndKeepsTheSelectedTabReadable() {
+        let widths = { (ideals: [CGFloat], available: CGFloat, active: Int?) in
+            SidePanelTabRowLayout.widths(
+                ideals: ideals, available: available, activeIndex: active, spacing: 0
+            )
+        }
+        // Everything fits: ideal widths.
+        XCTAssertEqual(widths([80, 120, 60], 400, 1), [80, 120, 60])
+        // Too tight: short chips keep their ideal, long ones share the rest.
+        XCTAssertEqual(widths([60, 180, 180], 300, nil), [60, 120, 120])
+        // The selected chip keeps its floor; the others split what is left.
+        XCTAssertEqual(widths([150, 150, 150, 150], 240, 3), [48, 48, 48, 96])
+        // Never below the chip minimum, never wider than offered when it can fit.
+        let narrow = widths([150, 150, 150], 120, 0)
+        XCTAssertEqual(narrow.reduce(0, +), 120, accuracy: 0.5)
+        XCTAssertTrue(narrow.allSatisfy { $0 >= SidePanelTabRowLayout.chipMinimum })
     }
 }

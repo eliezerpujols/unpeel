@@ -214,7 +214,13 @@ struct RootView: View {
         // The right project panel mounts its members' surfaces; protect them
         // from the LRU sweep like pre-warmed panes so switching main sessions
         // never evicts a live panel terminal.
+        // Side-panel tabs mount one at a time; the hidden ones keep their
+        // surfaces so switching tabs never re-attaches or blanks a terminal.
+        let shownGroupIDs = store.selectedSessionID
+            .flatMap { store.validatedPaneGroup(containingSession: $0) }?
+            .sessionIDs ?? []
         let protectedIDs = prewarmedIDs + store.projectSidebarSessions.map(\.id)
+            + shownGroupIDs
         cache.prune(
             keeping: live,
             selectedID: store.selectedSessionID,

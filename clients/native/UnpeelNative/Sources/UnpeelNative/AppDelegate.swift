@@ -411,14 +411,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         )
         newTerminalItem.target = self
         sessionMenu.addItem(newTerminalItem)
+        // The main pane stays on the left; ⌘D opens a new-tab picker in the
+        // side panel beside it.
         let splitPaneItem = NSMenuItem(
-            title: "Split Pane Right",
+            title: "New Side Panel Tab",
             appIcon: .splitPane,
             action: #selector(splitPaneFromMenu),
             keyEquivalent: "d"
         )
         splitPaneItem.target = self
         sessionMenu.addItem(splitPaneItem)
+        // ⌘J: collapse or reveal the side panel; its tabs keep running.
+        let toggleSidePanelItem = NSMenuItem(
+            title: "Hide Side Panel",
+            appIcon: .projectSidebar,
+            action: #selector(toggleSidePanelFromMenu),
+            keyEquivalent: "j"
+        )
+        toggleSidePanelItem.target = self
+        sessionMenu.addItem(toggleSidePanelItem)
+        // ⌃Tab / ⌃⇧Tab: the standard macOS tab-cycling chords. Unpeel clears
+        // libghostty's keybinds, so the terminal never claims them.
+        for (title, icon, shift, action) in [
+            ("Next Side Panel Tab", AppIcon.arrowRight, false, #selector(nextSideTabFromMenu)),
+            ("Previous Side Panel Tab", AppIcon.back, true, #selector(previousSideTabFromMenu)),
+        ] {
+            let item = NSMenuItem(title: title, appIcon: icon, action: action, keyEquivalent: "\t")
+            item.keyEquivalentModifierMask = shift ? [.control, .shift] : [.control]
+            item.target = self
+            sessionMenu.addItem(item)
+        }
+        let closeSidePanelItem = NSMenuItem(
+            title: "Close Side Panel",
+            appIcon: .exit,
+            action: #selector(closeSidePanelFromMenu),
+            keyEquivalent: ""
+        )
+        closeSidePanelItem.target = self
+        sessionMenu.addItem(closeSidePanelItem)
         let splitPaneDownItem = NSMenuItem(
             title: "Split Pane Down",
             appIcon: .splitPaneDown,
@@ -746,15 +776,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         if store?.canOpenProjectSidebarLauncher() == true {
             store?.openProjectSidebarLauncher()
         } else {
-            store?.openPaneLauncher(at: .right)
+            store?.openPaneLauncher()
         }
+    }
+
+    @objc private func toggleSidePanelFromMenu() { store?.toggleSidePanel() }
+    @objc private func nextSideTabFromMenu() { store?.selectAdjacentSideTab(1) }
+    @objc private func previousSideTabFromMenu() { store?.selectAdjacentSideTab(-1) }
+    @objc private func closeSidePanelFromMenu() {
+        guard let group = store?.shownSideTabsGroup else { return }
+        store?.closeTerminalPaneGroup(group.id)
     }
 
     @objc private func splitPaneDownFromMenu() {
         if store?.canOpenProjectSidebarLauncher() == true {
             store?.openProjectSidebarLauncher()
         } else {
-            store?.openPaneLauncher(at: .down)
+            store?.openPaneLauncher()
         }
     }
 
@@ -866,6 +904,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         {
             return store?.canOpenPaneLauncher() ?? false
                 || store?.canOpenProjectSidebarLauncher() ?? false
+        }
+        if menuItem.action == #selector(toggleSidePanelFromMenu) {
+            let hidden = store?.shownSideTabsGroup?.sidePanelHidden ?? true
+            menuItem.title = hidden ? "Show Side Panel" : "Hide Side Panel"
+            return store?.canToggleSidePanel ?? false
+        }
+        if menuItem.action == #selector(nextSideTabFromMenu)
+            || menuItem.action == #selector(previousSideTabFromMenu)
+        {
+            return store?.canSelectAdjacentSideTab ?? false
+        }
+        if menuItem.action == #selector(closeSidePanelFromMenu) {
+            return store?.shownSideTabsGroup != nil
         }
         // Zoom, equalize, and spatial focus need a validated multi-pane
         // group for the shown session.

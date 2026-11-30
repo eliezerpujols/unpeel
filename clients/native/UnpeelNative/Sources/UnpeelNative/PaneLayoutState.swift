@@ -1517,15 +1517,17 @@ struct DurablePaneGroup: Codable, Equatable, Sendable {
     init?(group: PaneGroup) {
         // Persist the pre-launcher snapshot while a launcher interaction is
         // live; otherwise strip launcher leaves via the removal algorithm.
+        // The snapshot can itself hold a Files leaf (a Files pane opened
+        // before the launcher), so it is stripped the same way.
         var candidate: PaneNode?
         if group.root.containsLauncher, let snapshot = group.preLauncherRoot {
             candidate = snapshot
         } else {
             candidate = group.root
-            for pane in group.root.leaves
-            where pane.content.isLauncher || pane.content.isFiles {
-                candidate = candidate?.removingLeaf(pane.id)
-            }
+        }
+        for pane in candidate?.leaves ?? []
+        where pane.content.isLauncher || pane.content.isFiles {
+            candidate = candidate?.removingLeaf(pane.id)
         }
         guard let candidate, candidate.sessionLeaves.count >= 2 else {
             return nil

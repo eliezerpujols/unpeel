@@ -831,14 +831,16 @@ struct TerminalPaneContainer: View {
                 // their retained surfaces in the cache.
                 paneSlot(zoomed)
                     .id("zoomed:\(zoomed.id)")
-            } else if let group {
+            } else if let group, !group.isSideTabs {
                 subtree(group.root, path: PaneSplitPath())
                     // Ghostty #7546 pattern: structural identity (shape +
                     // leaves, never ratios) tells SwiftUI when the tree
                     // actually changed. Divider drags keep identity stable.
                     .id(group.root.structuralIdentity)
-            } else if let solo = presentedPanes.first {
-                paneSlot(solo)
+            } else {
+                // Solo and main + side tabs share one structure, so opening
+                // or closing the panel never remounts the main terminal.
+                sideTabsLayout
             }
         }
         .animation(nil, value: presentedPanes.map(\.id))
@@ -997,6 +999,162 @@ struct TerminalPaneContainer: View {
         }
     }
 
+    // MARK: Main pane + side panel
+
+    #if DEBUG
+    /// Offscreen review renders only: Ghostty surfaces cannot initialize
+    /// headless, so a static stand-in draws each terminal's content while
+    /// every piece of pane chrome stays the shipping view.
+    nonisolated(unsafe) static var terminalStandInForSnapshots: ((SessionEntry) -> AnyView)?
+    /// Offscreen review renders only: draw this tab chip as hovered.
+    nonisolated(unsafe) static var hoveredTabForSnapshots: String?
+    #endif
+
+    /// Narrowest side panel and main pane while both are visible; below
+    /// their sum the divider ratio alone decides.
+    static let minimumSidePanelWidth: CGFloat = 260
+    static let minimumMainPaneWidth: CGFloat = 300
+
+    private var mainPresentedPane: PresentedPane? {
+        guard let group, let main = group.mainPane else { return presentedPanes.first }
+        return PresentedPane(paneID: main.id, content: main.content, isSynthetic: false)
+    }
+
+    /// The visible tab, nil while the panel is hidden or absent.
+    private var visibleSideTab: PresentedPane? {
+        guard let group, group.isSideTabs, !group.sidePanelHidden,
+              let tab = group.activeTab
+        else { return nil }
+        return PresentedPane(paneID: tab.id, content: tab.content, isSynthetic: false)
+    }
+
+    static func mainPaneWidth(extent: CGFloat, ratio: CGFloat) -> CGFloat {
+        let proposed = extent * ratio
+        guard extent >= minimumSidePanelWidth + minimumMainPaneWidth else {
+            return proposed
+        }
+        return min(max(proposed, minimumMainPaneWidth), extent - minimumSidePanelWidth)
+    }
+
+    private var sideTabsLayout: some View {
+        GeometryReader { geo in
+            let tab = visibleSideTab
+            let rootSplit: PaneSplit? = {
+                guard let group, case let .split(split) = group.root else { return nil }
+                return split
+            }()
+            let extent = max(0, geo.size.width - TerminalPaneDropPreviewGeometry.dividerWidth)
+            let mainWidth = tab != nil && rootSplit != nil
+                ? Self.mainPaneWidth(
+                    extent: extent,
+                    ratio: liveRatio(of: rootSplit!, at: PaneSplitPath())
+                )
+                : geo.size.width
+            HStack(spacing: 0) {
+                if let main = mainPresentedPane {
+                    paneSlot(main)
+                        .frame(width: mainWidth)
+                }
+                if let tab, let rootSplit, let group {
+                    divider(split: rootSplit, path: PaneSplitPath(), extent: extent)
+                    // One tab mounts at a time; the others keep their
+                    // retained surfaces in the cache (RootView protects the
+                    // whole group from the LRU sweep), so switching tabs
+                    // re-shows the same terminal without a re-attach.
+                    paneSlot(tab, sideTabsOf: group)
+                        .id(tab.id)
+                        .frame(width: max(0, extent - mainWidth))
+                }
+            }
+        }
+    }
+
+    /// The strip's tab descriptors, in tab order.
+    private func sideTabDescriptors(_ group: PaneGroup) -> [SidePanelTab] {
+        group.tabs.map { pane in
+            switch pane.content {
+            case let .session(sessionID):
+                let entry = entry(for: sessionID)
+                return SidePanelTab(
+                    id: pane.id,
+                    title: entry?.label ?? "Session",
+                    mark: .session(
+                        appID: entry?.activeApp?.id,
+                        command: entry?.presentationCommand ?? ""
+                    ),
+                    isWorking: entry.map(paneIsWorking) ?? false,
+                    spinnerColor: entry.map(paneSpinnerColor) ?? Theme.mutedForeground
+                )
+            case .files:
+                return SidePanelTab(id: pane.id, title: "Files", mark: .files)
+            case .launcher:
+                return SidePanelTab(
+                    id: pane.id,
+                    title: store.paneLaunchIsPending(pane.id) ? "Starting…" : "New Tab",
+                    mark: .newTab,
+                    isWorking: store.paneLaunchIsPending(pane.id)
+                )
+            }
+        }
+    }
+
+    /// The side panel's header row: the tab strip in place of a pane title.
+    private func sideTabHeader(
+        group: PaneGroup,
+        pane: PresentedPane,
+        entry: SessionEntry?
+    ) -> some View {
+        var strip = SidePanelTabStrip(
+            tabs: sideTabDescriptors(group),
+            activeID: pane.paneID,
+            canAddTab: store.canOpenPaneLauncher(),
+            onSelect: { store.selectSideTab($0) },
+            onClose: { store.detachTerminalPane($0) },
+            onAdd: { store.openPaneLauncher() },
+            trailing: {
+                HStack(spacing: 0) {
+                    if let entry {
+                        TerminalPresenceView(
+                            sessionID: entry.id,
+                            showsLocalViewers: isOwnLocalScope,
+                            fittedGrid: isLocalMachineScope
+                                ? store.phoneResizeOverrides[entry.id]
+                                : nil,
+                            onFitToDesktop: { store.clearPhoneResizeOverride(for: entry.id) }
+                        )
+                    }
+                    paneMoreMenu(for: pane, entry: entry)
+                    SidePanelIconButton(
+                        icon: zoomedPane == nil ? .expand : .minimize,
+                        help: zoomedPane == nil ? "Zoom Tab (⇧⌘↩)" : "Exit Zoom (⇧⌘↩)",
+                        isOn: zoomedPane != nil
+                    ) {
+                        activatePane(pane.paneID)
+                        store.toggleTerminalPaneZoom()
+                    }
+                    SidePanelIconButton(
+                        icon: .projectSidebar,
+                        help: "Hide Side Panel (⌘J) — its tabs keep running"
+                    ) {
+                        store.setSidePanelHidden(true)
+                    }
+                }
+            }
+        )
+        #if DEBUG
+        strip.forcedHoverID = Self.hoveredTabForSnapshots
+        #endif
+        return strip
+    }
+
+    private static var snapshotStandIn: ((SessionEntry) -> AnyView)? {
+        #if DEBUG
+        return terminalStandInForSnapshots
+        #else
+        return nil
+        #endif
+    }
+
     // MARK: Recursive tree layout
 
     private static func pathKey(_ path: PaneSplitPath) -> String {
@@ -1061,19 +1219,21 @@ struct TerminalPaneContainer: View {
 
     // MARK: Pane content
 
+    /// `sideTabsOf` marks the side panel's visible tab: its header is the
+    /// group's tab strip instead of a pane title.
     @ViewBuilder
-    private func paneSlot(_ pane: PresentedPane) -> some View {
+    private func paneSlot(_ pane: PresentedPane, sideTabsOf tabsGroup: PaneGroup? = nil) -> some View {
         switch pane.content {
         case let .session(sessionID):
             if let entry = entry(for: sessionID) {
-                sessionPane(pane, entry: entry)
+                sessionPane(pane, entry: entry, tabsGroup: tabsGroup)
             } else {
-                unavailablePane(pane)
+                unavailablePane(pane, tabsGroup: tabsGroup)
             }
         case let .launcher(projectID):
-            launcherPane(pane, projectID: projectID)
+            launcherPane(pane, projectID: projectID, tabsGroup: tabsGroup)
         case let .files(projectID, folderPath):
-            filesPane(pane, projectID: projectID, folderPath: folderPath)
+            filesPane(pane, projectID: projectID, folderPath: folderPath, tabsGroup: tabsGroup)
         }
     }
 
@@ -1085,13 +1245,17 @@ struct TerminalPaneContainer: View {
     /// zoomed panes) provides final geometry; the pane fills it.
     private func sessionPane(
         _ pane: PresentedPane,
-        entry: SessionEntry
+        entry: SessionEntry,
+        tabsGroup: PaneGroup? = nil
     ) -> some View {
         let background = frameBackground(entry)
         return VStack(spacing: 0) {
             // With the window titlebar gone the header is the pane's only
             // chrome — always visible, solo terminals included.
-            paneHeader(pane: pane, entry: entry, title: entry.label, background: background)
+            paneHeader(
+                pane: pane, entry: entry, title: entry.label,
+                background: background, tabsGroup: tabsGroup
+            )
 
             // Session banners are pane-scoped: in a split only the affected
             // pane shows them, painted on its own surface color.
@@ -1103,7 +1267,9 @@ struct TerminalPaneContainer: View {
                 Color(nsColor: background)
                     .opacity(transparency.surfaceOpacity < 1 ? 0 : 1)
                 Group {
-                    if usesRemoteTerminalTransport {
+                    if let standIn = Self.snapshotStandIn {
+                        standIn(entry)
+                    } else if usesRemoteTerminalTransport {
                         RemoteScopeTerminalMount(
                             store: store,
                             session: entry,
@@ -1313,7 +1479,8 @@ struct TerminalPaneContainer: View {
     /// never appears in DurablePaneLayout.
     private func launcherPane(
         _ pane: PresentedPane,
-        projectID: String
+        projectID: String,
+        tabsGroup: PaneGroup? = nil
     ) -> some View {
         let project = store.projectsByID[projectID]
             ?? store.displayProjectsByID[projectID]
@@ -1324,7 +1491,8 @@ struct TerminalPaneContainer: View {
                 pane: pane,
                 entry: nil,
                 title: starting ? "Starting…" : "New pane",
-                background: background
+                background: background,
+                tabsGroup: tabsGroup
             )
             ZStack {
                 Color(nsColor: background)
@@ -1346,7 +1514,8 @@ struct TerminalPaneContainer: View {
                                     projectID: projectID
                                 )
                             }
-                            : nil
+                            : nil,
+                        heading: tabsGroup != nil ? "New tab" : nil
                     )
                 }
             }
@@ -1360,11 +1529,15 @@ struct TerminalPaneContainer: View {
     private func filesPane(
         _ pane: PresentedPane,
         projectID: String,
-        folderPath: String?
+        folderPath: String?,
+        tabsGroup: PaneGroup? = nil
     ) -> some View {
         let background = frameBackground(representative)
         return VStack(spacing: 0) {
-            paneHeader(pane: pane, entry: nil, title: "Files", background: background)
+            paneHeader(
+                pane: pane, entry: nil, title: "Files",
+                background: background, tabsGroup: tabsGroup
+            )
             ZStack {
                 Color(nsColor: background)
                     .opacity(transparency.surfaceOpacity)
@@ -1387,14 +1560,15 @@ struct TerminalPaneContainer: View {
     /// Defensive render-time fallback. A validated group normally supplies
     /// every Session entry, but retaining the slot avoids a geometry jump if
     /// a projection changes during the current render pass.
-    private func unavailablePane(_ pane: PresentedPane) -> some View {
+    private func unavailablePane(_ pane: PresentedPane, tabsGroup: PaneGroup? = nil) -> some View {
         let background = frameBackground(representative)
         return VStack(spacing: 0) {
             paneHeader(
                 pane: pane,
                 entry: nil,
                 title: "Session unavailable",
-                background: background
+                background: background,
+                tabsGroup: tabsGroup
             )
             ZStack {
                 Color(nsColor: background)
@@ -1416,7 +1590,8 @@ struct TerminalPaneContainer: View {
         pane: PresentedPane,
         entry: SessionEntry?,
         title: String,
-        background: NSColor
+        background: NSColor,
+        tabsGroup: PaneGroup? = nil
     ) -> some View {
         ZStack {
             // Chrome strip: matches the pane's translucent canvas alpha.
@@ -1438,6 +1613,12 @@ struct TerminalPaneContainer: View {
                             window.performDrag(with: event)
                         }
                 )
+            if let tabsGroup {
+                sideTabHeader(group: tabsGroup, pane: pane, entry: entry)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 3.5)
+                    .padding(.bottom, 2)
+            } else {
             // flex-1 / auto: the title chip takes the full remaining width
             // (so its hover, rename, and drag surface span the header) and
             // the trailing controls hug their content on the right edge.
@@ -1497,7 +1678,8 @@ struct TerminalPaneContainer: View {
                     // those menu items would be disabled (remote, full group,
                     // launcher already open) and shown only on the active or
                     // hovered pane so a multi-pane split stays uncluttered.
-                    if showsPaneSplitControls(for: pane) {
+                    if showsPaneSplitControls(for: pane)
+                        || (group?.sidePanelHidden == true && pane.paneID == group?.representativePaneID) {
                         if isAuxiliaryRegion {
                             // The panel stacks vertically: one split verb, the
                             // same launcher ⌘D opens, arriving right below THIS
@@ -1512,28 +1694,28 @@ struct TerminalPaneContainer: View {
                                 )
                             }
                             .padding(.trailing, 2)
-                        } else if store.canOpenPaneLauncher() {
-                            PaneSplitButton(
-                                icon: .splitPane,
-                                help: "Split Pane Right (⌘D)",
-                                label: "Split Pane Right"
-                            ) {
-                                store.openPaneLauncher(
-                                    at: .right,
-                                    splitting: pane.isSynthetic ? nil : pane.paneID
-                                )
+                        } else if visibleSideTab == nil {
+                            // The main pane's way into the side panel: show a
+                            // hidden one, else open it with a new-tab picker.
+                            if group?.sidePanelHidden == true {
+                                PaneSplitButton(
+                                    icon: .projectSidebar,
+                                    help: "Show Side Panel (⌘J)",
+                                    label: "Show Side Panel"
+                                ) {
+                                    store.setSidePanelHidden(false)
+                                }
+                                .padding(.trailing, 2)
+                            } else if store.canOpenPaneLauncher() {
+                                PaneSplitButton(
+                                    icon: .splitPane,
+                                    help: "Open Side Panel (⌘D)",
+                                    label: "Open Side Panel"
+                                ) {
+                                    store.openPaneLauncher()
+                                }
+                                .padding(.trailing, 2)
                             }
-                            PaneSplitButton(
-                                icon: .splitPaneDown,
-                                help: "Split Pane Down (⌘⇧D)",
-                                label: "Split Pane Down"
-                            ) {
-                                store.openPaneLauncher(
-                                    at: .down,
-                                    splitting: pane.isSynthetic ? nil : pane.paneID
-                                )
-                            }
-                            .padding(.trailing, 2)
                         }
                     }
 
@@ -1544,11 +1726,12 @@ struct TerminalPaneContainer: View {
             .padding(.horizontal, 8)
             .padding(.top, 3.5)
             .padding(.bottom, 2)
+            }
         }
         .frame(height: Theme.sessionRowHeight + 5.5)
         .background {
             // The chip is the drag handle; the whole header is the sort target.
-            if let entry, let sessionDragController {
+            if tabsGroup == nil, let entry, let sessionDragController {
                 TerminalPaneDragSourceRegistration(
                     controller: sessionDragController,
                     session: entry,
@@ -1776,6 +1959,13 @@ struct TerminalPaneContainer: View {
               group.panes.contains(where: { $0.id == request.paneID }),
               store.terminalPaneFocusRequest == request
         else { return }
+        // A sidebar tile or notification can target a tab that is not the
+        // visible one (or a hidden panel): show it first.
+        if group.isSideTabs,
+           request.paneID != group.representativePaneID,
+           group.sidePanelHidden || group.activeTab?.id != request.paneID {
+            store.revealSideTab(request.paneID)
+        }
         activatePane(request.paneID)
         guard store.consumeTerminalPaneFocus(request) else { return }
 
@@ -1928,7 +2118,19 @@ struct TerminalPaneContainer: View {
             menu.addItem(reload)
         }
 
-        if let group {
+        if let group, group.isSideTabs {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            if pane.paneID != group.representativePaneID {
+                let close = controller.item("Close Tab", appIcon: .paneUnpin) { detachPane(pane) }
+                close.toolTip = "Take this tab out of the side panel. Its session keeps running in the sidebar."
+                menu.addItem(close)
+            }
+            let closePanel = controller.item("Close Side Panel", appIcon: .exit) {
+                store.closeTerminalPaneGroup(group.id)
+            }
+            closePanel.toolTip = "Every tab leaves the side panel and shows on its own again. Nothing is stopped."
+            menu.addItem(closePanel)
+        } else if let group {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             let remove = controller.item("Remove from Split", appIcon: .paneUnpin) { detachPane(pane) }
             remove.toolTip = "Take this pane out of the split. Its session keeps running in the sidebar."
@@ -2118,6 +2320,9 @@ struct TerminalPaneContainer: View {
                             path: path,
                             ratio: Double(drag.ratio)
                         )
+                        if group.isSideTabs, path.components.isEmpty {
+                            store.rememberSidePanelWidth(mainShare: Double(drag.ratio))
+                        }
                     }
                     dividerDrag = nil
                 }

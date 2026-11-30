@@ -655,6 +655,11 @@ final class UnpeelStore: ObservableObject {
     @Published private(set) var availablePresets: [Preset] = []
     /// Set only by `setAvailablePresetsForTesting` (DEBUG builds).
     private var presetsPinnedForTesting = false
+    #if DEBUG
+    /// Set only by `setSessionsForTesting`: disk rescans leave the tree alone.
+    private var sessionsPinnedForTesting = false
+    private var applyingPinnedSessions = false
+    #endif
 
     /// Flat preset display order (preset ids, native UserDefaults overlay).
     /// Empty → app-state.json order. Ids missing from the saved order (new
@@ -6958,6 +6963,9 @@ final class UnpeelStore: ObservableObject {
     /// matters when rows actually changed.
     @discardableResult
     private func rebuildTree(projects: [Project], sessions: [SessionEntry]) -> Bool {
+        #if DEBUG
+        if sessionsPinnedForTesting, !applyingPinnedSessions { return false }
+        #endif
         // A session whose removal is in flight vanishes from the sidebar
         // immediately; the kill/cleanup then runs silently in the background
         // (no dimmed "removing" placeholder row).
@@ -12716,20 +12724,25 @@ final class UnpeelStore: ObservableObject {
         guard let group = paneLayoutState.group(containingSession: shownID) else {
             return true
         }
-        let prospective = group.root.sessionLeaves.count
-            + (group.root.containsLauncher ? 1 : 0)
-        return prospective < PaneLayoutState.maximumSessionLeafCount
-            && !group.root.containsLauncher
+        // An open new-tab picker is simply selected again.
+        if group.root.containsLauncher { return true }
+        return group.root.sessionLeaves.count < PaneLayoutState.maximumSessionLeafCount
     }
 
-    /// Session ▸ Split Pane: add a transient launcher by splitting a pane.
-    /// Defaults to the active pane (falling back to the shown session's pane)
-    /// on the requested edge.
-    func openPaneLauncher(at edge: PaneEdge = .right, splitting paneID: String? = nil) {
+    /// Session ▸ New Side Tab (⌘D), the side panel's +, and the main pane's
+    /// side-panel button: a new-tab picker as the last side-panel tab
+    /// (revealing a hidden panel). A picker that is already open is selected.
+    func openPaneLauncher() {
         guard canOpenPaneLauncher(),
               let shownID = selectedSessionID,
               let shown = displaySessionsByID[shownID]
         else { return }
+
+        if let group = paneLayoutState.group(containingSession: shownID),
+           let launcher = group.panes.first(where: { $0.content.isLauncher }) {
+            selectSideTab(launcher.id)
+            return
+        }
 
         // Remote/workspace rows already carry their effective project; the
         // local override resolution only applies to this instance's tree.
@@ -12742,23 +12755,11 @@ final class UnpeelStore: ObservableObject {
         } else {
             projectID = shown.projectID
         }
-        let targetPaneID = paneID
-            ?? paneLayoutController.activePane?.paneID
-            ?? paneLayoutState.location(ofSession: shownID)?.paneID
+        let isNewGroup = paneLayoutState.group(containingSession: shownID) == nil
         guard let location = mutatePaneLayout({ state -> PaneLocation in
-            if let targetPaneID, state.location(ofPane: targetPaneID) != nil {
-                return try state.insertLauncher(
-                    projectID: projectID,
-                    splitting: targetPaneID,
-                    edge: edge
-                )
-            }
-            return try state.insertLauncher(
-                projectID: projectID,
-                beside: shownID,
-                at: edge
-            )
+            try state.insertLauncherTab(projectID: projectID, beside: shownID)
         }) else { return }
+        if isNewGroup { applyPreferredSidePanelWidth(groupID: location.groupID) }
 
         paneLayoutController.setPendingReveal(
             groupID: location.groupID,
@@ -13232,8 +13233,28 @@ final class UnpeelStore: ObservableObject {
         else { return }
         let fromPaneID = paneLayoutController.activePane?.paneID
             ?? paneLayoutState.location(ofSession: shownID)?.paneID
-        guard let fromPaneID,
-              let neighbor = group.root.spatialNeighbor(
+        guard let fromPaneID else { return }
+        // Side tabs: right of the main pane is the visible tab, left of any
+        // tab is the main pane; a hidden panel has nothing beside main.
+        if group.isSideTabs {
+            let isMain = fromPaneID == group.representativePaneID
+            switch direction {
+            case .right where isMain && !group.sidePanelHidden:
+                if let tab = group.activeTab { selectSideTab(tab.id) }
+            case .left where !isMain:
+                if let main = group.mainPane, let sessionID = main.content.sessionID {
+                    paneLayoutController.clearZoom()
+                    setActiveTerminalPane(groupID: group.id, paneID: main.id, sessionID: sessionID)
+                    paneLayoutController.requestFocus(
+                        groupID: group.id, paneID: main.id, sessionID: sessionID
+                    )
+                }
+            default:
+                break
+            }
+            return
+        }
+        guard let neighbor = group.root.spatialNeighbor(
                   of: fromPaneID, direction: direction
               )
         else { return }
@@ -13277,6 +13298,112 @@ final class UnpeelStore: ObservableObject {
            let promoted = updated.representativeSessionID {
             selectedSessionID = promoted
         }
+    }
+
+    // MARK: Side panel
+
+    /// AppDefaults key for the last side-panel width the user dragged to,
+    /// as the main pane's share; a new side panel opens at it.
+    static let preferredMainShareKey = "panes.sidePanel.mainShare"
+
+    private func applyPreferredSidePanelWidth(groupID: String) {
+        let stored = AppDefaults.shared.double(forKey: Self.preferredMainShareKey)
+        guard stored > 0 else { return }
+        _ = mutatePaneLayout { state in
+            try state.resizeSplit(in: groupID, at: PaneSplitPath(), ratio: stored)
+        }
+    }
+
+    /// The shown main pane + side tabs group, if any.
+    var shownSideTabsGroup: PaneGroup? {
+        guard !settingsVisible, !recentActivityVisible,
+              let shownID = selectedSessionID,
+              let group = validatedPaneGroup(containingSession: shownID),
+              group.isSideTabs
+        else { return nil }
+        return group
+    }
+
+    /// Make a tab the visible one (revealing the panel) without moving
+    /// focus: a focus request for a hidden tab lands here first.
+    func revealSideTab(_ paneID: String) {
+        _ = mutatePaneLayout { try $0.selectTab(paneID) }
+    }
+
+    /// Clicking a tab selects it (durably) and focuses its terminal.
+    func selectSideTab(_ paneID: String) {
+        guard let location = paneLayoutState.location(ofPane: paneID),
+              mutatePaneLayout({ try $0.selectTab(paneID) }) != nil
+        else { return }
+        if let zoomed = paneLayoutController.zoomedPane, zoomed.paneID != paneID {
+            paneLayoutController.clearZoom()
+        }
+        let sessionID = paneLayoutState.pane(id: paneID)?.content.sessionID
+        setActiveTerminalPane(
+            groupID: location.groupID, paneID: paneID, sessionID: sessionID
+        )
+        if let sessionID {
+            paneLayoutController.requestFocus(
+                groupID: location.groupID, paneID: paneID, sessionID: sessionID
+            )
+        }
+    }
+
+    /// ⌃Tab / ⌃⇧Tab: the next or previous side-panel tab, wrapping.
+    func selectAdjacentSideTab(_ offset: Int) {
+        guard let group = shownSideTabsGroup else { return }
+        let tabs = group.tabs
+        guard !tabs.isEmpty,
+              let current = group.activeTab,
+              let index = tabs.firstIndex(where: { $0.id == current.id })
+        else { return }
+        let next = tabs[((index + offset) % tabs.count + tabs.count) % tabs.count]
+        selectSideTab(next.id)
+    }
+
+    var canSelectAdjacentSideTab: Bool {
+        (shownSideTabsGroup?.tabs.count ?? 0) > 1
+    }
+
+    /// Hide or show the side panel. Its tabs keep running; hiding moves
+    /// keyboard focus to the main pane.
+    func setSidePanelHidden(_ hidden: Bool) {
+        guard let group = shownSideTabsGroup, group.sidePanelHidden != hidden else { return }
+        _ = mutatePaneLayout { try $0.setSidePanelHidden(hidden, groupID: group.id) }
+        if hidden {
+            if let zoomed = paneLayoutController.zoomedPane,
+               zoomed.groupID == group.id {
+                paneLayoutController.clearZoom()
+            }
+            if let main = group.mainPane, let sessionID = main.content.sessionID {
+                setActiveTerminalPane(groupID: group.id, paneID: main.id, sessionID: sessionID)
+                paneLayoutController.requestFocus(
+                    groupID: group.id, paneID: main.id, sessionID: sessionID
+                )
+            }
+        } else if let tab = group.activeTab {
+            selectSideTab(tab.id)
+        }
+    }
+
+    func toggleSidePanel() {
+        guard let group = shownSideTabsGroup else {
+            openPaneLauncher()
+            return
+        }
+        setSidePanelHidden(!group.sidePanelHidden)
+    }
+
+    /// Show/Hide Side Panel applies to a shown group; with none it opens one.
+    var canToggleSidePanel: Bool {
+        shownSideTabsGroup != nil || canOpenPaneLauncher()
+    }
+
+    /// The divider was dragged: remember the width for the next panel.
+    func rememberSidePanelWidth(mainShare: Double) {
+        AppDefaults.shared.set(
+            PaneSplit.clampedRatio(mainShare), forKey: Self.preferredMainShareKey
+        )
     }
 
     func closeTerminalPaneGroup(_ groupID: String) {
@@ -16284,6 +16411,20 @@ extension UnpeelStore {
     func setAvailablePresetsForTesting(_ presets: [Preset]) {
         presetsPinnedForTesting = true
         availablePresets = PluginPresetFilter().visiblePresets(presets)
+    }
+
+    /// Tests and offscreen previews only: show these projects and Sessions
+    /// (as if a scan found them) and select one. Pins them against rescans.
+    func setSessionsForTesting(
+        projects: [Project],
+        sessions: [SessionEntry],
+        selectedSessionID: String?
+    ) {
+        sessionsPinnedForTesting = true
+        applyingPinnedSessions = true
+        _ = rebuildTree(projects: projects, sessions: sessions)
+        applyingPinnedSessions = false
+        self.selectedSessionID = selectedSessionID
     }
     #endif
 
