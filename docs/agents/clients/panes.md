@@ -252,8 +252,39 @@ relaunch and no blank frame. The tab is keyed by its pane id, so binding a
 picker to its new Session never remounts the panel.
 
 A new tab is the compact `SessionLauncherView` titled "New tab": Terminal,
-Files (when the scope's folders are on this Mac) and the Agent menu; Plugin
-presets stay hidden as everywhere else. Choosing one binds that tab.
+Files (when the scope's folders are on this Mac), Side chat and the Agent
+menu; Plugin presets stay hidden as everywhere else. Choosing one binds that
+tab.
+
+**Side chat** (`SideChat.swift`) starts an agent in the new tab to ask
+questions or make follow-up requests about the main Session. The tile shows
+only in the side panel's picker, where a main Session exists, never on the
+full-page launcher. It uses the main Session's own agent preset when that
+preset is still enabled, otherwise the first enabled agent; with no agent at
+all the tile is disabled ("Add an agent in Settings ▸ Agents"). The launch is
+the ordinary pane launch (`session.create` with the preset id, so the Host
+runs the stored command exactly as typed, in every scope); the tab is then
+renamed "Side chat · ‹main title›" through the normal rename, so the user can
+rename it again. The starter prompt is input after launch, never part of the
+command or any provider config:
+
+> This is a side chat about the Unpeel session "‹main title›" (session id
+> ‹id›). I'll use it for questions and follow-up requests about that
+> session. When I ask about it, read it with the Unpeel sessions tools (for
+> example read its screen or transcript). Don't type into that session or
+> change anything in it unless I ask you to.
+
+It is sent once the Host reports the agent ready: activity `idle` or `done`
+whose `activitySource` is `program`, `hooks` or `screen` (re-checked on every
+Host snapshot; a fresh row with no report yet is not ready). It is pasted
+into the tab's own terminal surface exactly like ⌘V — Ghostty adds the
+bracketed-paste markers when the agent enabled them; locally the bytes go to
+the attached PTY, on a paired or SSH Host through `session.input.write` —
+then Return follows 0.2 s later. If the agent is not ready within 30 s the
+prompt is pasted without Return and the tab shows "Side chat prompt is ready
+— press Return to send" (it clears once the agent starts working); a
+blocked agent (a trust or select menu) is never typed into. Writes from the
+side chat into the main Session still follow Settings ▸ Permissions.
 Closing the last tab dissolves the group (the panel disappears); hiding
 keeps the tabs and their Sessions in the group. The main header shows
 **Open Side Panel** (⌘D) when there is no panel, or **Show Side Panel**
