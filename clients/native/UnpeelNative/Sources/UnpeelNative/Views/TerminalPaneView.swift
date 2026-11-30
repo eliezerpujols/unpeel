@@ -1605,8 +1605,9 @@ struct TerminalPaneContainer: View {
                 request.sessionID, text: request.text, submit: request.submit
             )
         } else {
-            pasted = cache.existingPane(for: request.sessionID)?
-                .pasteText(request.text, submit: request.submit) ?? false
+            pasted = cache.existingPane(for: request.sessionID).map {
+                SideChatInput.deliver(request.text, submit: request.submit, to: $0)
+            } ?? false
         }
         if pasted {
             store.completeSideChatPaste(request)

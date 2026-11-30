@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 import UnpeelShared
@@ -151,5 +152,72 @@ final class SideChatTests: XCTestCase {
         let terminal = UnpeelStore.paneLaunchArguments(for: .newTerminal)
         XCTAssertNil(terminal.presetID)
         XCTAssertEqual(terminal.command, Preset.newTerminal.command)
+    }
+
+    // MARK: Input, never the pasteboard
+
+    private final class FakeInput: SideChatInputTarget {
+        var events: [String] = []
+        var ready = true
+        func writeSideChatText(_ text: String) -> Bool {
+            guard ready else { return false }
+            events.append("text:\(text)")
+            return true
+        }
+        func writeSideChatReturn() { events.append("return") }
+    }
+
+    func testDeliveryWritesTheSessionInputThenReturnAndNeverTouchesThePasteboard() {
+        let pasteboard = NSPasteboard.general.changeCount
+        let input = FakeInput()
+        XCTAssertTrue(SideChatInput.deliver("hello", submit: true, to: input, delay: 0.05))
+        // Return is not sent with the text: it follows after the delay.
+        XCTAssertEqual(input.events, ["text:hello"])
+        let returned = expectation(description: "return")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { returned.fulfill() }
+        wait(for: [returned], timeout: 2)
+        XCTAssertEqual(input.events, ["text:hello", "return"])
+
+        // Timeout path: text only, no Return.
+        let quiet = FakeInput()
+        XCTAssertTrue(SideChatInput.deliver("hello", submit: false, to: quiet, delay: 0.01))
+        let settled = expectation(description: "settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { settled.fulfill() }
+        wait(for: [settled], timeout: 2)
+        XCTAssertEqual(quiet.events, ["text:hello"])
+
+        // A surface that is not ready writes nothing (the pane retries).
+        let notReady = FakeInput()
+        notReady.ready = false
+        XCTAssertFalse(SideChatInput.deliver("hello", submit: true, to: notReady, delay: 0.01))
+        XCTAssertTrue(notReady.events.isEmpty)
+
+        XCTAssertEqual(NSPasteboard.general.changeCount, pasteboard)
+    }
+
+    /// The real targets write through `ghostty_surface_text` / the input
+    /// relay. Guard their source so a future edit cannot route the prompt
+    /// through the clipboard again.
+    func testSideChatInputCodeHasNoPasteboardPath() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/UnpeelNative")
+        let bridge = try String(contentsOf: sources.appendingPathComponent("GhosttyBridge.swift"), encoding: .utf8)
+        let marker = try XCTUnwrap(bridge.range(of: "// MARK: - Side chat prompt input"))
+        let targets = String(bridge[marker.lowerBound...])
+        let sideChat = try String(contentsOf: sources.appendingPathComponent("SideChat.swift"), encoding: .utf8)
+        for code in [targets, sideChat] {
+            for banned in ["NSPasteboard", "clipboardPaste", "paste_from_clipboard"] {
+                XCTAssertFalse(
+                    code.components(separatedBy: "\n").contains { line in
+                        !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+                            && !line.trimmingCharacters(in: .whitespaces).hasPrefix("///")
+                            && line.contains(banned)
+                    },
+                    banned
+                )
+            }
+        }
+        XCTAssertTrue(targets.contains("sendText(text)"))
     }
 }

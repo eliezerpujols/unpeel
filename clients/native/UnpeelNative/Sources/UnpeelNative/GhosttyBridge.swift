@@ -986,20 +986,6 @@ final class GhosttyTerminalPane: NSView {
         }
     }
 
-    /// Side chat prompt: paste `text` the way ⌘V does (Ghostty adds the
-    /// bracketed-paste markers when the program asked for them), then press
-    /// Return after a short gap when `submit`. False when no surface yet.
-    @discardableResult
-    func pasteText(_ text: String, submit: Bool) -> Bool {
-        guard let surface, Self.clipboardPaste(into: surface, text: text) else { return false }
-        if submit {
-            DispatchQueue.main.asyncAfter(deadline: .now() + SideChat.submitDelay) { [weak self] in
-                self?.pressReturn()
-            }
-        }
-        return true
-    }
-
     /// Injects text into the surface as if typed (used by the self-test).
     @discardableResult
     func sendText(_ text: String) -> Bool {
@@ -2310,22 +2296,6 @@ final class RemoteGhosttyTerminalPane: NSView {
         return true
     }
 
-    /// Side chat prompt on a Host-managed surface: the same paste as a
-    /// drop, its bytes riding the input relay (`session.input.write`), then
-    /// a Return byte after a short gap when `submit`.
-    @discardableResult
-    func pasteText(_ text: String, submit: Bool) -> Bool {
-        guard let surface, GhosttyTerminalPane.clipboardPaste(into: surface, text: text) else {
-            return false
-        }
-        if submit {
-            DispatchQueue.main.asyncAfter(deadline: .now() + SideChat.submitDelay) { [weak self] in
-                self?.callbackRelay.sendInput(Data("\r".utf8))
-            }
-        }
-        return true
-    }
-
     /// Same paste-don't-type rule as the local surface: Ghostty wraps the
     /// bracketed-paste markers per the app's mode and the HOST_MANAGED
     /// surface routes the bytes through the input relay to the Host.
@@ -2749,5 +2719,32 @@ final class RemoteGhosttyPaneCache {
         DispatchQueue.main.async {
             pane.removeFromSuperview()
         }
+    }
+}
+
+// MARK: - Side chat prompt input
+
+/// `ghostty_surface_text` writes straight to the session input — the
+/// attached PTY locally — and adds the bracketed-paste markers only while
+/// the program has mode 2004 on. No pasteboard involved.
+extension GhosttyTerminalPane: SideChatInputTarget {
+    func writeSideChatText(_ text: String) -> Bool {
+        sendText(text)
+    }
+
+    func writeSideChatReturn() {
+        pressReturn()
+    }
+}
+
+/// Host-managed surface: the same text call; its bytes leave through the
+/// input relay as `session.input.write`.
+extension RemoteGhosttyTerminalPane: SideChatInputTarget {
+    func writeSideChatText(_ text: String) -> Bool {
+        surface?.sendText(text) ?? false
+    }
+
+    func writeSideChatReturn() {
+        callbackRelay.sendInput(Data("\r".utf8))
     }
 }

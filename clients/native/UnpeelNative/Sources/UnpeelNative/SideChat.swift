@@ -148,3 +148,34 @@ struct SideChatDeliveries: Equatable {
         notes.remove(sessionID)
     }
 }
+
+/// Where a side chat prompt is written: a terminal surface's session input.
+@MainActor
+protocol SideChatInputTarget: AnyObject {
+    /// Text into the session input, bracketed only if the program enabled
+    /// bracketed paste. False when the surface is not ready.
+    func writeSideChatText(_ text: String) -> Bool
+    func writeSideChatReturn()
+}
+
+/// Writes the prompt straight to the session input — never through the
+/// pasteboard (clipboard managers would record it, and a copy made in that
+/// moment would be lost) — then Return after `SideChat.submitDelay`.
+@MainActor
+enum SideChatInput {
+    @discardableResult
+    static func deliver(
+        _ text: String,
+        submit: Bool,
+        to target: SideChatInputTarget,
+        delay: TimeInterval = SideChat.submitDelay
+    ) -> Bool {
+        guard target.writeSideChatText(text) else { return false }
+        if submit {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak target] in
+                target?.writeSideChatReturn()
+            }
+        }
+        return true
+    }
+}

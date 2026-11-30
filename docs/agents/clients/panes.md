@@ -276,12 +276,15 @@ command or any provider config:
 
 It is sent once the Host reports the agent ready: activity `idle` or `done`
 whose `activitySource` is `program`, `hooks` or `screen` (re-checked on every
-Host snapshot; a fresh row with no report yet is not ready). It is pasted
-into the tab's own terminal surface exactly like ⌘V — Ghostty adds the
-bracketed-paste markers when the agent enabled them; locally the bytes go to
-the attached PTY, on a paired or SSH Host through `session.input.write` —
-then Return follows 0.2 s later. If the agent is not ready within 30 s the
-prompt is pasted without Return and the tab shows "Side chat prompt is ready
+Host snapshot; a fresh row with no report yet is not ready). It is written
+straight to the tab's session input through its terminal surface
+(`ghostty_surface_text`, `SideChatInput`), which adds the bracketed-paste
+markers (`ESC[200~` … `ESC[201~`) only while the agent has bracketed paste
+(mode 2004) on and sends plain text otherwise; locally the bytes go to the
+attached PTY, on a paired or SSH Host through `session.input.write`. The
+pasteboard is never used, so clipboard managers never record the prompt and a
+copy made meanwhile is never clobbered. Return follows 0.2 s later. If the
+agent is not ready within 30 s the prompt is written without Return and the tab shows "Side chat prompt is ready
 — press Return to send" (it clears once the agent starts working); a
 blocked agent (a trust or select menu) is never typed into. Writes from the
 side chat into the main Session still follow Settings ▸ Permissions.

@@ -1126,7 +1126,7 @@ final class RemoteHostRuntime: ObservableObject {
               let key = paneKey(for: sessionID),
               let pane = paneCache.existingPane(for: key)
         else { return false }
-        return pane.pasteText(text, submit: submit)
+        return SideChatInput.deliver(text, submit: submit, to: pane)
     }
 
     /// Explicit effect seams are useful to non-pane controls and keep every
