@@ -85,7 +85,7 @@ final class PaneLayoutController: ObservableObject {
             FilesPanePersistence.url(nextTo: fileURL),
             windowID: windowID,
             scopeID: scopeID
-        ))
+        )).normalizingSideTabs()
         state = restored
         inMemoryStates[scopeID] = restored
         sidebarProjection = Self.loadStorage(from: fileURL)?
@@ -116,6 +116,9 @@ final class PaneLayoutController: ObservableObject {
     ) rethrows -> T {
         var candidate = state
         let result = try body(&candidate)
+        // The Mac app shows only main + side tabs: any generic operation's
+        // result (and any legacy shape) lands in that normal form.
+        candidate.normalizeSideTabs()
         guard candidate != state else { return result }
 
         persist(candidate)
@@ -144,7 +147,7 @@ final class PaneLayoutController: ObservableObject {
             FilesPanePersistence.url(nextTo: fileURL),
             windowID: windowID,
             scopeID: scopeID
-        ))
+        )).normalizingSideTabs()
         let liveDurable = DurablePaneLayout(state: state)
         let diskDurable = DurablePaneLayout(state: disk)
         guard liveDurable != diskDurable else {
@@ -172,7 +175,7 @@ final class PaneLayoutController: ObservableObject {
             FilesPanePersistence.url(nextTo: fileURL),
             windowID: windowID,
             scopeID: scopeID
-        ))
+        )).normalizingSideTabs()
         inMemoryStates[scopeID] = restored
         if state != restored {
             state = restored
@@ -195,7 +198,7 @@ final class PaneLayoutController: ObservableObject {
             FilesPanePersistence.url(nextTo: fileURL),
             windowID: windowID,
             scopeID: scopeID
-        ))
+        )).normalizingSideTabs()
     }
 
     func setDropTarget(_ target: PaneDropTarget?) {
@@ -427,5 +430,14 @@ final class PaneLayoutController: ObservableObject {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]))
             .flatMap(\.contentModificationDate)?
             .timeIntervalSince1970
+    }
+}
+
+extension PaneLayoutState {
+    /// `normalizeSideTabs()` as a value: what every load path adopts.
+    func normalizingSideTabs() -> PaneLayoutState {
+        var state = self
+        state.normalizeSideTabs()
+        return state
     }
 }

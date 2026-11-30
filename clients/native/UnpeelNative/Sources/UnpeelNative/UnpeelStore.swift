@@ -13076,11 +13076,16 @@ final class UnpeelStore: ObservableObject {
         )?.content.sessionID != nil
             ? group.representativePaneID
             : sessionLeaves[0].id
-        return PaneGroup(
+        let validated = PaneGroup(
             id: group.id,
             representativePaneID: representativePaneID,
-            root: root
+            root: root,
+            activeTabPaneID: group.activeTabPaneID,
+            sidePanelHidden: group.sidePanelHidden
         )
+        return validated.isSideTabs
+            ? validated.normalizedToSideTabs(mainShare: group.mainShare)
+            : validated
     }
 
     func isPaneGroupRepresentative(_ sessionID: String) -> Bool {

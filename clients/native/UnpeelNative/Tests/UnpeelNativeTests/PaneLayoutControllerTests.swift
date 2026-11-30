@@ -52,9 +52,11 @@ final class PaneLayoutControllerTests: XCTestCase {
         controller.switchScope(to: "host:studio")
         XCTAssertTrue(controller.state.groups.isEmpty)
         let remote = try controller.mutate { state in
+            // The Mac app normalizes every group to main + side tabs, so the
+            // scopes differ by membership, not by side.
             try state.createGroup(
                 representativeSessionID: "same-representative",
-                adding: "same-member",
+                adding: "remote-member",
                 at: .left
             )
         }
@@ -70,7 +72,7 @@ final class PaneLayoutControllerTests: XCTestCase {
         XCTAssertEqual(controller.state.groups.first?.id, remote.groupID)
         XCTAssertEqual(
             controller.state.groups.first?.sessionIDs,
-            ["same-member", "same-representative"]
+            ["same-representative", "remote-member"]
         )
     }
 
@@ -93,7 +95,7 @@ final class PaneLayoutControllerTests: XCTestCase {
         try detached.mutate { state in
             try state.createGroup(
                 representativeSessionID: "shared-a",
-                adding: "shared-b",
+                adding: "detached-b",
                 at: .left
             )
         }
@@ -109,7 +111,7 @@ final class PaneLayoutControllerTests: XCTestCase {
         )
         XCTAssertEqual(
             reloadedDetached.state.groups.first?.sessionIDs,
-            ["shared-b", "shared-a"]
+            ["shared-a", "detached-b"]
         )
     }
 

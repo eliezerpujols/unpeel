@@ -175,6 +175,31 @@ final class PaneLayoutOperationsConformanceTests: XCTestCase {
             state.reconcile(eligibleSessionIDs: Set(
                 operation["eligibleSessionIDs"] as? [String] ?? []
             ))
+        case "normalizeSideTabs":
+            state.normalizeSideTabs()
+        case "insertTab":
+            try state.insertTab(
+                operation["sessionID"] as? String ?? "",
+                beside: operation["besideSessionID"] as? String ?? "",
+                newGroupID: operation["newGroupID"] as? String,
+                newRepresentativePaneID: operation["newRepresentativePaneID"] as? String,
+                newPaneID: operation["newPaneID"] as? String
+            )
+        case "insertLauncherTab":
+            try state.insertLauncherTab(
+                projectID: operation["projectID"] as? String ?? "",
+                beside: operation["besideSessionID"] as? String ?? "",
+                newGroupID: operation["newGroupID"] as? String,
+                newRepresentativePaneID: operation["newRepresentativePaneID"] as? String,
+                newPaneID: operation["newPaneID"] as? String
+            )
+        case "selectTab":
+            try state.selectTab(operation["paneID"] as? String ?? "")
+        case "setSidePanelHidden":
+            try state.setSidePanelHidden(
+                operation["hidden"] as? Bool ?? false,
+                groupID: operation["groupID"] as? String ?? ""
+            )
         case "focusNeighbor":
             let neighbor = state.spatialNeighbor(
                 ofPane: operation["paneID"] as? String ?? "",
@@ -207,6 +232,7 @@ final class PaneLayoutOperationsConformanceTests: XCTestCase {
         case .paneIsNotLauncher: return "paneIsNotLauncher"
         case .panesBelongToDifferentGroups: return "panesBelongToDifferentGroups"
         case .invalidRatio: return "invalidRatio"
+        case .paneIsNotTab: return "paneIsNotTab"
         }
     }
 
@@ -222,6 +248,16 @@ final class PaneLayoutOperationsConformanceTests: XCTestCase {
                 actualGroup.representativePaneID,
                 expectedGroup.representativePaneID,
                 "\(caseID): representative"
+            )
+            XCTAssertEqual(
+                actualGroup.activeTabPaneID,
+                expectedGroup.activeTabPaneID,
+                "\(caseID): activeTabPaneID"
+            )
+            XCTAssertEqual(
+                actualGroup.sidePanelHidden,
+                expectedGroup.sidePanelHidden,
+                "\(caseID): sidePanelHidden"
             )
             assertNodesEqual(
                 actualGroup.root, expectedGroup.root,

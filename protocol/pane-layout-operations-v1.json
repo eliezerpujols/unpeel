@@ -4,6 +4,9 @@
     "Shared pane-layout operation conformance cases. The Swift PaneLayoutState and the TUI's panes module both run every case; the fixture is the normative contract for the recursive split-tree model.",
     "A layout is the durable projection: { version, groups: [{ id, representativePaneID, root }] }. A node is { pane: { id, sessionID } } or { split: { direction: horizontal|vertical, ratio, left, right } }.",
     "Additive since 2026-09-06: a layout may carry sidebar: { sessionIDs: [...], besideSessionID } — the project sidebar's members and the main-area Session the panel is displayed beside (arrangement, never focus). Absent when the panel is hidden or from older Controllers; readers ignore it for every operation below. The Host's pane context reports besideSessionID as a member's left neighbor, and the lone member as the beside Session's right neighbor when it has no split neighbor there.",
+    "Additive since 2026-11-29 (side tabs): a group may carry activeTabPaneID (and sidePanelHidden: true, omitted when false). A group with activeTabPaneID is a side-tabs group: its root is split(horizontal, mainShare, pane(main = representativePaneID), tabChain), where tabChain over tabs t1..tn is pane(tn) for n = 1, else split(horizontal, 1/n, pane(t1), tabChain(t2..tn)). activeTabPaneID always names a tab, never the main pane. Older readers ignore both fields and see the tabs as plain columns; the layout stays version 2.",
+    "normalizeSideTabs (the read migration the Mac app applies to every group, idempotent): main = the root's left leaf when the group is already side-tabs and that leaf holds a Session, else the representative Session leaf. Tabs = every other leaf, in preorder for an existing side-tabs group and in reading order (slot top, then left, in the focusNeighbor grid subdivision; preorder breaks ties) when migrating a free-form tree. mainShare = the root ratio when main already is the left child of a horizontal root, else 0.5. The selection survives when it is still a tab, else the first tab. The durable projection re-normalizes after stripping launcher/Files leaves; a stripped selection falls back to the nearest surviving tab before it, else the first.",
+    "Side-tabs operations: insertTab / insertLauncherTab { sessionID | projectID, besideSessionID } append the last tab of the group holding besideSessionID (normalizing a free-form group first) or create main + one tab; the new tab is selected and the panel revealed; capacity and the one-launcher rule are unchanged, and insertLauncherTab snapshots the pre-insert tree like insertLauncher. selectTab { paneID } selects and reveals (error paneIsNotTab for the main pane or a free-form group). setSidePanelHidden { groupID, hidden }. Every generic operation on a side-tabs group re-normalizes it afterwards, keeping the pre-operation main share (resizeSplit excepted: it sets the share). detachPane of the selected tab selects its right neighbor, else its left; any other lost selection falls back to the first tab. Close Side Panel is closeGroup.",
     "Coordinates: (0,0) is top-left, x grows right, y grows down. A horizontal split lays left|right; a vertical split lays top/bottom with the LEFT child on top. Ratio is the left/top child's share, clamped to [0.1, 0.9] at construction, resize, migration, and restore.",
     "version 1 initials use the flat shape { id, representativePaneID, panes: [{ id, sessionID, fraction }] } and exercise the read migration: panes fold right-leaning, node(i) = split(horizontal, clamp(f_i / (f_i + ... + f_n)), leaf(p_i), node(i+1)). Divide, then clamp. Readers must also accept the legacy Rust key spellings representativePaneId / sessionId for version 1 only.",
     "Leaf order is preorder (left-first) traversal. It drives representative promotion, cap trimming, and expectLiveLeaves ordering. The session-leaf cap is 8; canonicalize trims trailing preorder leaves.",
@@ -2031,6 +2034,1499 @@
         { "op": "focusNeighbor", "paneID": "00000000-0000-4000-8000-000000000003", "direction": "left" }
       ],
       "expect": { "focusPaneID": "00000000-0000-4000-8000-000000000001" }
+    },
+    {
+      "id": "sidetabs.migrate.vertical",
+      "description": "A legacy down split becomes main (the representative) + one tab; a non-horizontal root resets the main share to 0.5.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "vertical",
+                "ratio": 0.6,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [{ "op": "normalizeSideTabs" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.migrate.grid-2x2",
+      "description": "A 2x2 grid becomes main + three tabs in reading order (row by row), not preorder.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": {
+                  "split": {
+                    "direction": "vertical",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                },
+                "right": {
+                  "split": {
+                    "direction": "vertical",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [{ "op": "normalizeSideTabs" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.3333333333333333,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": {
+                        "split": {
+                          "direction": "horizontal",
+                          "ratio": 0.5,
+                          "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                          "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.migrate.eight-leaf",
+      "description": "An 8-leaf mixed tree keeps every Session: main + seven tabs in reading order, equal-share chain.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "vertical",
+                "ratio": 0.5,
+                "left": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                      }
+                    }
+                  }
+                },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": {
+                      "split": {
+                        "direction": "vertical",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000005", "sessionID": "s5" } }
+                      }
+                    },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000006", "sessionID": "s6" } },
+                        "right": {
+                          "split": {
+                            "direction": "vertical",
+                            "ratio": 0.5,
+                            "left": { "pane": { "id": "00000000-0000-4000-8000-000000000007", "sessionID": "s7" } },
+                            "right": { "pane": { "id": "00000000-0000-4000-8000-000000000008", "sessionID": "s8" } }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [{ "op": "normalizeSideTabs" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.14285714285714285,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": {
+                        "split": {
+                          "direction": "horizontal",
+                          "ratio": 0.16666666666666666,
+                          "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                          "right": {
+                            "split": {
+                              "direction": "horizontal",
+                              "ratio": 0.2,
+                              "left": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } },
+                              "right": {
+                                "split": {
+                                  "direction": "horizontal",
+                                  "ratio": 0.25,
+                                  "left": {
+                                    "pane": { "id": "00000000-0000-4000-8000-000000000006", "sessionID": "s6" }
+                                  },
+                                  "right": {
+                                    "split": {
+                                      "direction": "horizontal",
+                                      "ratio": 0.3333333333333333,
+                                      "left": {
+                                        "pane": { "id": "00000000-0000-4000-8000-000000000007", "sessionID": "s7" }
+                                      },
+                                      "right": {
+                                        "split": {
+                                          "direction": "horizontal",
+                                          "ratio": 0.5,
+                                          "left": {
+                                            "pane": {
+                                              "id": "00000000-0000-4000-8000-000000000005",
+                                              "sessionID": "s5"
+                                            }
+                                          },
+                                          "right": {
+                                            "pane": {
+                                              "id": "00000000-0000-4000-8000-000000000008",
+                                              "sessionID": "s8"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.migrate.representative-not-left",
+      "description": "Main is the representative even when it is not the leftmost leaf.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000002",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.7,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [{ "op": "normalizeSideTabs" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000002",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                  "right": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.migrate.keeps-main-share",
+      "description": "A horizontal root whose left child is the main leaf keeps its ratio as the main share.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.65,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "vertical",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [{ "op": "normalizeSideTabs" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.65,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.normalize.idempotent",
+      "description": "Normalizing a side-tabs layout changes nothing.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.6,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+          }
+        ]
+      },
+      "operations": [{ "op": "normalizeSideTabs" }, { "op": "normalizeSideTabs" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.6,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.restore.active-must-be-a-tab",
+      "description": "On restore an activeTabPaneID that names the main pane (or no leaf) falls back to the first tab.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "operations": [],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.insertTab.creates-group",
+      "description": "insertTab beside a solo Session makes main + one selected tab.",
+      "initial": { "version": 2, "groups": [] },
+      "operations": [
+        {
+          "op": "insertTab",
+          "sessionID": "s2",
+          "besideSessionID": "s1",
+          "newGroupID": "22222222-0000-4000-8000-000000000001",
+          "newRepresentativePaneID": "00000000-0000-4000-8000-000000000001",
+          "newPaneID": "00000000-0000-4000-8000-000000000002"
+        }
+      ],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.insertTab.appends-and-selects",
+      "description": "insertTab appends the last tab, selects it, reveals a hidden panel, and keeps the main share.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.6,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002",
+            "sidePanelHidden": true
+          }
+        ]
+      },
+      "operations": [
+        {
+          "op": "insertTab",
+          "sessionID": "s3",
+          "besideSessionID": "s2",
+          "newPaneID": "00000000-0000-4000-8000-000000000003"
+        }
+      ],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.6,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.insertTab.capacity",
+      "description": "A group holds at most 8 Sessions: main + 7 tabs.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.14285714285714285,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.16666666666666666,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                        "right": {
+                          "split": {
+                            "direction": "horizontal",
+                            "ratio": 0.2,
+                            "left": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } },
+                            "right": {
+                              "split": {
+                                "direction": "horizontal",
+                                "ratio": 0.25,
+                                "left": {
+                                  "pane": { "id": "00000000-0000-4000-8000-000000000005", "sessionID": "s5" }
+                                },
+                                "right": {
+                                  "split": {
+                                    "direction": "horizontal",
+                                    "ratio": 0.3333333333333333,
+                                    "left": {
+                                      "pane": { "id": "00000000-0000-4000-8000-000000000006", "sessionID": "s6" }
+                                    },
+                                    "right": {
+                                      "split": {
+                                        "direction": "horizontal",
+                                        "ratio": 0.5,
+                                        "left": {
+                                          "pane": { "id": "00000000-0000-4000-8000-000000000007", "sessionID": "s7" }
+                                        },
+                                        "right": {
+                                          "pane": { "id": "00000000-0000-4000-8000-000000000008", "sessionID": "s8" }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [
+        {
+          "op": "insertTab",
+          "sessionID": "s9",
+          "besideSessionID": "s1",
+          "newPaneID": "00000000-0000-4000-8000-000000000009"
+        }
+      ],
+      "expect": { "error": "capacityReached" }
+    },
+    {
+      "id": "sidetabs.selectTab.persists",
+      "description": "selectTab records the visible tab durably.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [{ "op": "selectTab", "paneID": "00000000-0000-4000-8000-000000000003" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.selectTab.main-is-not-a-tab",
+      "description": "The main pane is never a tab.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [{ "op": "selectTab", "paneID": "00000000-0000-4000-8000-000000000001" }],
+      "expect": { "error": "paneIsNotTab" }
+    },
+    {
+      "id": "sidetabs.closeTab.selects-right-neighbor",
+      "description": "Closing the selected tab (detachPane) selects the tab to its right; the main share stays.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.6,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.3333333333333333,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+          }
+        ]
+      },
+      "operations": [{ "op": "detachPane", "paneID": "00000000-0000-4000-8000-000000000003" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.6,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000004"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.closeTab.last-position-selects-left",
+      "description": "Closing the selected rightmost tab selects the tab to its left.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.3333333333333333,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000004"
+          }
+        ]
+      },
+      "operations": [{ "op": "detachPane", "paneID": "00000000-0000-4000-8000-000000000004" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.closeTab.unselected-keeps-selection",
+      "description": "Closing another tab keeps the selection.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.3333333333333333,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000004"
+          }
+        ]
+      },
+      "operations": [{ "op": "detachPane", "paneID": "00000000-0000-4000-8000-000000000002" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000004"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.closeTab.last-tab-dissolves",
+      "description": "Closing the last tab leaves one Session: the group dissolves (the panel hides, nothing stops).",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [{ "op": "detachPane", "paneID": "00000000-0000-4000-8000-000000000002" }],
+      "expect": { "layout": { "version": 2, "groups": [] } }
+    },
+    {
+      "id": "sidetabs.closeSidePanel",
+      "description": "Close Side Panel is closeGroup: every tab leaves, every Session is released.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [{ "op": "closeGroup", "groupID": "22222222-0000-4000-8000-000000000001" }],
+      "expect": { "layout": { "version": 2, "groups": [] } }
+    },
+    {
+      "id": "sidetabs.detachMain.promotes-first-tab",
+      "description": "Removing the main pane promotes the first tab to main and keeps the main share.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.6,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.3333333333333333,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+          }
+        ]
+      },
+      "operations": [{ "op": "detachPane", "paneID": "00000000-0000-4000-8000-000000000001" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000002",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.6,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.hide.persists",
+      "description": "setSidePanelHidden collapses the panel durably; selectTab reveals it.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [{ "op": "setSidePanelHidden", "groupID": "22222222-0000-4000-8000-000000000001", "hidden": true }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002",
+              "sidePanelHidden": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.hide.selectTab-reveals",
+      "description": "selectTab reveals a hidden panel.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002",
+            "sidePanelHidden": true
+          }
+        ]
+      },
+      "operations": [{ "op": "selectTab", "paneID": "00000000-0000-4000-8000-000000000003" }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.launcherTab.durable-fallback",
+      "description": "A new-tab picker is the selected last tab live; the durable projection strips it and records the nearest tab before it.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.6,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [
+        {
+          "op": "insertLauncherTab",
+          "projectID": "proj",
+          "besideSessionID": "s1",
+          "newPaneID": "00000000-0000-4000-8000-000000000009"
+        }
+      ],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.6,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        },
+        "expectLiveLeaves": [
+          { "paneID": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" },
+          { "paneID": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" },
+          { "paneID": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" },
+          { "paneID": "00000000-0000-4000-8000-000000000009", "launcherProjectID": "proj" }
+        ]
+      }
+    },
+    {
+      "id": "sidetabs.launcherTab.bind",
+      "description": "Choosing a preset binds the picker tab in place; it stays selected.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [
+        {
+          "op": "insertLauncherTab",
+          "projectID": "proj",
+          "besideSessionID": "s1",
+          "newPaneID": "00000000-0000-4000-8000-000000000003"
+        },
+        { "op": "bindLauncher", "paneID": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" }
+      ],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.launcherTab.solo-then-cancel",
+      "description": "A picker tab beside a solo Session is a transient group; cancelling it dissolves the group.",
+      "initial": { "version": 2, "groups": [] },
+      "operations": [
+        {
+          "op": "insertLauncherTab",
+          "projectID": "proj",
+          "besideSessionID": "s1",
+          "newGroupID": "22222222-0000-4000-8000-000000000001",
+          "newRepresentativePaneID": "00000000-0000-4000-8000-000000000001",
+          "newPaneID": "00000000-0000-4000-8000-000000000002"
+        },
+        { "op": "removeLauncher", "paneID": "00000000-0000-4000-8000-000000000002" }
+      ],
+      "expect": { "layout": { "version": 2, "groups": [] }, "expectLiveLeaves": [] }
+    },
+    {
+      "id": "sidetabs.launcherTab.one-per-group",
+      "description": "At most one picker tab per group.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "operations": [
+        {
+          "op": "insertLauncherTab",
+          "projectID": "proj",
+          "besideSessionID": "s1",
+          "newPaneID": "00000000-0000-4000-8000-000000000003"
+        },
+        {
+          "op": "insertLauncherTab",
+          "projectID": "proj",
+          "besideSessionID": "s1",
+          "newPaneID": "00000000-0000-4000-8000-000000000004"
+        }
+      ],
+      "expect": { "error": "launcherAlreadyPresent" }
+    },
+    {
+      "id": "sidetabs.reconcile.selected-tab-exits",
+      "description": "Reconcile dropping the selected tab falls back to the first tab.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.3333333333333333,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": {
+                      "split": {
+                        "direction": "horizontal",
+                        "ratio": 0.5,
+                        "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                        "right": { "pane": { "id": "00000000-0000-4000-8000-000000000004", "sessionID": "s4" } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000004"
+          }
+        ]
+      },
+      "operations": [{ "op": "reconcile", "eligibleSessionIDs": ["s1", "s2", "s3"] }],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000001",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.swap.main-with-tab",
+      "description": "Swapping the main pane with a tab makes that tab the main pane and puts the old main in its tab slot. The selection follows the slot, so the old main is now the selected tab.",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+          }
+        ]
+      },
+      "operations": [
+        {
+          "op": "swapPanes",
+          "paneID": "00000000-0000-4000-8000-000000000001",
+          "otherPaneID": "00000000-0000-4000-8000-000000000003"
+        }
+      ],
+      "expect": {
+        "layout": {
+          "version": 2,
+          "groups": [
+            {
+              "id": "22222222-0000-4000-8000-000000000001",
+              "representativePaneID": "00000000-0000-4000-8000-000000000003",
+              "root": {
+                "split": {
+                  "direction": "horizontal",
+                  "ratio": 0.5,
+                  "left": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } },
+                  "right": {
+                    "split": {
+                      "direction": "horizontal",
+                      "ratio": 0.5,
+                      "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                      "right": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } }
+                    }
+                  }
+                }
+              },
+              "activeTabPaneID": "00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sidetabs.focusNeighbor.flat-chain",
+      "description": "focusNeighbor over a side-tabs tree is the plain spatial query (the Mac app maps left/right to main/selected tab itself).",
+      "initial": {
+        "version": 2,
+        "groups": [
+          {
+            "id": "22222222-0000-4000-8000-000000000001",
+            "representativePaneID": "00000000-0000-4000-8000-000000000001",
+            "root": {
+              "split": {
+                "direction": "horizontal",
+                "ratio": 0.5,
+                "left": { "pane": { "id": "00000000-0000-4000-8000-000000000001", "sessionID": "s1" } },
+                "right": {
+                  "split": {
+                    "direction": "horizontal",
+                    "ratio": 0.5,
+                    "left": { "pane": { "id": "00000000-0000-4000-8000-000000000002", "sessionID": "s2" } },
+                    "right": { "pane": { "id": "00000000-0000-4000-8000-000000000003", "sessionID": "s3" } }
+                  }
+                }
+              }
+            },
+            "activeTabPaneID": "00000000-0000-4000-8000-000000000003"
+          }
+        ]
+      },
+      "operations": [{ "op": "focusNeighbor", "paneID": "00000000-0000-4000-8000-000000000001", "direction": "right" }],
+      "expect": { "focusPaneID": "00000000-0000-4000-8000-000000000002" }
     }
   ]
 }

@@ -133,6 +133,16 @@ fn neighborhood_at(
         let Some(caller_pane_id) = group.root.pane_id_for_session(caller_session_id) else {
             continue;
         };
+        if let Some((left, right)) = group.side_tab_neighbors(caller_pane_id) {
+            return Ok(Some(PaneNeighborhood {
+                window_id: window_id.to_string(),
+                scope_id: scope_id.to_string(),
+                left,
+                right: right.or(sidebar_on_right),
+                up: None,
+                down: None,
+            }));
+        }
         let right = group
             .root
             .spatial_neighbor(caller_pane_id, Direction::Right)
@@ -211,8 +221,32 @@ struct DurablePaneGroup {
     #[serde(rename = "id")]
     _id: String,
     #[serde(rename = "representativePaneID")]
-    _representative_pane_id: String,
+    representative_pane_id: String,
     root: DurablePaneNode,
+    /// Additive (side tabs): present on a main + tabbed side panel group.
+    #[serde(rename = "activeTabPaneID", default)]
+    active_tab_pane_id: Option<String>,
+    #[serde(rename = "sidePanelHidden", default)]
+    side_panel_hidden: Option<bool>,
+}
+
+impl DurablePaneGroup {
+    /// Side tabs: the main pane sees the selected tab on its right; every
+    /// tab sees the main pane on its left. A hidden panel shows neither.
+    /// `None` for a free-form group (use the spatial query).
+    fn side_tab_neighbors(&self, caller_pane_id: &str) -> Option<(Option<String>, Option<String>)> {
+        let active = self.active_tab_pane_id.as_deref()?;
+        if self.side_panel_hidden == Some(true) {
+            return Some((None, None));
+        }
+        if caller_pane_id == self.representative_pane_id {
+            return Some((None, self.root.session_for_pane_id(active)));
+        }
+        Some((
+            self.root.session_for_pane_id(&self.representative_pane_id),
+            None,
+        ))
+    }
 }
 
 #[derive(Deserialize)]
@@ -296,8 +330,10 @@ impl LegacyPaneGroup {
 
         Some(DurablePaneGroup {
             _id: self._id,
-            _representative_pane_id: self._representative_pane_id,
+            representative_pane_id: self._representative_pane_id,
             root: fold(&self.panes, 0),
+            active_tab_pane_id: None,
+            side_panel_hidden: None,
         })
     }
 }
@@ -336,6 +372,16 @@ impl Rect {
 }
 
 impl DurablePaneNode {
+    fn session_for_pane_id(&self, pane_id: &str) -> Option<String> {
+        match self {
+            Self::Pane(pane) => (pane.id == pane_id).then(|| pane.session_id.clone()),
+            Self::Split(split) => split
+                .left
+                .session_for_pane_id(pane_id)
+                .or_else(|| split.right.session_for_pane_id(pane_id)),
+        }
+    }
+
     fn pane_id_for_session(&self, session_id: &str) -> Option<&str> {
         match self {
             Self::Pane(pane) => (pane.session_id == session_id).then_some(pane.id.as_str()),
@@ -525,6 +571,75 @@ mod tests {
         assert_eq!(context.down.as_deref(), Some("lower-session"));
         assert_eq!(context.right, None);
         assert_eq!(context.up, None);
+    }
+
+    fn write_side_tabs(path: &Path, active: &str, hidden: bool) {
+        let mut group = json!({
+            "id": "group",
+            "representativePaneID": "main-pane",
+            "root": split(
+                "horizontal",
+                0.6,
+                pane("main-pane", "main"),
+                split(
+                    "horizontal",
+                    0.5,
+                    pane("tab-a", "agent"),
+                    pane("tab-b", "shell"),
+                ),
+            ),
+            "activeTabPaneID": active,
+        });
+        if hidden {
+            group["sidePanelHidden"] = json!(true);
+        }
+        write_file(
+            path,
+            json!({
+                "version": 1,
+                "windows": { "main": { "local": { "version": 2, "groups": [group] } } }
+            }),
+        );
+    }
+
+    #[test]
+    fn side_tabs_pair_the_main_pane_with_the_selected_tab() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("pane-layouts.json");
+        write_side_tabs(&path, "tab-b", false);
+
+        // Spatially "agent" would be main's right neighbor; the selected tab
+        // is what the user sees there.
+        let main = neighborhood_at(&path, "main", "local", "main")
+            .unwrap()
+            .unwrap();
+        assert_eq!(main.right.as_deref(), Some("shell"));
+        assert_eq!((main.left, main.up, main.down), (None, None, None));
+
+        for tab in ["agent", "shell"] {
+            let side = neighborhood_at(&path, "main", "local", tab)
+                .unwrap()
+                .unwrap();
+            assert_eq!(side.left.as_deref(), Some("main"), "{tab}");
+            assert_eq!((side.right, side.up, side.down), (None, None, None));
+        }
+    }
+
+    #[test]
+    fn a_hidden_side_panel_has_no_neighbors() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("pane-layouts.json");
+        write_side_tabs(&path, "tab-a", true);
+        for caller in ["main", "agent", "shell"] {
+            let hood = neighborhood_at(&path, "main", "local", caller)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (hood.left, hood.right, hood.up, hood.down),
+                (None, None, None, None),
+                "{caller}"
+            );
+        }
     }
 
     #[test]
