@@ -40,6 +40,12 @@ Model essentials:
   **[0.1, 0.9]**. A vertical split's *left* child is the *top* pane.
 - `Pane` has a stable UUID id and content: a Session id or a transient
   launcher. Pane ids remain stable when a launcher binds to its new Session.
+- The launcher (`SessionLauncherView`) is a pill search field over a tile
+  grid: Terminal, every enabled preset (the scope's display projection), then
+  Files when the pane can show it. Columns adapt to width (`LauncherGrid`,
+  132pt minimum tile). In a pane, focus starts in the search; arrows move
+  across the grid (left/right wrap across rows, up/down by row), Return
+  launches, Escape cancels the pane. The `…` menu holds Manage Agents….
 - `PaneGroup` has a stable id, the tree root, and one `representativePaneID`
   used to carry the collapsed sidebar row. The representative is a
   presentation anchor only — no special lifecycle, authorization, or Host

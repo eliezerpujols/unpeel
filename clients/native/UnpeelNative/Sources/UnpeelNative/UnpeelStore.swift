@@ -653,6 +653,8 @@ final class UnpeelStore: ObservableObject {
     /// property name remains for source compatibility; launch choices are no
     /// longer filtered by PATH availability.
     @Published private(set) var availablePresets: [Preset] = []
+    /// Set only by `setAvailablePresetsForTesting` (DEBUG builds).
+    private var presetsPinnedForTesting = false
 
     /// Flat preset display order (preset ids, native UserDefaults overlay).
     /// Empty → app-state.json order. Ids missing from the saved order (new
@@ -14028,7 +14030,7 @@ final class UnpeelStore: ObservableObject {
         if enabled != enabledPresets {
             enabledPresets = enabled
         }
-        if available != availablePresets {
+        if available != availablePresets, !presetsPinnedForTesting {
             availablePresets = available
         }
         if groups != quickPresetGroups {
@@ -16228,6 +16230,16 @@ extension UnpeelStore {
     var displayAvailablePresets: [Preset] {
         displaysHostProjection ? remotePresets : availablePresets
     }
+
+    #if DEBUG
+    /// Tests and offscreen previews only: show these presets without
+    /// writing app-state.json.
+    /// Pins them: later reloads of app-state.json leave them alone.
+    func setAvailablePresetsForTesting(_ presets: [Preset]) {
+        presetsPinnedForTesting = true
+        availablePresets = presets
+    }
+    #endif
 
     var displayQuickPresetGroups: [QuickPresetGroup] {
         displaysHostProjection ? remoteQuickPresetGroups : quickPresetGroups
