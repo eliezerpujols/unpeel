@@ -9,6 +9,7 @@
 //
 
 import CoreGraphics
+import os
 
 enum SidePanelFit {
     /// Two columns of ~440 pt: about 80 terminal columns each at the default
@@ -26,4 +27,10 @@ enum SidePanelFit {
         guard width > 0 else { return wasForced }
         return wasForced ? width < minimumWidth + hysteresis : width < minimumWidth
     }
+}
+
+/// Every side panel open/close/hide/force/zoom decision, with its reason:
+/// `/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.unpeel" && category == "side-panel"'`.
+enum SidePanelLog {
+    static let log = Logger(subsystem: "com.unpeel", category: "side-panel")
 }

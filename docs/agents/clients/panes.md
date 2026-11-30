@@ -177,8 +177,8 @@ state, and launchers.
 
 ### Narrow windows
 
-When a side-tabs group's pane area is narrower than 880 pt (two columns of
-about 80 terminal columns each, `SidePanelFit.minimumWidth`), the group shows
+When the window's main pane area is narrower than 880 pt (two columns of
+about 80 terminal columns each, `SidePanelFit.minimumWidth`), a shown side panel shows
 the expanded view instead of two cramped columns: one full-width pane with
 the whole tab strip (main first, without a close button, then the side
 tabs), showing the focused pane (the main pane unless a side tab has focus).
@@ -188,9 +188,33 @@ Show Side by Side do nothing. Widening past 904 pt (24 pt of hysteresis, so
 a live resize never flickers) returns to side by side at the remembered main
 share, unless the user had expanded manually, which stays expanded. A
 hidden side panel is never forced. This is process-local view state
-(`PaneLayoutController.widthForcedGroupIDs`, read through the store's
+(`PaneLayoutController.paneAreaTooNarrow`, read through the store's
 effective `zoomedTerminalPane`); the saved layout and its main share never
 change.
+
+The width is one fact per window, measured by the main area's pane
+container whether or not a panel is open (never by the project sidebar's
+panes, and a zero-width layout pass keeps the last answer). A panel opened
+in a narrow window (⌘D, +, a drop) is therefore expanded from its first
+frame, and the tab just opened is focused when it is added, so the
+expanded view shows that tab rather than main. Before this, a new panel
+rendered side by side for a frame and then expanded on main: the panel
+seemed to open and close at once.
+
+The pane container's lifecycle handlers sit on one stable `ZStack`, not a
+`Group` (a `Group` gives each branch its own copy, so switching to the
+expanded view in the same update dropped that update's `onChange`), and
+the presented-panes `onChange` resolves the group it is showing from its
+new value: SwiftUI may run the action with the previous view value (a solo
+container that just became a group), which used to clear the active pane
+and skip the new tab's reveal.
+
+Every open, close, hide, show, force, unforce, zoom and layout reload logs
+its reason under subsystem `com.unpeel`, category `side-panel`:
+
+```sh
+/usr/bin/log show --last 10m --info --predicate 'subsystem == "com.unpeel" && category == "side-panel"'
+```
 
 ## Persistence and scope
 
@@ -304,7 +328,7 @@ the normal 2 s, so the prompt follows the agent's idle report within a few
 hundred milliseconds (`SideChatHostIntegrationTests` measures this against a
 real `unpeel serve`). Each step logs under subsystem `com.unpeel`, category
 `side-chat` (queue, every evaluate decision, the request, the write result):
-`log show --last 5m --predicate 'subsystem == "com.unpeel" && category == "side-chat"' --info`. A fresh row
+`/usr/bin/log show --last 5m --predicate 'subsystem == "com.unpeel" && category == "side-chat"' --info`. A fresh row
 with no report yet (`none`) is not ready. The prompt is written straight to
 the tab's session input through its terminal surface (`ghostty_surface_text`,
 `SideChatInput`), which adds the bracketed-paste markers (`ESC[200~` …

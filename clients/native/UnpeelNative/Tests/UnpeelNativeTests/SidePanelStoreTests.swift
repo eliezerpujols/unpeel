@@ -209,7 +209,7 @@ final class SidePanelStoreTests: XCTestCase {
         let mainID = try XCTUnwrap(savedState.group(id: groupID)?.mainPane?.id)
         store.setActiveTerminalPane(groupID: groupID, paneID: mainID, sessionID: "main")
 
-        store.noteSidePanelAreaWidth(700, groupID: groupID)
+        store.noteSidePanelAreaWidth(700)
         XCTAssertTrue(store.isSidePanelWidthForced)
         XCTAssertTrue(store.isTerminalPaneExpanded)
         // Whichever pane had focus fills the area: main here.
@@ -227,9 +227,9 @@ final class SidePanelStoreTests: XCTestCase {
         XCTAssertTrue(store.isTerminalPaneExpanded)
 
         // Within the hysteresis band: still expanded; past it: side by side.
-        store.noteSidePanelAreaWidth(895, groupID: groupID)
+        store.noteSidePanelAreaWidth(895)
         XCTAssertTrue(store.isTerminalPaneExpanded)
-        store.noteSidePanelAreaWidth(905, groupID: groupID)
+        store.noteSidePanelAreaWidth(905)
         XCTAssertFalse(store.isSidePanelWidthForced)
         XCTAssertFalse(store.isTerminalPaneExpanded)
 
@@ -247,8 +247,8 @@ final class SidePanelStoreTests: XCTestCase {
         let tabs = try addTabs(store, ["a"])
         let before = layoutFileBytes(store)
         let state = store.paneLayoutState
-        store.noteSidePanelAreaWidth(600, groupID: tabs[0].groupID)
-        store.noteSidePanelAreaWidth(1200, groupID: tabs[0].groupID)
+        store.noteSidePanelAreaWidth(600)
+        store.noteSidePanelAreaWidth(1200)
         XCTAssertEqual(layoutFileBytes(store), before)
         XCTAssertEqual(store.paneLayoutState, state)
     }
@@ -257,14 +257,14 @@ final class SidePanelStoreTests: XCTestCase {
         let store = try makeStore()
         let tabs = try addTabs(store, ["a"])
         let groupID = tabs[0].groupID
-        store.noteSidePanelAreaWidth(1200, groupID: groupID)
+        store.noteSidePanelAreaWidth(1200)
         store.selectSideTab(tabs[0].paneID)
         store.toggleTerminalPaneZoom()   // the user expands
         XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[0].paneID)
 
-        store.noteSidePanelAreaWidth(600, groupID: groupID)
+        store.noteSidePanelAreaWidth(600)
         XCTAssertTrue(store.isTerminalPaneExpanded)
-        store.noteSidePanelAreaWidth(1200, groupID: groupID)
+        store.noteSidePanelAreaWidth(1200)
         // Widening ends only the forced view; the user's expand remains.
         XCTAssertTrue(store.isTerminalPaneExpanded)
         XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[0].paneID)
@@ -274,8 +274,53 @@ final class SidePanelStoreTests: XCTestCase {
         let store = try makeStore()
         let tabs = try addTabs(store, ["a"])
         store.setSidePanelHidden(true)
-        store.noteSidePanelAreaWidth(500, groupID: tabs[0].groupID)
+        store.noteSidePanelAreaWidth(500)
         XCTAssertFalse(store.isSidePanelWidthForced)
         XCTAssertFalse(store.isTerminalPaneExpanded)
+    }
+
+    // MARK: Opening a panel in a narrow window (the "flash")
+
+    func testOpeningInANarrowAreaShowsTheNewTabExpandedFromTheStart() throws {
+        let store = try makeStore()
+        // Measured with no panel open: the window is already narrow.
+        store.noteSidePanelAreaWidth(640)
+        XCTAssertFalse(store.isSidePanelWidthForced, "nothing to force without a panel")
+
+        // ⌘D / +: the picker tab fills the area, not main.
+        store.openPaneLauncher()
+        let group = try XCTUnwrap(store.paneLayoutState.group(containingSession: "main"))
+        let picker = try XCTUnwrap(group.activeTab)
+        XCTAssertTrue(store.isSidePanelWidthForced)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, picker.id)
+        XCTAssertFalse(group.sidePanelHidden)
+
+        // A drop: the dropped session's tab fills the area.
+        store.closeTerminalPaneGroup(group.id)
+        store.splitTerminal(with: "a", near: .groupEdge(.right))
+        let dropped = try XCTUnwrap(store.paneLayoutState.group(containingSession: "main"))
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, dropped.activeTab?.id)
+        XCTAssertEqual(dropped.activeTab?.content.sessionID, "a")
+
+        // Widening shows main and the panel side by side.
+        store.noteSidePanelAreaWidth(1200)
+        XCTAssertFalse(store.isTerminalPaneExpanded)
+        XCTAssertEqual(store.paneLayoutState.group(id: dropped.id)?.tabs.count, 1)
+    }
+
+    func testWidthIsOneWindowFactNotKeptPerClosedGroup() throws {
+        let store = try makeStore()
+        let first = try addTabs(store, ["a"])[0]
+        store.noteSidePanelAreaWidth(600)
+        XCTAssertTrue(store.isSidePanelWidthForced)
+        store.closeTerminalPaneGroup(first.groupID)
+        // Widened while no panel was open: the next panel is side by side.
+        store.noteSidePanelAreaWidth(1300)
+        store.openPaneLauncher()
+        XCTAssertFalse(store.isSidePanelWidthForced)
+        XCTAssertFalse(store.isTerminalPaneExpanded)
+        // An unmeasured (zero) frame never flips it.
+        store.noteSidePanelAreaWidth(0)
+        XCTAssertFalse(store.isSidePanelWidthForced)
     }
 }

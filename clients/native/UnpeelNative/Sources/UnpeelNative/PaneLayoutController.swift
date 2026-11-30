@@ -45,10 +45,13 @@ final class PaneLayoutController: ObservableObject {
     @Published private(set) var pendingReveal: PendingReveal?
     @Published private(set) var activePane: ActivePane?
     @Published private(set) var zoomedPane: ZoomedPane?
-    /// Groups whose pane area is too narrow for side by side
-    /// (`SidePanelFit`): they show the expanded view. Process-local view
-    /// state like the zoom; never written to the layout file.
-    @Published private(set) var widthForcedGroupIDs: Set<String> = []
+    /// The window's main pane area is too narrow for side by side
+    /// (`SidePanelFit`): a shown side panel uses the expanded view. One
+    /// flag per window, measured whether or not a panel is open, so a panel
+    /// opened in a narrow window is expanded from its first frame and no
+    /// closed group's measurement lingers. Process-local view state like the
+    /// zoom; never written to the layout file.
+    @Published private(set) var paneAreaTooNarrow = false
     @Published private(set) var scopeID: String
     /// What the project sidebar shows and which Session it sits beside —
     /// published into the durable file for the Host's pane context.
@@ -158,6 +161,11 @@ final class PaneLayoutController: ObservableObject {
             lastFileRevision = revision
             return
         }
+        let liveTabs = state.groups.reduce(0) { $0 + $1.tabs.count }
+        let diskTabs = disk.groups.reduce(0) { $0 + $1.tabs.count }
+        SidePanelLog.log.info(
+            "reload: another frontend's layout replaced this window's (groups \(self.state.groups.count, privacy: .public)→\(disk.groups.count, privacy: .public), tabs \(liveTabs, privacy: .public)→\(diskTabs, privacy: .public))"
+        )
         state = disk
         inMemoryStates[scopeID] = disk
         lastFileRevision = revision
@@ -213,25 +221,24 @@ final class PaneLayoutController: ObservableObject {
     func toggleZoom(groupID: String, paneID: String) {
         let zoom = ZoomedPane(groupID: groupID, paneID: paneID)
         zoomedPane = zoomedPane == zoom ? nil : zoom
+        SidePanelLog.log.info("\(self.zoomedPane == nil ? "unzoom" : "zoom", privacy: .public): user toggled the expanded view")
     }
 
     func setZoom(groupID: String, paneID: String) {
         let zoom = ZoomedPane(groupID: groupID, paneID: paneID)
         guard zoomedPane != zoom else { return }
+        SidePanelLog.log.info("zoom: expanded view shows another pane")
         zoomedPane = zoom
     }
 
-    func setWidthForced(_ forced: Bool, groupID: String) {
-        guard widthForcedGroupIDs.contains(groupID) != forced else { return }
-        if forced {
-            widthForcedGroupIDs.insert(groupID)
-        } else {
-            widthForcedGroupIDs.remove(groupID)
-        }
+    func setPaneAreaTooNarrow(_ narrow: Bool) {
+        guard paneAreaTooNarrow != narrow else { return }
+        paneAreaTooNarrow = narrow
     }
 
     func clearZoom() {
         guard zoomedPane != nil else { return }
+        SidePanelLog.log.info("unzoom: back to side by side")
         zoomedPane = nil
     }
 

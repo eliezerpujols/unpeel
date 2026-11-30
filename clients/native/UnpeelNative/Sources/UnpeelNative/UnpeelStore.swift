@@ -12518,20 +12518,24 @@ final class UnpeelStore: ObservableObject {
         let manual = paneLayoutController.zoomedPane
         guard let group = widthForcedShownGroup else { return manual }
         if let manual, manual.groupID == group.id { return manual }
-        let active = paneLayoutController.activePane
-        let paneID = active.flatMap { active in
-            active.groupID == group.id && group.panes.contains(where: { $0.id == active.paneID })
-                ? active.paneID : nil
-        } ?? group.representativePaneID
+        func inGroup(_ paneID: String?) -> String? {
+            paneID.flatMap { id in group.panes.contains(where: { $0.id == id }) ? id : nil }
+        }
+        // The focused pane (a just-opened tab is focused when it is
+        // added), then a tab still waiting for its reveal, then main.
+        let paneID = inGroup(paneLayoutController.activePane.flatMap {
+                $0.groupID == group.id ? $0.paneID : nil
+            })
+            ?? inGroup(paneLayoutController.pendingRevealPaneID(forGroupID: group.id))
+            ?? group.representativePaneID
         return PaneLayoutController.ZoomedPane(groupID: group.id, paneID: paneID)
     }
 
     /// The shown side-tabs group while its width forces the expanded view.
     private var widthForcedShownGroup: PaneGroup? {
-        guard !paneLayoutController.widthForcedGroupIDs.isEmpty,
+        guard paneLayoutController.paneAreaTooNarrow,
               let shownID = selectedSessionID,
               let group = validatedPaneGroup(containingSession: shownID),
-              paneLayoutController.widthForcedGroupIDs.contains(group.id),
               group.isSideTabs, !group.sidePanelHidden, !group.tabs.isEmpty
         else { return nil }
         return group
@@ -12540,12 +12544,17 @@ final class UnpeelStore: ObservableObject {
     /// The expanded view is forced by the window width (collapse disabled).
     var isSidePanelWidthForced: Bool { widthForcedShownGroup != nil }
 
-    /// The group's pane area was measured: decide side by side vs expanded
-    /// (`SidePanelFit`, with hysteresis). View state only.
-    func noteSidePanelAreaWidth(_ width: CGFloat, groupID: String) {
-        let was = paneLayoutController.widthForcedGroupIDs.contains(groupID)
-        let forced = SidePanelFit.forcesExpanded(width: width, wasForced: was)
-        paneLayoutController.setWidthForced(forced, groupID: groupID)
+    /// The main pane area was measured (with or without a panel open):
+    /// decide side by side vs expanded (`SidePanelFit`, with hysteresis).
+    /// View state only.
+    func noteSidePanelAreaWidth(_ width: CGFloat) {
+        let was = paneLayoutController.paneAreaTooNarrow
+        let narrow = SidePanelFit.forcesExpanded(width: width, wasForced: was)
+        guard narrow != was else { return }
+        SidePanelLog.log.info(
+            "\(narrow ? "force" : "unforce", privacy: .public) expanded view: pane area \(Int(width), privacy: .public) pt (threshold \(Int(narrow ? SidePanelFit.minimumWidth : SidePanelFit.minimumWidth + SidePanelFit.hysteresis), privacy: .public))"
+        )
+        paneLayoutController.setPaneAreaTooNarrow(narrow)
     }
 
     func setTerminalPaneDropTarget(_ target: PaneDropTarget?) {
@@ -12714,7 +12723,19 @@ final class UnpeelStore: ObservableObject {
         }
         guard let location else { return }
         if isNewGroup { applyPreferredSidePanelWidth(groupID: location.groupID) }
+        SidePanelLog.log.info(
+            "open: drop added a session tab (\(isNewGroup ? "new panel" : "existing panel", privacy: .public))"
+        )
+        revealOpenedTab(location, sessionID: addedSessionID)
+    }
 
+    /// A tab was just added (⌘D, +, a drop): it is the one the user wants to
+    /// see. Activate it now, not when its container claims the reveal, so a
+    /// width-forced expanded view shows it from the first frame.
+    private func revealOpenedTab(_ location: PaneLocation, sessionID: String?) {
+        setActiveTerminalPane(
+            groupID: location.groupID, paneID: location.paneID, sessionID: sessionID
+        )
         paneLayoutController.setPendingReveal(
             groupID: location.groupID,
             paneID: location.paneID
@@ -12758,6 +12779,7 @@ final class UnpeelStore: ObservableObject {
 
         if let group = paneLayoutState.group(containingSession: shownID),
            let launcher = group.panes.first(where: { $0.content.isLauncher }) {
+            SidePanelLog.log.info("open: new-tab picker already open, selecting it")
             selectSideTab(launcher.id)
             return
         }
@@ -12778,11 +12800,10 @@ final class UnpeelStore: ObservableObject {
             try state.insertLauncherTab(projectID: projectID, beside: shownID)
         }) else { return }
         if isNewGroup { applyPreferredSidePanelWidth(groupID: location.groupID) }
-
-        paneLayoutController.setPendingReveal(
-            groupID: location.groupID,
-            paneID: location.paneID
+        SidePanelLog.log.info(
+            "open: new-tab picker (\(isNewGroup ? "new panel" : "existing panel", privacy: .public))"
         )
+        revealOpenedTab(location, sessionID: nil)
     }
 
     /// Launch a Session into an existing launcher slot. The Pane keeps its
@@ -13440,6 +13461,9 @@ final class UnpeelStore: ObservableObject {
         guard mutatePaneLayout({ state in
             try state.detachPane(paneID)
         }) != nil else { return }
+        SidePanelLog.log.info(
+            "close tab: \(oldGroup.tabs.count - 1, privacy: .public) tab(s) left\(oldGroup.tabs.count == 1 ? ", panel closes" : "", privacy: .public)"
+        )
 
         if paneLayoutController.activePane?.paneID == paneID {
             clearActiveTerminalPane()
@@ -13533,6 +13557,7 @@ final class UnpeelStore: ObservableObject {
     /// keyboard focus to the main pane.
     func setSidePanelHidden(_ hidden: Bool) {
         guard let group = shownSideTabsGroup, group.sidePanelHidden != hidden else { return }
+        SidePanelLog.log.info("\(hidden ? "hide" : "show", privacy: .public) side panel")
         _ = mutatePaneLayout { try $0.setSidePanelHidden(hidden, groupID: group.id) }
         if hidden {
             if let zoomed = paneLayoutController.zoomedPane,
@@ -13571,6 +13596,7 @@ final class UnpeelStore: ObservableObject {
     }
 
     func closeTerminalPaneGroup(_ groupID: String) {
+        SidePanelLog.log.info("close side panel (every tab)")
         _ = mutatePaneLayout { state in
             try state.closeGroup(groupID)
         }

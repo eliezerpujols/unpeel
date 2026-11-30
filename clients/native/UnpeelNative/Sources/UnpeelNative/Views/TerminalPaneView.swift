@@ -773,7 +773,9 @@ struct TerminalPaneContainer: View {
         store.selectedHostScope.isLocalMachine
     }
 
-    private var presentedPanes: [PresentedPane] {
+    private var presentedPanes: [PresentedPane] { presentedPanes(of: group) }
+
+    private func presentedPanes(of group: PaneGroup?) -> [PresentedPane] {
         if let group {
             return group.panes.map { pane in
                 PresentedPane(
@@ -799,7 +801,9 @@ struct TerminalPaneContainer: View {
         return presentedPanes.first(where: { $0.paneID == zoomed.paneID })
     }
 
-    private var defaultActivePaneID: String {
+    private var defaultActivePaneID: String { defaultActivePaneID(of: group) }
+
+    private func defaultActivePaneID(of group: PaneGroup?) -> String {
         if let group {
             return group.panes.first(where: {
                 $0.content.sessionID == representative.id
@@ -809,7 +813,12 @@ struct TerminalPaneContainer: View {
     }
 
     var body: some View {
-        Group {
+        // One stable container, not a `Group`: a Group hands every modifier
+        // below to each branch separately, so switching to the expanded view
+        // in the same update that added a tab dropped that update's
+        // `onChange` (the new tab's reveal was never claimed and the
+        // width-forced view fell back to main: the panel "flashed").
+        ZStack {
             if let zoomed = zoomedPane {
                 // Zoom renders only the zoomed leaf; hidden siblings keep
                 // their retained surfaces in the cache. In a side-tabs group
@@ -830,13 +839,16 @@ struct TerminalPaneContainer: View {
             }
         }
         .background {
-            // The group's pane area decides side by side vs expanded.
-            if let group, group.isSideTabs {
+            // The main pane area decides side by side vs expanded. Measured
+            // with or without a panel open, so a panel opened in a narrow
+            // window is expanded from its first frame. The project sidebar's
+            // panes are not the main area.
+            if !isAuxiliaryRegion, group == nil || group?.isSideTabs == true {
                 GeometryReader { proxy in
                     Color.clear
-                        .onAppear { store.noteSidePanelAreaWidth(proxy.size.width, groupID: group.id) }
+                        .onAppear { store.noteSidePanelAreaWidth(proxy.size.width) }
                         .onChange(of: proxy.size.width) { width in
-                            store.noteSidePanelAreaWidth(width, groupID: group.id)
+                            store.noteSidePanelAreaWidth(width)
                         }
                 }
             }
@@ -850,9 +862,14 @@ struct TerminalPaneContainer: View {
             }
             performSideChatInput(store.sideChatInputRequest)
         }
-        .onChange(of: presentedPanes.map(\.paneID)) { _ in
-            syncActivePane()
-            claimPendingReveal()
+        .onChange(of: presentedPanes.map(\.paneID)) { paneIDs in
+            // This action can run with the PREVIOUS view value: a solo
+            // container that just became main + side panel still says
+            // `group == nil` here, which cleared the active pane and skipped
+            // the new tab's reveal. Resolve what is presented now instead.
+            let presented = presentedGroup(showing: paneIDs)
+            syncActivePane(in: presented)
+            claimPendingReveal(in: presented)
         }
         .onChange(of: store.terminalPaneFocusRequest) { request in
             if let request { focusRequestedPane(request) }
@@ -1994,7 +2011,24 @@ struct TerminalPaneContainer: View {
         hoveredPaneID == pane.paneID || paneIsFocused(pane)
     }
 
+    /// The group whose panes are `paneIDs`: this view's `group` when it
+    /// matches, else the store's current group for this representative (the
+    /// view value is stale), else solo.
+    private func presentedGroup(showing paneIDs: [String]) -> PaneGroup? {
+        if presentedPanes.map(\.paneID) == paneIDs { return group }
+        guard !isAuxiliaryRegion,
+              let live = store.validatedPaneGroup(containingSession: representative.id),
+              live.panes.map(\.id) == paneIDs
+        else { return nil }
+        return live
+    }
+
     private func activatePane(_ paneID: String) {
+        activatePane(paneID, in: group)
+    }
+
+    private func activatePane(_ paneID: String, in group: PaneGroup?) {
+        let presentedPanes = presentedPanes(of: group)
         guard presentedPanes.contains(where: { $0.paneID == paneID }) else { return }
         if activePaneID != paneID {
             activePaneID = paneID
@@ -2021,8 +2055,12 @@ struct TerminalPaneContainer: View {
     /// (for example after Settings), or fall back to the representative when
     /// the previous active pane left the group.
     private func syncActivePane() {
+        syncActivePane(in: group)
+    }
+
+    private func syncActivePane(in group: PaneGroup?) {
         guard let group else {
-            activePaneID = defaultActivePaneID
+            activePaneID = defaultActivePaneID(of: nil)
             store.clearActiveTerminalPane()
             return
         }
@@ -2040,7 +2078,7 @@ struct TerminalPaneContainer: View {
             )
             return
         }
-        activatePane(defaultActivePaneID)
+        activatePane(defaultActivePaneID(of: group), in: group)
     }
 
     private func paneIsWorking(_ entry: SessionEntry) -> Bool {
@@ -2089,12 +2127,16 @@ struct TerminalPaneContainer: View {
     /// entrance motion (a content scale over the Metal surface read as a
     /// stuck padding inset when the reveal dance misfired).
     private func claimPendingReveal() {
+        claimPendingReveal(in: group)
+    }
+
+    private func claimPendingReveal(in group: PaneGroup?) {
         guard let group,
               let pending = store.pendingPaneReveal(in: group.id),
-              presentedPanes.contains(where: { $0.paneID == pending })
+              group.panes.contains(where: { $0.id == pending })
         else { return }
         _ = store.consumePaneReveal(groupID: group.id, paneID: pending)
-        activatePane(pending)
+        activatePane(pending, in: group)
     }
 
     // MARK: Pane menus
