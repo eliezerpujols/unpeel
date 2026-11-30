@@ -41,7 +41,7 @@
 | ⌘J | Hide / Show Side Panel |
 | ⌃Tab / ⌃⇧Tab | Next / Previous side panel tab (wraps; showing a hidden panel) |
 | ⌥⌘← / ⌥⌘→ | Focus the main pane / the active tab |
-| ⇧⌘↩ | Zoom the focused pane |
+| ⇧⌘↩ | Expand the focused pane; again, Show Side by Side (the Session menu item retitles itself) |
 | — | Close Side Panel (Session menu, pane ⋯ menu) |
 | ⌘W | Unchanged: the focused Session's lifecycle close (see below) |
 
@@ -225,10 +225,25 @@ panel's width), and the side panel. The side panel's header is
 `SidePanelTabStrip`: one chip per tab with the runtime's `ToolIconView` art
 (or the Files mark) and its title, the active chip on the sidebar's
 `SelectionChipPaint` with its close ×, which also appears on hover, a + for a
-new tab, then the active tab's presence, ⋯ menu, zoom, and hide buttons.
-Chips share the row by water-filling (`SidePanelTabRowLayout`) and the
-active chip keeps a readable floor, so no tab scrolls out of view. Minimum
-widths: main 300pt, side panel 260pt.
+new tab, then the active tab's presence, ⋯ menu, expand, and hide buttons.
+A new-tab picker has no ⋯ menu (nothing in it applies before a Session
+exists); session and Files tabs keep it. Chips share the row by
+water-filling (`SidePanelTabRowLayout`) and the active chip keeps a readable
+floor, so no tab scrolls out of view. Minimum widths: main 300pt, side
+panel 260pt.
+
+**Expanded view.** Expand (⇧⌘↩, or the strip's expand button) fills the
+area with one pane — a side tab, or the main pane — and keeps the full tab
+strip on it, with the **main Session as the first tab** (its own runtime
+mark and title, no close ×: `SidePanelTab.mainTab`, and
+`UnpeelStore.closeSideTab` refuses the main pane). Clicking a tab switches
+the expanded pane in place (`selectExpandedPane`; a side tab also becomes
+the panel's selected tab). Where expand sat, a collapse button ("Show side
+by side", ⇧⌘↩ again, `collapseExpandedPane`) returns to main on the left and
+the panel on the right at its remembered width, the tab last shown still
+selected; collapsing also shows a panel that was hidden. The hide button is
+not shown while expanded. Expansion is the process-local zoom state
+(`PaneLayoutController.zoomedPane`), so nothing about it is persisted.
 
 **Only the active tab is mounted.** The other tabs' terminals stay alive in
 `SurfaceCache` — `RootView` adds every Session of the shown group to the
