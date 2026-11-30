@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import UnpeelNative
@@ -196,5 +197,32 @@ final class PaneSideTabsTests: XCTestCase {
         let narrow = widths([150, 150, 150], 120, 0)
         XCTAssertEqual(narrow.reduce(0, +), 120, accuracy: 0.5)
         XCTAssertTrue(narrow.allSatisfy { $0 >= SidePanelTabRowLayout.chipMinimum })
+    }
+
+    func testSessionMenuHasSidePanelVerbsAndNoDownSplit() {
+        let menu = NSMenu()
+        AppDelegate.addPaneMenuItems(to: menu, target: nil)
+        let items = menu.items.filter { !$0.isSeparatorItem }
+        let titles = items.map(\.title)
+        for gone in ["Split Pane Down", "Split Pane Right", "Focus Pane Up", "Focus Pane Down", "Equalize Splits"] {
+            XCTAssertFalse(titles.contains(gone), gone)
+        }
+        func chord(_ item: NSMenuItem) -> String {
+            let mods = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
+            return "\(mods.rawValue):\(item.keyEquivalent)"
+        }
+        let chords = Dictionary(uniqueKeysWithValues: items.filter { !$0.keyEquivalent.isEmpty }.map { (chord($0), $0.title) })
+        // ⌘⇧D is gone; nothing claims it.
+        XCTAssertNil(chords["\(NSEvent.ModifierFlags([.command, .shift]).rawValue):d"])
+        XCTAssertNil(chords["\(NSEvent.ModifierFlags.command.rawValue):D"])
+        XCTAssertEqual(chords["\(NSEvent.ModifierFlags.command.rawValue):d"], "New Side Panel Tab")
+        XCTAssertEqual(chords["\(NSEvent.ModifierFlags.command.rawValue):j"], "Hide Side Panel")
+        XCTAssertEqual(chords["\(NSEvent.ModifierFlags.control.rawValue):\t"], "Next Side Panel Tab")
+        XCTAssertEqual(chords["\(NSEvent.ModifierFlags([.control, .shift]).rawValue):\t"], "Previous Side Panel Tab")
+        XCTAssertTrue(titles.contains("Close Side Panel"))
+        XCTAssertEqual(
+            titles.filter { $0.hasPrefix("Focus Pane") }.sorted(),
+            ["Focus Pane Left", "Focus Pane Right"]
+        )
     }
 }

@@ -27,19 +27,15 @@ extension Notification.Name {
 // MARK: - Drop zones
 
 /// Pixel geometry shared by the split renderer and its drop preview. A
-/// group-edge insert gives the arriving Session `1/(existing + 1)` of the
-/// root, after reserving the same divider gap the final layout will use.
+/// dropped Session becomes a side panel tab, so the preview takes the side
+/// panel's footprint: its share of the width after the divider gap.
 enum TerminalPaneDropPreviewGeometry {
     static let dividerWidth: CGFloat = 8
     static let previewInset: CGFloat = 6
 
-    static func groupEdgePaneExtent(
-        totalExtent: CGFloat,
-        existingSessionLeafCount: Int
-    ) -> CGFloat {
+    static func sidePanelExtent(totalExtent: CGFloat, panelShare: Double) -> CGFloat {
         let available = max(0, totalExtent - dividerWidth)
-        let existing = max(1, existingSessionLeafCount)
-        return available / CGFloat(existing + 1)
+        return available * CGFloat(min(1, max(0, panelShare)))
     }
 
     static func insetHighlightExtent(for paneExtent: CGFloat) -> CGFloat {
@@ -71,10 +67,10 @@ func terminalPaneCloseAction(
         : .removeSession(sessionID)
 }
 
-/// Highlight while an eligible Session drag hovers a drop target: a band at
-/// one of the four content edges (group-edge split), half of a specific pane
-/// (pane-edge split), or the distinct Pin square that creates an empty right
-/// project sidebar's first member.
+/// Highlight while an eligible Session drag hovers a drop target: the side
+/// panel footprint the dropped Session will take as a new tab, or the
+/// distinct Pin square that creates an empty right project sidebar's first
+/// member.
 struct TerminalPaneDropZonesOverlay: View {
     @ObservedObject var store: UnpeelStore
     @Environment(\.sidebarSessionDragController) private var dragController
@@ -86,7 +82,7 @@ struct TerminalPaneDropZonesOverlay: View {
                     let preview = TerminalPaneDropZonePreview(
                         target: target,
                         size: geo.size,
-                        existingSessionLeafCount: existingSessionLeafCount
+                        panelShare: store.prospectiveSidePanelShare
                     )
                     // The preview mirrors the card's magnet and leans toward
                     // the chip. Its per-move offset lives on a tiny state
@@ -120,18 +116,6 @@ struct TerminalPaneDropZonesOverlay: View {
             )
         }
         .allowsHitTesting(false)
-    }
-
-    /// Mirrors `PaneLayoutState.insertSession(atGroupEdge:)`. A solo
-    /// terminal counts as one existing leaf; an established group uses its
-    /// durable Session-leaf count (launchers do not affect the insert ratio).
-    private var existingSessionLeafCount: Int {
-        guard let selectedSessionID = store.selectedSessionID,
-              let group = store.paneLayoutState.group(
-                  containingSession: selectedSessionID
-              )
-        else { return 1 }
-        return max(1, group.root.sessionLeaves.count)
     }
 
     /// Springy pop-in (the zone "arrives" for the chip); plain fade under
@@ -237,7 +221,7 @@ private struct ProjectSidebarPinDropTarget: View {
 private struct TerminalPaneDropZonePreview: View {
     let target: PaneDropTarget
     let size: CGSize
-    let existingSessionLeafCount: Int
+    let panelShare: Double
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -257,9 +241,9 @@ private struct TerminalPaneDropZonePreview: View {
             let totalExtent = edge == .left || edge == .right
                 ? size.width
                 : size.height
-            let paneExtent = TerminalPaneDropPreviewGeometry.groupEdgePaneExtent(
+            let paneExtent = TerminalPaneDropPreviewGeometry.sidePanelExtent(
                 totalExtent: totalExtent,
-                existingSessionLeafCount: existingSessionLeafCount
+                panelShare: panelShare
             )
             let highlightExtent = TerminalPaneDropPreviewGeometry
                 .insetHighlightExtent(for: paneExtent)
@@ -1673,11 +1657,9 @@ struct TerminalPaneContainer: View {
                             onFitToDesktop: { store.clearPhoneResizeOverride(for: entry.id) }
                         )
                     }
-                    // Same verbs as Session ▸ Split Pane Right (⌘D) / Down
-                    // (⌘⇧D): empty launcher splitting THIS pane. Hidden when
-                    // those menu items would be disabled (remote, full group,
-                    // launcher already open) and shown only on the active or
-                    // hovered pane so a multi-pane split stays uncluttered.
+                    // Same verb as Session ▸ New Side Panel Tab (⌘D). Hidden
+                    // when that item would be disabled (remote, full group)
+                    // and shown only on the active or hovered pane.
                     if showsPaneSplitControls(for: pane)
                         || (group?.sidePanelHidden == true && pane.paneID == group?.representativePaneID) {
                         if isAuxiliaryRegion {
@@ -2118,7 +2100,10 @@ struct TerminalPaneContainer: View {
             menu.addItem(reload)
         }
 
-        if let group, group.isSideTabs {
+        // Every group is a main pane + side panel tabs (free-form trees are
+        // normalized on load), so the only group verbs are Close Tab and
+        // Close Side Panel.
+        if let group {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             if pane.paneID != group.representativePaneID {
                 let close = controller.item("Close Tab", appIcon: .paneUnpin) { detachPane(pane) }
@@ -2130,16 +2115,6 @@ struct TerminalPaneContainer: View {
             }
             closePanel.toolTip = "Every tab leaves the side panel and shows on its own again. Nothing is stopped."
             menu.addItem(closePanel)
-        } else if let group {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            let remove = controller.item("Remove from Split", appIcon: .paneUnpin) { detachPane(pane) }
-            remove.toolTip = "Take this pane out of the split. Its session keeps running in the sidebar."
-            menu.addItem(remove)
-            let unsplit = controller.item("Unsplit All Panes", appIcon: .exit) {
-                store.closeTerminalPaneGroup(group.id)
-            }
-            unsplit.toolTip = "Show each session on its own again. Nothing is stopped."
-            menu.addItem(unsplit)
         }
 
         return menu
@@ -2432,8 +2407,8 @@ private struct PaneMoreMenuAnchor: NSViewRepresentable {
     }
 }
 
-/// Pane-header Split Pane control — one per direction, same actions as
-/// Session ▸ Split Pane Right (⌘D) / Split Pane Down (⌘⇧D).
+/// Pane-header side panel control (Open / Show Side Panel, and the project
+/// sidebar's Add Pane) — the same verbs as the Session menu items.
 private struct PaneSplitButton: View {
     let icon: AppIcon
     let help: String

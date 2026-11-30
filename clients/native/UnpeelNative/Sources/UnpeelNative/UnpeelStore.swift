@@ -12661,12 +12661,13 @@ final class UnpeelStore: ObservableObject {
         return true
     }
 
-    /// Split a visible pane (or the group's edge) with another Session. This
-    /// changes only Controller view state; neither Session is moved,
-    /// restarted, or otherwise mutated — except a right-panel member, which
-    /// un-files back to its project first (its surface leaves the panel for
-    /// the main split; it cannot mount in both).
-    func splitTerminal(with addedSessionID: String, near target: PaneDropTarget?) {
+    /// Add a dragged Session as a side panel tab of the shown Session (every
+    /// drop target means "add a tab"; there is no up/down or pane-edge
+    /// split). This changes only Controller view state; neither Session is
+    /// moved, restarted, or otherwise mutated — except a right project-
+    /// sidebar member, which un-files back to its project first (its surface
+    /// cannot mount in both).
+    func splitTerminal(with addedSessionID: String, near _: PaneDropTarget? = nil) {
         guard canSplitTerminal(with: addedSessionID),
               let shownID = selectedSessionID
         else { return }
@@ -12674,28 +12675,12 @@ final class UnpeelStore: ObservableObject {
             moveSessionToMainArea(addedSessionID)
         }
 
+        let isNewGroup = paneLayoutState.group(containingSession: shownID) == nil
         let location = mutatePaneLayout { state -> PaneLocation in
-            switch target {
-            case let .pane(paneID, edge):
-                return try state.insertSession(
-                    addedSessionID, splitting: paneID, edge: edge
-                )
-            case let .groupEdge(edge):
-                if let group = state.group(containingSession: shownID) {
-                    return try state.insertSession(
-                        addedSessionID, atGroupEdge: edge, of: group.id
-                    )
-                }
-                return try state.insertSession(
-                    addedSessionID, beside: shownID, at: edge
-                )
-            case nil:
-                return try state.insertSession(
-                    addedSessionID, beside: shownID, at: .right
-                )
-            }
+            try state.insertTab(addedSessionID, beside: shownID)
         }
         guard let location else { return }
+        if isNewGroup { applyPreferredSidePanelWidth(groupID: location.groupID) }
 
         paneLayoutController.setPendingReveal(
             groupID: location.groupID,
@@ -13168,12 +13153,6 @@ final class UnpeelStore: ObservableObject {
         }
     }
 
-    func equalizeTerminalPanes(groupID: String) {
-        _ = mutatePaneLayout { state in
-            try state.equalize(groupID: groupID)
-        }
-    }
-
     /// Temporarily maximize the active pane (or the shown session's pane).
     /// Process-local presentation; the layout file is untouched.
     func toggleTerminalPaneZoom() {
@@ -13217,13 +13196,6 @@ final class UnpeelStore: ObservableObject {
         )?.representativeSessionID.flatMap { displaySessionsByID[$0] } ?? shown
         return representative.status != .exited
             && !restartingSessionIDs.contains(representative.id)
-    }
-
-    func equalizeActiveTerminalPanes() {
-        guard let shownID = selectedSessionID,
-              let group = validatedPaneGroup(containingSession: shownID)
-        else { return }
-        equalizeTerminalPanes(groupID: group.id)
     }
 
     /// Move keyboard focus to the spatial neighbor of the active pane.
@@ -13312,6 +13284,16 @@ final class UnpeelStore: ObservableObject {
         _ = mutatePaneLayout { state in
             try state.resizeSplit(in: groupID, at: PaneSplitPath(), ratio: stored)
         }
+    }
+
+    /// The share of the content width the side panel takes (or would take
+    /// once a first tab is added): the drop preview's footprint.
+    var prospectiveSidePanelShare: Double {
+        if let group = shownSideTabsGroup, !group.sidePanelHidden {
+            return 1 - (group.mainShare ?? 0.5)
+        }
+        let stored = AppDefaults.shared.double(forKey: Self.preferredMainShareKey)
+        return 1 - (stored > 0 ? stored : 0.5)
     }
 
     /// The shown main pane + side tabs group, if any.

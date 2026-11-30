@@ -411,91 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         )
         newTerminalItem.target = self
         sessionMenu.addItem(newTerminalItem)
-        // The main pane stays on the left; ⌘D opens a new-tab picker in the
-        // side panel beside it.
-        let splitPaneItem = NSMenuItem(
-            title: "New Side Panel Tab",
-            appIcon: .splitPane,
-            action: #selector(splitPaneFromMenu),
-            keyEquivalent: "d"
-        )
-        splitPaneItem.target = self
-        sessionMenu.addItem(splitPaneItem)
-        // ⌘J: collapse or reveal the side panel; its tabs keep running.
-        let toggleSidePanelItem = NSMenuItem(
-            title: "Hide Side Panel",
-            appIcon: .projectSidebar,
-            action: #selector(toggleSidePanelFromMenu),
-            keyEquivalent: "j"
-        )
-        toggleSidePanelItem.target = self
-        sessionMenu.addItem(toggleSidePanelItem)
-        // ⌃Tab / ⌃⇧Tab: the standard macOS tab-cycling chords. Unpeel clears
-        // libghostty's keybinds, so the terminal never claims them.
-        for (title, icon, shift, action) in [
-            ("Next Side Panel Tab", AppIcon.arrowRight, false, #selector(nextSideTabFromMenu)),
-            ("Previous Side Panel Tab", AppIcon.back, true, #selector(previousSideTabFromMenu)),
-        ] {
-            let item = NSMenuItem(title: title, appIcon: icon, action: action, keyEquivalent: "\t")
-            item.keyEquivalentModifierMask = shift ? [.control, .shift] : [.control]
-            item.target = self
-            sessionMenu.addItem(item)
-        }
-        let closeSidePanelItem = NSMenuItem(
-            title: "Close Side Panel",
-            appIcon: .exit,
-            action: #selector(closeSidePanelFromMenu),
-            keyEquivalent: ""
-        )
-        closeSidePanelItem.target = self
-        sessionMenu.addItem(closeSidePanelItem)
-        let splitPaneDownItem = NSMenuItem(
-            title: "Split Pane Down",
-            appIcon: .splitPaneDown,
-            action: #selector(splitPaneDownFromMenu),
-            keyEquivalent: "d"
-        )
-        splitPaneDownItem.keyEquivalentModifierMask = [.command, .shift]
-        splitPaneDownItem.target = self
-        sessionMenu.addItem(splitPaneDownItem)
-        // ⇧⌘↩ (Ghostty parity): temporarily maximize the active pane.
-        let zoomPaneItem = NSMenuItem(
-            title: "Zoom Pane",
-            appIcon: .expand,
-            action: #selector(zoomPaneFromMenu),
-            keyEquivalent: "\r"
-        )
-        zoomPaneItem.keyEquivalentModifierMask = [.command, .shift]
-        zoomPaneItem.target = self
-        sessionMenu.addItem(zoomPaneItem)
-        let equalizeItem = NSMenuItem(
-            title: "Equalize Splits",
-            appIcon: .equalize,
-            action: #selector(equalizeSplitsFromMenu),
-            keyEquivalent: ""
-        )
-        equalizeItem.target = self
-        sessionMenu.addItem(equalizeItem)
-        // ⌥⌘arrows move keyboard focus to the spatial neighbor pane.
-        let focusDirections: [(String, AppIcon, Selector, Int)] = [
-            ("Focus Pane Left", .back, #selector(focusPaneLeftFromMenu), NSLeftArrowFunctionKey),
-            ("Focus Pane Right", .arrowRight, #selector(focusPaneRightFromMenu), NSRightArrowFunctionKey),
-            ("Focus Pane Up", .arrowUp, #selector(focusPaneUpFromMenu), NSUpArrowFunctionKey),
-            ("Focus Pane Down", .arrowDown, #selector(focusPaneDownFromMenu), NSDownArrowFunctionKey),
-        ]
-        for (title, icon, action, key) in focusDirections {
-            let item = NSMenuItem(
-                title: title,
-                appIcon: icon,
-                action: action,
-                keyEquivalent: String(
-                    utf16CodeUnits: [unichar(key)], count: 1
-                )
-            )
-            item.keyEquivalentModifierMask = [.command, .option]
-            item.target = self
-            sessionMenu.addItem(item)
-        }
+        Self.addPaneMenuItems(to: sessionMenu, target: self)
         sessionMenu.addItem(.separator())
         // ⌥⌘B — the sidebar chord family (⌘B toggles the sidebar). Replaces
         // the old footer collapse-all button.
@@ -710,6 +626,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         NSApp.mainMenu = mainMenu
     }
 
+    /// Session ▸ pane items: the side panel verbs, zoom, and main ↔ tab
+    /// focus. Static so tests can assert the exact menu surface (no down
+    /// split, no ⌘⇧D) without building an app delegate.
+    static func addPaneMenuItems(to menu: NSMenu, target: AnyObject?) {
+        // The main pane stays on the left; ⌘D opens a new-tab picker in the
+        // side panel beside it.
+        let splitPaneItem = NSMenuItem(
+            title: "New Side Panel Tab",
+            appIcon: .splitPane,
+            action: #selector(AppDelegate.splitPaneFromMenu),
+            keyEquivalent: "d"
+        )
+        splitPaneItem.target = target
+        menu.addItem(splitPaneItem)
+        // ⌘J: collapse or reveal the side panel; its tabs keep running.
+        let toggleSidePanelItem = NSMenuItem(
+            title: "Hide Side Panel",
+            appIcon: .projectSidebar,
+            action: #selector(AppDelegate.toggleSidePanelFromMenu),
+            keyEquivalent: "j"
+        )
+        toggleSidePanelItem.target = target
+        menu.addItem(toggleSidePanelItem)
+        // ⌃Tab / ⌃⇧Tab: the standard macOS tab-cycling chords. Unpeel clears
+        // libghostty's keybinds, so the terminal never claims them.
+        for (title, icon, shift, action) in [
+            ("Next Side Panel Tab", AppIcon.arrowRight, false, #selector(AppDelegate.nextSideTabFromMenu)),
+            ("Previous Side Panel Tab", AppIcon.back, true, #selector(AppDelegate.previousSideTabFromMenu)),
+        ] {
+            let item = NSMenuItem(title: title, appIcon: icon, action: action, keyEquivalent: "\t")
+            item.keyEquivalentModifierMask = shift ? [.control, .shift] : [.control]
+            item.target = target
+            menu.addItem(item)
+        }
+        let closeSidePanelItem = NSMenuItem(
+            title: "Close Side Panel",
+            appIcon: .exit,
+            action: #selector(AppDelegate.closeSidePanelFromMenu),
+            keyEquivalent: ""
+        )
+        closeSidePanelItem.target = target
+        menu.addItem(closeSidePanelItem)
+        // ⇧⌘↩ (Ghostty parity): temporarily maximize the active pane.
+        let zoomPaneItem = NSMenuItem(
+            title: "Zoom Pane",
+            appIcon: .expand,
+            action: #selector(AppDelegate.zoomPaneFromMenu),
+            keyEquivalent: "\r"
+        )
+        zoomPaneItem.keyEquivalentModifierMask = [.command, .shift]
+        zoomPaneItem.target = target
+        menu.addItem(zoomPaneItem)
+        // ⌥⌘← / ⌥⌘→ move keyboard focus between the main pane and the
+        // visible side panel tab. Panes sit side by side only — there is no
+        // up/down split, so there is no up/down focus either.
+        let focusDirections: [(String, AppIcon, Selector, Int)] = [
+            ("Focus Pane Left", .back, #selector(AppDelegate.focusPaneLeftFromMenu), NSLeftArrowFunctionKey),
+            ("Focus Pane Right", .arrowRight, #selector(AppDelegate.focusPaneRightFromMenu), NSRightArrowFunctionKey),
+        ]
+        for (title, icon, action, key) in focusDirections {
+            let item = NSMenuItem(
+                title: title,
+                appIcon: icon,
+                action: action,
+                keyEquivalent: String(
+                    utf16CodeUnits: [unichar(key)], count: 1
+                )
+            )
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.target = target
+            menu.addItem(item)
+        }
+    }
+
     // MARK: - Finder service
 
     /// `NSMessage` target for the "New Unpeel Session Here" Finder service
@@ -788,14 +778,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         store?.closeTerminalPaneGroup(group.id)
     }
 
-    @objc private func splitPaneDownFromMenu() {
-        if store?.canOpenProjectSidebarLauncher() == true {
-            store?.openProjectSidebarLauncher()
-        } else {
-            store?.openPaneLauncher()
-        }
-    }
-
     @objc private func zoomPaneFromMenu() {
         store?.toggleTerminalPaneZoom()
     }
@@ -812,14 +794,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         TerminalFontModel.shared.resetSize()
     }
 
-    @objc private func equalizeSplitsFromMenu() {
-        store?.equalizeActiveTerminalPanes()
-    }
-
     @objc private func focusPaneLeftFromMenu() { store?.focusTerminalPane(.left) }
     @objc private func focusPaneRightFromMenu() { store?.focusTerminalPane(.right) }
-    @objc private func focusPaneUpFromMenu() { store?.focusTerminalPane(.up) }
-    @objc private func focusPaneDownFromMenu() { store?.focusTerminalPane(.down) }
 
     /// ⌘W closes the active terminal pane/session when one is mounted. The
     /// pane container owns the exact close policy and its in-content agent
@@ -899,9 +875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
             }
             return store?.selectedHostScope == .local
         }
-        if menuItem.action == #selector(splitPaneFromMenu)
-            || menuItem.action == #selector(splitPaneDownFromMenu)
-        {
+        if menuItem.action == #selector(splitPaneFromMenu) {
             return store?.canOpenPaneLauncher() ?? false
                 || store?.canOpenProjectSidebarLauncher() ?? false
         }
@@ -918,14 +892,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         if menuItem.action == #selector(closeSidePanelFromMenu) {
             return store?.shownSideTabsGroup != nil
         }
-        // Zoom, equalize, and spatial focus need a validated multi-pane
-        // group for the shown session.
+        // Zoom and main ↔ tab focus need a validated group for the shown
+        // session.
         if menuItem.action == #selector(zoomPaneFromMenu)
-            || menuItem.action == #selector(equalizeSplitsFromMenu)
             || menuItem.action == #selector(focusPaneLeftFromMenu)
             || menuItem.action == #selector(focusPaneRightFromMenu)
-            || menuItem.action == #selector(focusPaneUpFromMenu)
-            || menuItem.action == #selector(focusPaneDownFromMenu)
         {
             return store?.canZoomTerminalPane ?? false
         }

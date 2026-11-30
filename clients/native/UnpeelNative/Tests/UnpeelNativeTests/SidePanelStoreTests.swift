@@ -106,4 +106,23 @@ final class SidePanelStoreTests: XCTestCase {
         XCTAssertEqual(store.paneLayoutState.group(id: groupID)?.sidePanelHidden, false)
         XCTAssertEqual(store.paneLayoutState.group(id: groupID)?.activeTabPaneID, tabs[1].paneID)
     }
+
+    func testDroppingADraggedSessionAddsASidePanelTab() throws {
+        let store = try makeStore()
+        XCTAssertTrue(store.canSplitTerminal(with: "a"))
+        store.splitTerminal(with: "a", near: .groupEdge(.right))
+        let first = try XCTUnwrap(store.paneLayoutState.group(containingSession: "main"))
+        XCTAssertEqual(first.mainPane?.content.sessionID, "main")
+        XCTAssertEqual(first.tabs.compactMap(\.content.sessionID), ["a"])
+
+        // A second drop onto the panel adds another tab and selects it.
+        store.splitTerminal(with: "b", near: .groupEdge(.right))
+        let group = try XCTUnwrap(store.paneLayoutState.group(id: first.id))
+        XCTAssertEqual(group.mainPane?.content.sessionID, "main")
+        XCTAssertEqual(group.tabs.compactMap(\.content.sessionID), ["a", "b"])
+        XCTAssertEqual(group.activeTab?.content.sessionID, "b")
+        XCTAssertTrue(group.root.leaves.allSatisfy {
+            group.root.spatialNeighbor(of: $0.id, direction: .down) == nil
+        })
+    }
 }

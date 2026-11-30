@@ -1376,9 +1376,6 @@ final class SidebarSessionDragController: ObservableObject {
     /// decisive throw right still lands instead of cancelling by one pixel.
     nonisolated static let projectSidebarPinEdgeOvershoot: CGFloat = 24
     nonisolated static let projectSidebarPinSquareLeanMax: CGFloat = 10
-    /// Panes shorter than this reject up/down drops — a vertical split would
-    /// leave no useful terminal under two stacked headers.
-    nonisolated static let minimumVerticalSplitTargetHeight: CGFloat = 120
 
     /// Top-trailing square used when the current project's right panel has
     /// no members yet. `contentRect` is the union of the mounted main panes,
@@ -1610,43 +1607,26 @@ final class SidebarSessionDragController: ObservableObject {
         dropZoneMagnet.setOffsetX(squareLean)
     }
 
-    /// Pure drop-target resolution in AppKit window coordinates (y-up: a
-    /// larger y is visually higher, so PaneEdge.up maps to the maxY side).
-    /// The outer band of the content area targets the whole group's edge;
-    /// inside a registered pane, the nearest of its four edges wins
-    /// (Ghostty's triangular zones). Short panes refuse up/down and fall
-    /// back to their horizontal half.
+    /// Pure drop-target resolution in AppKit window coordinates. Panes only
+    /// ever sit side by side (main pane | side panel), so the one target is
+    /// "add as a side panel tab" (`.groupEdge(.right)`): the content's
+    /// right band, anywhere over the side panel (a pane with another pane
+    /// to its left), or the right half of the main / solo pane. The main
+    /// pane's left half and every top/bottom edge are deliberately inert.
     nonisolated static func dropTarget(
         at point: NSPoint,
         contentRect: NSRect,
         panes: [(paneID: String, isSolo: Bool, rect: NSRect)]
     ) -> PaneDropTarget? {
         guard contentRect.contains(point) else { return nil }
-
-        let band = groupEdgeBandWidth
-        if point.x - contentRect.minX < band { return .groupEdge(.left) }
-        if contentRect.maxX - point.x < band { return .groupEdge(.right) }
-        if contentRect.maxY - point.y < band { return .groupEdge(.up) }
-        if point.y - contentRect.minY < band { return .groupEdge(.down) }
+        if contentRect.maxX - point.x < groupEdgeBandWidth { return .groupEdge(.right) }
 
         for pane in panes where pane.rect.contains(point) {
-            let distanceLeft = point.x - pane.rect.minX
-            let distanceRight = pane.rect.maxX - point.x
-            let distanceUp = pane.rect.maxY - point.y
-            let distanceDown = point.y - pane.rect.minY
-            var edge: PaneEdge
-            if min(distanceLeft, distanceRight) <= min(distanceUp, distanceDown) {
-                edge = distanceLeft <= distanceRight ? .left : .right
-            } else {
-                edge = distanceUp <= distanceDown ? .up : .down
+            let isSidePanel = !pane.isSolo && panes.contains {
+                $0.paneID != pane.paneID && $0.rect.maxX <= pane.rect.minX + 1
             }
-            if (edge == .up || edge == .down),
-               pane.rect.height < minimumVerticalSplitTargetHeight {
-                edge = distanceLeft <= distanceRight ? .left : .right
-            }
-            return pane.isSolo
-                ? .groupEdge(edge)
-                : .pane(paneID: pane.paneID, edge: edge)
+            if isSidePanel || point.x >= pane.rect.midX { return .groupEdge(.right) }
+            return nil
         }
         return nil
     }
