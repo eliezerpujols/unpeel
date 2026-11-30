@@ -12769,7 +12769,11 @@ final class UnpeelStore: ObservableObject {
     /// for the bootstrap to list the row (binding earlier would transiently
     /// collapse the group's presentation to solo), then bind the launcher
     /// pane. The pane tree itself is Controller view state in every scope.
-    private func launchRemoteSessionIntoPane(launcherPaneID: String, preset: Preset) {
+    private func launchRemoteSessionIntoPane(
+        launcherPaneID: String,
+        preset: Preset,
+        onBound: ((String) -> Void)? = nil
+    ) {
         guard canLaunchPreset(command: preset.command, presetID: preset.id),
               let location = paneLayoutState.location(ofPane: launcherPaneID),
               let group = paneLayoutState.groups.first(where: {
@@ -12779,15 +12783,15 @@ final class UnpeelStore: ObservableObject {
               case let .launcher(projectID) = launcher.content,
               !pendingPaneLaunchIDs.contains(launcherPaneID)
         else { return }
-        let presetID = preset.command.isEmpty ? nil : preset.id
+        let arguments = Self.paneLaunchArguments(for: preset)
         pendingPaneLaunchIDs.insert(launcherPaneID)
         performRemoteVerb("Couldn't start the session", onFailure: { [weak self] in
             self?.pendingPaneLaunchIDs.remove(launcherPaneID)
         }) { [weak self] runtime in
             let sessionID = try await runtime.createSession(
                 projectID: projectID,
-                presetID: presetID,
-                command: presetID == nil ? preset.command : nil,
+                presetID: arguments.presetID,
+                command: arguments.command,
                 selectOnCreate: false
             )
             guard let self else { return }
@@ -12818,7 +12822,115 @@ final class UnpeelStore: ObservableObject {
                 paneID: launcherPaneID,
                 sessionID: sessionID
             )
+            onBound?(sessionID)
         }
+    }
+
+    /// The `session.create` arguments for a pane launch: an agent preset by
+    /// id (the Host runs its stored command exactly as typed), a blank
+    /// terminal by its empty command. Nothing else rides along — the side
+    /// chat prompt is input after launch, never part of the command.
+    static func paneLaunchArguments(for preset: Preset) -> (presetID: String?, command: String?) {
+        let presetID = preset.command.isEmpty ? nil : preset.id
+        return (presetID, presetID == nil ? preset.command : nil)
+    }
+
+    // MARK: Side chat
+
+    /// The agent a side chat about `mainSessionID` would start, nil when no
+    /// agent preset is enabled (the picker's tile is then disabled).
+    func sideChatPreset(forMainSessionID mainSessionID: String) -> Preset? {
+        SideChat.agentPreset(
+            main: displaySessionsByID[mainSessionID],
+            presets: displayAvailablePresets
+        )
+    }
+
+    /// Picker ▸ Side chat: launch the agent into this tab through the same
+    /// Host verb as any pane launch (command exactly the preset's), name the
+    /// tab after the main Session, and queue the starter prompt for when
+    /// the Host reports the agent ready.
+    func launchSideChat(launcherPaneID: String, mainSessionID: String) {
+        guard let main = displaySessionsByID[mainSessionID],
+              let preset = sideChatPreset(forMainSessionID: mainSessionID)
+        else { return }
+        let mainTitle = main.label
+        launchRemoteSessionIntoPane(launcherPaneID: launcherPaneID, preset: preset) { [weak self] sessionID in
+            guard let self else { return }
+            // The ordinary rename: a custom title the user can rename again.
+            self.renameSession(sessionID, to: SideChat.tabLabel(mainTitle: mainTitle))
+            self.queueSideChatPrompt(
+                SideChat.prompt(mainTitle: mainTitle, sessionID: mainSessionID),
+                for: sessionID
+            )
+        }
+    }
+
+    /// Prompts waiting for their side chat to become ready.
+    private(set) var sideChatDeliveries = SideChatDeliveries()
+    /// The paste the pane showing that Session should perform next.
+    @Published private(set) var sideChatPasteRequest: SideChatPasteRequest?
+    /// Side chats whose prompt was pasted without Return (timeout path).
+    @Published private(set) var sideChatPromptNotes: Set<String> = []
+    private var sideChatSnapshotObserver: AnyCancellable?
+    private var sideChatPasteQueue: [SideChatPasteRequest] = []
+
+    func queueSideChatPrompt(_ prompt: String, for sessionID: String) {
+        sideChatDeliveries.queue(prompt, for: sessionID, now: Date())
+        if sideChatSnapshotObserver == nil {
+            // Re-check on every Host snapshot: readiness is what the Host
+            // publishes, never a fixed sleep.
+            sideChatSnapshotObserver = remoteHostRuntime.$snapshot
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.evaluateSideChatDeliveries() }
+        }
+        // The one timer: the bounded fallback.
+        DispatchQueue.main.asyncAfter(deadline: .now() + SideChat.readinessTimeout + 0.1) { [weak self] in
+            self?.evaluateSideChatDeliveries()
+        }
+        evaluateSideChatDeliveries()
+    }
+
+    /// Decide each pending prompt from the Host's published activity.
+    private func evaluateSideChatDeliveries() {
+        let sessions = remoteHostRuntime.snapshot?.sessions ?? []
+        let requests = sideChatDeliveries.evaluate(now: Date()) { id in
+            sessions.first(where: { $0.id == id }).map {
+                SideChatDeliveries.Row(
+                    activity: $0.activity, source: $0.activitySource, exited: $0.status == .exited
+                )
+            }
+        }
+        requests.forEach(enqueueSideChatPaste)
+        if sideChatPromptNotes != sideChatDeliveries.notes {
+            sideChatPromptNotes = sideChatDeliveries.notes
+        }
+        if sideChatDeliveries.isEmpty, sideChatPromptNotes.isEmpty {
+            sideChatSnapshotObserver = nil
+        }
+    }
+
+    private func enqueueSideChatPaste(_ request: SideChatPasteRequest) {
+        if sideChatPasteRequest == nil {
+            sideChatPasteRequest = request
+        } else {
+            sideChatPasteQueue.append(request)
+        }
+    }
+
+    /// The pane performed (or can never perform) the paste.
+    func completeSideChatPaste(_ request: SideChatPasteRequest) {
+        guard sideChatPasteRequest == request else { return }
+        sideChatPasteRequest = sideChatPasteQueue.isEmpty ? nil : sideChatPasteQueue.removeFirst()
+    }
+
+    func abandonSideChatPaste(_ request: SideChatPasteRequest) {
+        completeSideChatPaste(request)
+    }
+
+        func dismissSideChatPromptNote(_ sessionID: String) {
+        sideChatDeliveries.dismissNote(sessionID)
+        sideChatPromptNotes = sideChatDeliveries.notes
     }
 
     // MARK: Files panes

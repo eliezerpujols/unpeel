@@ -986,6 +986,20 @@ final class GhosttyTerminalPane: NSView {
         }
     }
 
+    /// Side chat prompt: paste `text` the way ⌘V does (Ghostty adds the
+    /// bracketed-paste markers when the program asked for them), then press
+    /// Return after a short gap when `submit`. False when no surface yet.
+    @discardableResult
+    func pasteText(_ text: String, submit: Bool) -> Bool {
+        guard let surface, Self.clipboardPaste(into: surface, text: text) else { return false }
+        if submit {
+            DispatchQueue.main.asyncAfter(deadline: .now() + SideChat.submitDelay) { [weak self] in
+                self?.pressReturn()
+            }
+        }
+        return true
+    }
+
     /// Injects text into the surface as if typed (used by the self-test).
     @discardableResult
     func sendText(_ text: String) -> Bool {
@@ -2291,6 +2305,22 @@ final class RemoteGhosttyTerminalPane: NSView {
                 alert.messageText = "Couldn’t attach file"
                 alert.informativeText = error.localizedDescription
                 if let window = self?.window { alert.beginSheetModal(for: window, completionHandler: nil) }
+            }
+        }
+        return true
+    }
+
+    /// Side chat prompt on a Host-managed surface: the same paste as a
+    /// drop, its bytes riding the input relay (`session.input.write`), then
+    /// a Return byte after a short gap when `submit`.
+    @discardableResult
+    func pasteText(_ text: String, submit: Bool) -> Bool {
+        guard let surface, GhosttyTerminalPane.clipboardPaste(into: surface, text: text) else {
+            return false
+        }
+        if submit {
+            DispatchQueue.main.asyncAfter(deadline: .now() + SideChat.submitDelay) { [weak self] in
+                self?.callbackRelay.sendInput(Data("\r".utf8))
             }
         }
         return true

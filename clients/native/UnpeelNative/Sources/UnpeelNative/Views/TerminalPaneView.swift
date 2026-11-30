@@ -836,6 +836,7 @@ struct TerminalPaneContainer: View {
             if let request = store.terminalPaneFocusRequest {
                 focusRequestedPane(request)
             }
+            performSideChatPaste(store.sideChatPasteRequest)
         }
         .onChange(of: presentedPanes.map(\.paneID)) { _ in
             syncActivePane()
@@ -844,6 +845,7 @@ struct TerminalPaneContainer: View {
         .onChange(of: store.terminalPaneFocusRequest) { request in
             if let request { focusRequestedPane(request) }
         }
+        .onChange(of: store.sideChatPasteRequest) { performSideChatPaste($0) }
         .onReceive(
             NotificationCenter.default.publisher(
                 for: .unpeelCloseActivePane,
@@ -994,7 +996,17 @@ struct TerminalPaneContainer: View {
     nonisolated(unsafe) static var terminalStandInForSnapshots: ((SessionEntry) -> AnyView)?
     /// Offscreen review renders only: draw this tab chip as hovered.
     nonisolated(unsafe) static var hoveredTabForSnapshots: String?
+    /// Offscreen review renders only: the picker's initially selected tile.
+    nonisolated(unsafe) static var launcherSelectionForSnapshots = 0
     #endif
+
+    private static var launcherInitialSelection: Int {
+        #if DEBUG
+        return launcherSelectionForSnapshots
+        #else
+        return 0
+        #endif
+    }
 
     /// Narrowest side panel and main pane while both are visible; below
     /// their sum the divider ratio alone decides.
@@ -1292,6 +1304,13 @@ struct TerminalPaneContainer: View {
             // Session banners are pane-scoped: in a split only the affected
             // pane shows them, painted on its own surface color.
             paneBanners(for: entry, background: background)
+            if store.sideChatPromptNotes.contains(entry.id) {
+                SideChatPromptNoteBar(
+                    background: Color(nsColor: background)
+                        .opacity(transparency.surfaceOpacity),
+                    onDismiss: { store.dismissSideChatPromptNote(entry.id) }
+                )
+            }
 
             ZStack {
                 // Under-surface backstop: with a translucent terminal the
@@ -1547,7 +1566,9 @@ struct TerminalPaneContainer: View {
                                 )
                             }
                             : nil,
-                        heading: tabsGroup != nil ? "New tab" : nil
+                        heading: tabsGroup != nil ? "New tab" : nil,
+                        sideChat: sideChatTile(for: pane, in: tabsGroup),
+                        initialSelection: Self.launcherInitialSelection
                     )
                 }
             }
@@ -1555,6 +1576,51 @@ struct TerminalPaneContainer: View {
         }
         .modifier(paneCardChrome(background: background, paneID: pane.paneID))
         .transition(.identity)
+    }
+
+    /// The picker's Side chat tile: only in the side panel, about the
+    /// group's main Session.
+    private func sideChatTile(for pane: PresentedPane, in tabsGroup: PaneGroup?) -> LauncherSideChat? {
+        guard !pane.isSynthetic,
+              let mainSessionID = tabsGroup?.mainPane?.content.sessionID
+        else { return nil }
+        return LauncherSideChat(
+            isEnabled: store.sideChatPreset(forMainSessionID: mainSessionID) != nil,
+            start: {
+                store.launchSideChat(launcherPaneID: pane.paneID, mainSessionID: mainSessionID)
+            }
+        )
+    }
+
+    /// Run the store's side chat paste on this container's surface for that
+    /// Session, if it shows it. The request stays queued until a mounted
+    /// pane takes it.
+    private func performSideChatPaste(_ request: SideChatPasteRequest?, attempt: Int = 0) {
+        guard let request,
+              presentedPanes.contains(where: { $0.content.sessionID == request.sessionID })
+        else { return }
+        let pasted: Bool
+        if usesRemoteTerminalTransport {
+            pasted = store.remoteHostRuntime.pasteIntoTerminalPane(
+                request.sessionID, text: request.text, submit: request.submit
+            )
+        } else {
+            pasted = cache.existingPane(for: request.sessionID)?
+                .pasteText(request.text, submit: request.submit) ?? false
+        }
+        if pasted {
+            store.completeSideChatPaste(request)
+        } else if attempt < 40 {
+            // Surface not attached yet: retry briefly (about 10 s).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                if store.sideChatPasteRequest == request {
+                    performSideChatPaste(request, attempt: attempt + 1)
+                }
+            }
+        } else {
+            // Never attached: leave the prompt to the user, as on timeout.
+            store.abandonSideChatPaste(request)
+        }
     }
 
     /// Picker ▸ Files: a native tree of one of the project's folders.

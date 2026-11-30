@@ -1118,6 +1118,17 @@ final class RemoteHostRuntime: ObservableObject {
         return pane
     }
 
+    /// Paste into the presented pane for `sessionID` (side chat prompt).
+    /// False when that pane is not mounted yet.
+    @discardableResult
+    func pasteIntoTerminalPane(_ sessionID: String, text: String, submit: Bool) -> Bool {
+        guard terminalSessionIsPresented(sessionID),
+              let key = paneKey(for: sessionID),
+              let pane = paneCache.existingPane(for: key)
+        else { return false }
+        return pane.pasteText(text, submit: submit)
+    }
+
     /// Explicit effect seams are useful to non-pane controls and keep every
     /// mutation on the same serial, generation-bound chain as key input.
     func sendTerminalInput(_ data: Data, to sessionID: String) {

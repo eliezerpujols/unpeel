@@ -42,6 +42,7 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
             SelectionChipPaint.rendersFlatForSnapshots = false
             TerminalPaneContainer.terminalStandInForSnapshots = nil
             TerminalPaneContainer.hoveredTabForSnapshots = nil
+            TerminalPaneContainer.launcherSelectionForSnapshots = 0
         }
 
         // A small real folder for the Files tab.
@@ -74,9 +75,14 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
             id: "agent", projectID: "p1", label: "Draft the press note",
             command: "claude", createdAt: 3, status: .idle
         )
-        store.setSessionsForTesting(
-            projects: [project], sessions: [main, shell, agent], selectedSessionID: "main"
+        let sideChat = SessionEntry(
+            id: "sidechat", projectID: "p1", label: SideChat.tabLabel(mainTitle: main.label),
+            command: "claude", createdAt: 4, status: .idle
         )
+        store.setSessionsForTesting(
+            projects: [project], sessions: [main, shell, agent, sideChat], selectedSessionID: "main"
+        )
+        let presets = Array(LauncherSnapshotHarnessTests.ninePresets.prefix(6))
         TerminalPaneContainer.terminalStandInForSnapshots = { entry in
             AnyView(Self.standIn(for: entry))
         }
@@ -103,7 +109,7 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
         }
 
         let wide = NSSize(width: 1180, height: 700)
-        let scenes: [Scene] = [
+        var scenes: [Scene] = [
             Scene(name: "three-tabs-agent-active-terminal-hover", size: wide, setup: { _, _ in
                 try buildThreeTabs()
             }, hoveredTab: "terminal"),
@@ -138,6 +144,34 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
                 try buildThreeTabs()
                 controller.setZoom(groupID: ids.groupID, paneID: ids.agentTab)
                 store.collapseExpandedPane()
+            }),
+        ]
+        scenes += [
+            // PANE-5: Terminal, Files, Side chat (selected), Agent.
+            Scene(name: "side-chat-tile-selected", size: wide, setup: { store, _ in
+                store.setAvailablePresetsForTesting(presets)
+                TerminalPaneContainer.launcherSelectionForSnapshots = 2
+                try buildThreeTabs()
+                _ = try controller.mutate { try $0.insertLauncherTab(projectID: "p1", beside: "main") }
+            }),
+            Scene(name: "side-chat-no-agents", size: wide, setup: { store, _ in
+                store.setAvailablePresetsForTesting([])
+                TerminalPaneContainer.launcherSelectionForSnapshots = 2
+                try buildThreeTabs()
+                _ = try controller.mutate { try $0.insertLauncherTab(projectID: "p1", beside: "main") }
+            }),
+            Scene(name: "side-chat-tab", size: wide, setup: { store, _ in
+                store.setAvailablePresetsForTesting(presets)
+                TerminalPaneContainer.launcherSelectionForSnapshots = 0
+                for group in controller.state.groups {
+                    try controller.mutate { try $0.closeGroup(group.id) }
+                }
+                let shellTab = try controller.mutate { try $0.insertTab("shell", beside: "main") }
+                _ = try controller.mutate { try $0.insertTab("sidechat", beside: "main") }
+                try controller.mutate {
+                    try $0.resizeSplit(in: shellTab.groupID, at: PaneSplitPath(), ratio: 0.5)
+                }
+                ids.groupID = shellTab.groupID
             }),
         ]
         // UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES=a,b renders only those scenes.
@@ -188,6 +222,14 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
                 "Here is a first draft (180 words). The launch date",
                 "and the two quotes come from the press kit; I left",
                 "the pricing line out until it is confirmed.",
+            ]
+        case "sidechat":
+            lines = [
+                "> " + SideChat.prompt(mainTitle: "Plan the launch week", sessionID: "main").prefix(52) + "…",
+                "",
+                "Got it. I'll read \"Plan the launch week\" with the",
+                "Unpeel sessions tools when you ask about it, and won't",
+                "type into it unless you tell me to.",
             ]
         default:
             lines = [

@@ -26,6 +26,9 @@ import SwiftUI
 enum LauncherChoice: Hashable, Identifiable {
     case preset(Preset)
     case files
+    /// Side panel only: an agent in a new tab, started with a prompt about
+    /// the main Session. `enabled` is false when no agent preset exists.
+    case sideChat(enabled: Bool)
     /// Opens the menu of every agent preset.
     case agentMenu
 
@@ -33,6 +36,7 @@ enum LauncherChoice: Hashable, Identifiable {
         switch self {
         case .preset(let preset): "preset:\(preset.id)"
         case .files: "__launcher_files__"
+        case .sideChat: "__launcher_side_chat__"
         case .agentMenu: "__launcher_agent_menu__"
         }
     }
@@ -41,6 +45,7 @@ enum LauncherChoice: Hashable, Identifiable {
         switch self {
         case .preset(let preset): preset.label
         case .files: "Files"
+        case .sideChat: "Side chat"
         case .agentMenu: "Agent"
         }
     }
@@ -93,11 +98,14 @@ enum LauncherGrid {
     }
 
     /// `presets` is Terminal followed by the agent presets. With no query:
-    /// Terminal, Files, then the Agent tile (agents live in its menu). With a
-    /// query, every query word must appear in a tile's label or command
-    /// (Files and Agent: their keywords), so matching agents surface as
-    /// tiles: Terminal, agents, Files, Agent.
-    static func choices(presets: [Preset], query: String, includesFiles: Bool) -> [LauncherChoice] {
+    /// Terminal, Files, Side chat, then the Agent tile (agents live in its
+    /// menu). With a query, every query word must appear in a tile's label
+    /// or command (Files, Side chat and Agent: their keywords), so matching
+    /// agents surface as tiles: Terminal, agents, Files, Side chat, Agent.
+    /// `sideChat` nil hides that tile (no main Session to talk about).
+    static func choices(
+        presets: [Preset], query: String, includesFiles: Bool, sideChat: Bool? = nil
+    ) -> [LauncherChoice] {
         let words = queryWords(query)
         func matches(_ haystack: String) -> Bool {
             words.allSatisfy { haystack.localizedLowercase.contains($0) }
@@ -110,6 +118,9 @@ enum LauncherGrid {
             .map(LauncherChoice.preset)
         if includesFiles, matches("files file tree folder explorer") {
             result.append(.files)
+        }
+        if let sideChat, matches("side chat sidechat ask question follow up") {
+            result.append(.sideChat(enabled: sideChat))
         }
         if matches("agent agents add new") {
             result.append(.agentMenu)
@@ -172,6 +183,7 @@ enum LauncherGrid {
         case .launch:
             guard choices.indices.contains(selected) else { return .ignored }
             if choices[selected] == .agentMenu { return .openAgentMenu }
+            if choices[selected] == .sideChat(enabled: false) { return .ignored }
             return .launch(choices[selected])
         case .left, .right, .up, .down:
             guard !choices.isEmpty else { return .ignored }
@@ -261,6 +273,8 @@ struct SessionLauncherView: View {
     var onOpenFiles: (() -> Void)? = nil
     /// Overrides the section title ("New tab" in the side panel).
     var heading: String? = nil
+    /// Side panel only: the Side chat tile's state and action. nil hides it.
+    var sideChat: LauncherSideChat? = nil
 
     @State private var query: String
     @State private var selectedIndex = 0
@@ -278,10 +292,12 @@ struct SessionLauncherView: View {
         onCancel: (() -> Void)? = nil,
         onOpenFiles: (() -> Void)? = nil,
         heading: String? = nil,
+        sideChat: LauncherSideChat? = nil,
         initialQuery: String = "",
         initialSelection: Int = 0
     ) {
         self.heading = heading
+        self.sideChat = sideChat
         self.store = store
         self.project = project
         self.compact = compact
@@ -300,7 +316,11 @@ struct SessionLauncherView: View {
     }
 
     private var choices: [LauncherChoice] {
-        LauncherGrid.choices(presets: presets, query: query, includesFiles: onOpenFiles != nil)
+        LauncherGrid.choices(
+            presets: presets, query: query,
+            includesFiles: onOpenFiles != nil,
+            sideChat: sideChat.map(\.isEnabled)
+        )
     }
 
     private var horizontalPadding: CGFloat { compact ? 24 : 40 }
@@ -439,6 +459,8 @@ struct SessionLauncherView: View {
         switch choice {
         case .files:
             onOpenFiles?()
+        case .sideChat(let enabled):
+            if enabled { sideChat?.start() }
         case .agentMenu:
             openAgentMenu()
         case .preset(let preset):
@@ -510,6 +532,13 @@ struct SessionLauncherView: View {
     }
 }
 
+/// The Side chat tile's host-side state: whether an agent preset exists,
+/// and the launch.
+struct LauncherSideChat {
+    var isEnabled: Bool
+    var start: () -> Void
+}
+
 // MARK: - Tile
 
 /// Holds the Agent tile's NSView so its menu can pop up beneath it.
@@ -541,8 +570,10 @@ private struct LauncherTile: View {
 
     @State private var hovering = false
 
+    private var isDisabled: Bool { choice == .sideChat(enabled: false) }
+
     var body: some View {
-        let highlighted = hovering || isSelected
+        let highlighted = (hovering || isSelected) && !isDisabled
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
@@ -558,7 +589,11 @@ private struct LauncherTile: View {
                 Spacer(minLength: 10)
                 Text(choice.label)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.foreground.opacity(highlighted ? 1 : 0.88))
+                    .foregroundStyle(
+                        isDisabled
+                            ? Theme.mutedForeground
+                            : Theme.foreground.opacity(highlighted ? 1 : 0.88)
+                    )
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -580,6 +615,7 @@ private struct LauncherTile: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
         .onHover {
             hovering = $0
             hoverChanged($0)
@@ -598,6 +634,9 @@ private struct LauncherTile: View {
         case .agentMenu:
             AppIconView(icon: .plus, size: 18)
                 .foregroundStyle(Theme.foreground)
+        case .sideChat(let enabled):
+            AppIconView(icon: .sideChat, size: 18)
+                .foregroundStyle(enabled ? Theme.foreground : Theme.mutedForeground)
         case .preset(let preset) where preset.isNewTerminal:
             AppIconView(icon: .terminal, size: 18)
                 .foregroundStyle(Theme.foreground)
@@ -609,6 +648,7 @@ private struct LauncherTile: View {
     private var help: String {
         switch choice {
         case .files: "Browse the project's folders"
+        case .sideChat(let enabled): enabled ? SideChat.tileHelp : SideChat.noAgentHelp
         case .agentMenu: "Start an agent"
         case .preset(let preset): "Start \(preset.label)"
         }
