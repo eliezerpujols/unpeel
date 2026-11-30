@@ -1589,15 +1589,23 @@ struct TerminalPaneContainer: View {
     /// that Session, if it shows it. A prompt stays queued until a mounted
     /// pane takes it.
     private func performSideChatInput(_ request: SideChatInputRequest?, attempt: Int = 0) {
-        guard let request,
-              presentedPanes.contains(where: { $0.content.sessionID == request.sessionID })
-        else { return }
+        guard let request else { return }
+        guard presentedPanes.contains(where: { $0.content.sessionID == request.sessionID }) else {
+            if attempt == 0 {
+                SideChatCoordinator.log.info("write skipped session=\(request.sessionID, privacy: .public): not shown in this container")
+            }
+            return
+        }
         let target: SideChatInputTarget? = usesRemoteTerminalTransport
             ? store.remoteHostRuntime.sideChatInputTarget(for: request.sessionID)
             : cache.existingPane(for: request.sessionID)
         if let target, SideChatInput.perform(request, on: target) {
+            SideChatCoordinator.log.info("write ok session=\(request.sessionID, privacy: .public) kind=\(String(describing: request.kind).prefix(14), privacy: .public) attempt=\(attempt)")
             store.completeSideChatInput(request)
         } else if case .prompt = request.kind, attempt < 40 {
+            if attempt == 0 {
+                SideChatCoordinator.log.info("write retry session=\(request.sessionID, privacy: .public) target=\(target == nil ? "missing" : "not ready", privacy: .public)")
+            }
             // Surface not attached yet: retry briefly (about 10 s).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 if store.sideChatInputRequest == request {
@@ -1605,6 +1613,7 @@ struct TerminalPaneContainer: View {
                 }
             }
         } else {
+            SideChatCoordinator.log.error("write failed session=\(request.sessionID, privacy: .public) attempt=\(attempt) target=\(target == nil ? "missing" : "not ready", privacy: .public)")
             store.completeSideChatInput(request)
         }
     }

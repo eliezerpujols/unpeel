@@ -279,7 +279,15 @@ It is sent as soon as the Host reports the agent ready: activity `idle` or
 runs against the current state when the tab binds (an agent that reported
 idle before that gets the prompt at once) and again on every Host snapshot
 (the idle edge; `RemoteHostRuntime.sessionRenderEqual` compares
-`activitySource`, so a change of source alone is published). A fresh row
+`activitySource`, so a change of source alone is published). The native
+bridge's typed summary (`remote_session_backend::RemoteSessionSummary`)
+carries `activitySource` through to Swift, and while a prompt waits the
+`SideChatCoordinator` refreshes the Host snapshot every 0.25 s instead of
+the normal 2 s, so the prompt follows the agent's idle report within a few
+hundred milliseconds (`SideChatHostIntegrationTests` measures this against a
+real `unpeel serve`). Each step logs under subsystem `com.unpeel`, category
+`side-chat` (queue, every evaluate decision, the request, the write result):
+`log show --last 5m --predicate 'subsystem == "com.unpeel" && category == "side-chat"' --info`. A fresh row
 with no report yet (`none`) is not ready. The prompt is written straight to
 the tab's session input through its terminal surface (`ghostty_surface_text`,
 `SideChatInput`), which adds the bracketed-paste markers (`ESC[200~` …

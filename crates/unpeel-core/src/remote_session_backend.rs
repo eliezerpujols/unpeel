@@ -336,6 +336,12 @@ pub struct RemoteSessionSummary {
     pub updated_at_unix_ms: Option<i64>,
     pub status: RemoteSessionStatus,
     pub activity: RemoteActivityState,
+    /// Provenance of `activity` while running: "program" (OSC 7501),
+    /// "hooks", "screen", or "none". Additive; carried through so native
+    /// Controllers can tell a fresh row from an agent's own ready report
+    /// (side chat readiness). Absent on older Hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_source: Option<String>,
     #[serde(default)]
     pub unread: bool,
     #[serde(default)]
@@ -4884,6 +4890,31 @@ mod tests {
         assert_eq!(session.owner_principal_id.as_deref(), Some("account:alice"));
         assert_eq!(session.created_by_device_id.as_deref(), Some("phone-1"));
         assert_eq!(session.source_preset_id.as_deref(), Some("claude-plan"));
+    }
+
+    /// Side chat regression: the typed summary silently dropped
+    /// `activitySource`, so native Controllers never saw an agent's own
+    /// OSC 7501 idle report (source "program") and waited for a fallback.
+    #[test]
+    fn bootstrap_preserves_activity_source_for_native_controllers() {
+        let connection = ScriptedConnection::new();
+        let generation = connection.generation(1);
+        let mut body = bootstrap_json(
+            Some("host-1"),
+            HOST_PROTOCOL_MAJOR,
+            Some(&[BOOTSTRAP_CAPABILITY]),
+        );
+        body["sessions"][0]["activity"] = "idle".into();
+        body["sessions"][0]["activitySource"] = "program".into();
+        add_bootstrap(&connection, generation, body);
+
+        let snapshot = RemoteSessionBackend::new(connection)
+            .bootstrap()
+            .expect("bootstrap decodes");
+        let session = &snapshot.snapshot.sessions[0];
+        assert_eq!(session.activity_source.as_deref(), Some("program"));
+        let wire = serde_json::to_value(session).expect("re-encodes for Swift");
+        assert_eq!(wire["activitySource"], "program");
     }
 
     #[test]

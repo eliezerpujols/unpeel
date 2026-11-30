@@ -12866,54 +12866,17 @@ final class UnpeelStore: ObservableObject {
         }
     }
 
-    /// Prompts waiting for their side chat to become ready.
-    private(set) var sideChatDeliveries = SideChatDeliveries()
+    /// Waits for each side chat to report ready, then asks its pane to type.
+    private lazy var sideChat = SideChatCoordinator(runtime: remoteHostRuntime) { [weak self] request in
+        self?.enqueueSideChatInput(request)
+    }
     /// The input the pane showing that Session should perform next.
     @Published private(set) var sideChatInputRequest: SideChatInputRequest?
-    private var sideChatSnapshotObserver: AnyCancellable?
     private var sideChatInputQueue: [SideChatInputRequest] = []
 
-    /// Called once the tab is bound to its Session. Evaluates the current
-    /// Host state right away — an agent that already reported idle gets the
-    /// prompt now — then on every Host snapshot (the idle edge).
+    /// Called once the tab is bound to its Session.
     func queueSideChatPrompt(_ prompt: String, for sessionID: String) {
-        sideChatDeliveries.queue(prompt, for: sessionID, now: Date())
-        if sideChatSnapshotObserver == nil {
-            sideChatSnapshotObserver = remoteHostRuntime.$snapshot
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in self?.evaluateSideChatDeliveries() }
-        }
-        scheduleSideChatCheck(after: SideChat.readinessTimeout + 0.1)
-        evaluateSideChatDeliveries()
-    }
-
-    private func scheduleSideChatCheck(after delay: TimeInterval) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.evaluateSideChatDeliveries()
-        }
-    }
-
-    /// Decide each prompt (and each post-send submit check) from the Host's
-    /// published activity.
-    private func evaluateSideChatDeliveries() {
-        let sessions = remoteHostRuntime.snapshot?.sessions ?? []
-        let requests = sideChatDeliveries.evaluate(now: Date()) { id in
-            sessions.first(where: { $0.id == id }).map {
-                SideChatDeliveries.Row(
-                    activity: $0.activity, source: $0.activitySource, exited: $0.status == .exited
-                )
-            }
-        }
-        for request in requests {
-            if case .prompt = request.kind {
-                // The one submit check, unless the agent turns working first.
-                scheduleSideChatCheck(after: SideChat.submitDelay + SideChat.submitConfirmDelay + 0.1)
-            }
-            enqueueSideChatInput(request)
-        }
-        if sideChatDeliveries.isEmpty {
-            sideChatSnapshotObserver = nil
-        }
+        sideChat.queue(prompt, for: sessionID)
     }
 
     private func enqueueSideChatInput(_ request: SideChatInputRequest) {

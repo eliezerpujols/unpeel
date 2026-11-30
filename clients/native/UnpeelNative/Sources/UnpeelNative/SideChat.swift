@@ -10,7 +10,9 @@
 //  Pure rules live here so they are testable; UnpeelStore drives delivery.
 //
 
+import Combine
 import Foundation
+import os
 import UnpeelShared
 
 enum SideChat {
@@ -210,6 +212,107 @@ enum SideChatInput {
                 target.writeSideChatReturn()
             }
             return true
+        }
+    }
+}
+
+/// Drives side chat deliveries from a Host runtime's published snapshots:
+/// checks the current state at queue time (an agent that already reported
+/// idle gets its prompt now), then every snapshot (the idle edge), plus the
+/// fallback and submit-check timers. Logs each step under
+/// `com.unpeel` / `side-chat` so live timings read with `log show`.
+@MainActor
+final class SideChatCoordinator {
+    static let log = Logger(subsystem: "com.unpeel", category: "side-chat")
+
+    private let runtime: RemoteHostRuntime
+    private let onRequest: (SideChatInputRequest) -> Void
+    private(set) var deliveries = SideChatDeliveries()
+    private var observer: AnyCancellable?
+    private var fastRefresh: Timer?
+    private var lastLogged: [String: String] = [:]
+
+    /// While a prompt waits, poll the Host this often instead of its normal
+    /// 2 s interval, so the idle report reaches us within well under a
+    /// second. Stops once nothing is pending (bounded by the timeout).
+    static let pendingRefreshInterval: TimeInterval = 0.25
+
+    init(runtime: RemoteHostRuntime, onRequest: @escaping (SideChatInputRequest) -> Void) {
+        self.runtime = runtime
+        self.onRequest = onRequest
+    }
+
+    func queue(_ prompt: String, for sessionID: String) {
+        Self.log.info("queue session=\(sessionID, privacy: .public)")
+        deliveries.queue(prompt, for: sessionID, now: Date())
+        if observer == nil {
+            observer = runtime.$snapshot
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.evaluate(trigger: "snapshot") }
+        }
+        schedule(after: SideChat.readinessTimeout + 0.1, trigger: "timeout")
+        evaluate(trigger: "queue")
+        if !deliveries.pending.isEmpty, fastRefresh == nil {
+            let timer = Timer(timeInterval: Self.pendingRefreshInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshWhilePending() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            fastRefresh = timer
+            runtime.requestImmediateRefresh()
+        }
+    }
+
+    private func refreshWhilePending() {
+        guard !deliveries.pending.isEmpty else {
+            fastRefresh?.invalidate()
+            fastRefresh = nil
+            return
+        }
+        runtime.requestImmediateRefresh()
+    }
+
+    private func schedule(after delay: TimeInterval, trigger: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.evaluate(trigger: trigger)
+        }
+    }
+
+    func evaluate(trigger: String) {
+        let sessions = runtime.snapshot?.sessions ?? []
+        let rows = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for id in deliveries.pending.keys.sorted() + deliveries.sent.keys.sorted() {
+            let row = rows[id]
+            let line = row.map { "activity=\($0.activity.rawValue) source=\($0.activitySource ?? "nil") status=\($0.status.rawValue)" }
+                ?? "row=missing (snapshot has \(sessions.count) rows)"
+            if lastLogged[id] != line {
+                lastLogged[id] = line
+                Self.log.info("evaluate session=\(id, privacy: .public) trigger=\(trigger, privacy: .public) \(line, privacy: .public)")
+            }
+        }
+        let requests = deliveries.evaluate(now: Date()) { id in
+            rows[id].map {
+                SideChatDeliveries.Row(
+                    activity: $0.activity, source: $0.activitySource, exited: $0.status == .exited
+                )
+            }
+        }
+        for request in requests {
+            switch request.kind {
+            case .prompt:
+                Self.log.info("request prompt session=\(request.sessionID, privacy: .public) trigger=\(trigger, privacy: .public)")
+                schedule(after: SideChat.submitDelay + SideChat.submitConfirmDelay + 0.1, trigger: "submit-check")
+            case .confirmSubmit:
+                Self.log.info("request submit-check session=\(request.sessionID, privacy: .public)")
+            }
+            onRequest(request)
+        }
+        if deliveries.pending.isEmpty {
+            fastRefresh?.invalidate()
+            fastRefresh = nil
+        }
+        if deliveries.isEmpty {
+            observer = nil
+            lastLogged.removeAll()
         }
     }
 }
