@@ -76,6 +76,7 @@ chrome affordances.
 | `StopActionButton.stopImage` | `stop` | `StopIcon` | `line` | Rounded stop square preserves the session action. |
 | `RestartActionButton.restartImage` | `refresh` | `Refresh01Icon` | `line` | Clockwise arrow preserves the resume action. |
 | `FilesAppMark` | `fileTree` | `FolderTreeIcon` | `line` | Folder hierarchy identifies Files in the Mac launcher. |
+| `SideChatLauncherTile` | `sideChat` | `BubbleChatAddIcon` | `line` | Chat bubble with a plus starts a side chat about the main session. |
 | `WorkspaceMenuSwatch.check` | `check` | `Tick02Icon` | `compact` | White check continues to mark the selected swatch. |
 | `FolderColorMenuSwatch.check` | `check` | `Tick02Icon` | `compact` | White check continues to mark the selected swatch. |
 

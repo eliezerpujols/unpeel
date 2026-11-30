@@ -137,6 +137,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case settingsTranscripts
     case settingsWorktrees
     case shieldWarning
+    case sideChat
     case sidebarToggle
     case sort
     case sparkles
@@ -250,6 +251,8 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.refresh01)
         case .fileTree:
             return .init(strokes: HugeiconsGlyph.folderTree)
+        case .sideChat:
+            return .init(strokes: HugeiconsGlyph.bubbleChatAdd)
         case .check:
             return .init(strokes: HugeiconsGlyph.tick02, inset: 3)
         case .airplane:
@@ -580,6 +583,11 @@ private enum HugeiconsGlyph {
     static let braces = ##"""
     <path d="M8 3C7.5355 3 7.30325 3 7.10891 3.03078C6.03918 3.20021 5.20021 4.03918 5.03078 5.10891C5 5.30325 5 5.5355 5 6L5 10C5 11.1046 4.10457 12 3 12C4.10406 11.9982 5 12.8928 5 13.9968V18C5 18.4645 5 18.6968 5.03078 18.8911C5.20021 19.9608 6.03918 20.7998 7.10891 20.9692C7.30325 21 7.5355 21 8 21" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M16 3C16.4645 3 16.6968 3 16.8911 3.03078C17.9608 3.20021 18.7998 4.03918 18.9692 5.10891C19 5.30325 19 5.5355 19 6L19 10C19 11.1046 19.8954 12 21 12C19.8959 11.9982 19 12.8928 19 13.9968V18C19 18.4645 19 18.6968 18.9692 18.8911C18.7998 19.9608 17.9608 20.7998 16.8911 20.9692C16.6968 21 16.4645 21 16 21" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let bubbleChatAdd = ##"""
+    <path d="M12 21.5C17.2467 21.5 21.5 17.2467 21.5 12C21.5 6.75329 17.2467 2.5 12 2.5C6.75329 2.5 2.5 6.75329 2.5 12C2.5 13.3377 2.66372 14.5604 3.1189 15.6954C3.81756 17.4374 3.68195 18.9241 2.5 20.5C3.86146 21.1644 5.86811 21.1419 7 20.0725C8.45323 20.9748 10.1636 21.5 12 21.5Z" stroke-linecap="square" stroke-linejoin="round"/>
+    <path d="M15.5 12H8.5M12 8.5V15.5" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let calendarPlus = ##"""
