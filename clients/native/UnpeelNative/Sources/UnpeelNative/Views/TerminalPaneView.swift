@@ -829,6 +829,18 @@ struct TerminalPaneContainer: View {
                 sideTabsLayout
             }
         }
+        .background {
+            // The group's pane area decides side by side vs expanded.
+            if let group, group.isSideTabs {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { store.noteSidePanelAreaWidth(proxy.size.width, groupID: group.id) }
+                        .onChange(of: proxy.size.width) { width in
+                            store.noteSidePanelAreaWidth(width, groupID: group.id)
+                        }
+                }
+            }
+        }
         .animation(nil, value: presentedPanes.map(\.id))
         .onAppear {
             syncActivePane()
@@ -1161,9 +1173,13 @@ struct TerminalPaneContainer: View {
                         paneMoreMenu(for: pane, entry: entry)
                     }
                     if expanded {
+                        // Forced by a narrow window: side by side would be
+                        // too cramped, so the way back is to widen it.
+                        let forced = store.isSidePanelWidthForced
                         SidePanelIconButton(
                             icon: .minimize,
-                            help: "Show side by side (⇧⌘↩)"
+                            help: forced ? SidePanelFit.forcedCollapseHelp : "Show side by side (⇧⌘↩)",
+                            isEnabled: !forced
                         ) {
                             store.collapseExpandedPane()
                         }

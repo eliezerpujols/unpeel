@@ -899,6 +899,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
             let expanded = store?.isTerminalPaneExpanded ?? false
             menuItem.title = expanded ? "Show Side by Side" : "Zoom Pane"
             menuItem.image = (expanded ? AppIcon.minimize : AppIcon.expand).image()
+            // A narrow window forces the expanded view; widen to go back.
+            if store?.isSidePanelWidthForced == true { return false }
         }
         if menuItem.action == #selector(zoomPaneFromMenu)
             || menuItem.action == #selector(focusPaneLeftFromMenu)

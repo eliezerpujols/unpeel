@@ -45,6 +45,10 @@ final class PaneLayoutController: ObservableObject {
     @Published private(set) var pendingReveal: PendingReveal?
     @Published private(set) var activePane: ActivePane?
     @Published private(set) var zoomedPane: ZoomedPane?
+    /// Groups whose pane area is too narrow for side by side
+    /// (`SidePanelFit`): they show the expanded view. Process-local view
+    /// state like the zoom; never written to the layout file.
+    @Published private(set) var widthForcedGroupIDs: Set<String> = []
     @Published private(set) var scopeID: String
     /// What the project sidebar shows and which Session it sits beside —
     /// published into the durable file for the Host's pane context.
@@ -215,6 +219,15 @@ final class PaneLayoutController: ObservableObject {
         let zoom = ZoomedPane(groupID: groupID, paneID: paneID)
         guard zoomedPane != zoom else { return }
         zoomedPane = zoom
+    }
+
+    func setWidthForced(_ forced: Bool, groupID: String) {
+        guard widthForcedGroupIDs.contains(groupID) != forced else { return }
+        if forced {
+            widthForcedGroupIDs.insert(groupID)
+        } else {
+            widthForcedGroupIDs.remove(groupID)
+        }
     }
 
     func clearZoom() {

@@ -186,6 +186,23 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
                 PaneHeaderIconButtonStyle.hoveredForSnapshots = ["More"]
             }),
         ]
+        scenes += [
+            // PANE-7: too narrow for side by side → the expanded view with
+            // the full tab strip and a disabled collapse button.
+            Scene(name: "forced-narrow-main", size: NSSize(width: 720, height: 520), setup: { store, _ in
+                try buildThreeTabs()
+                let group = try XCTUnwrap(store.paneLayoutState.group(id: ids.groupID))
+                let main = try XCTUnwrap(group.mainPane)
+                store.setActiveTerminalPane(groupID: group.id, paneID: main.id, sessionID: "main")
+            }),
+            Scene(name: "forced-narrow-tab", size: NSSize(width: 720, height: 520), setup: { store, _ in
+                try buildThreeTabs()
+                store.setActiveTerminalPane(groupID: ids.groupID, paneID: ids.agentTab, sessionID: "agent")
+            }),
+            Scene(name: "wide-side-by-side", size: wide, setup: { _, _ in
+                try buildThreeTabs()
+            }),
+        ]
         // UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES=a,b renders only those scenes.
         let only = env["UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES"].map {
             Set($0.split(separator: ",").map(String.init))

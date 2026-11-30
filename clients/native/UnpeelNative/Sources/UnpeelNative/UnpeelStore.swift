@@ -12511,8 +12511,41 @@ final class UnpeelStore: ObservableObject {
         paneLayoutController.activePane
     }
 
+    /// The pane shown full width: the user's zoom (⇧⌘↩), or, while the
+    /// shown group is too narrow for side by side, its focused pane (the
+    /// main pane unless a side tab has focus).
     var zoomedTerminalPane: PaneLayoutController.ZoomedPane? {
-        paneLayoutController.zoomedPane
+        let manual = paneLayoutController.zoomedPane
+        guard let group = widthForcedShownGroup else { return manual }
+        if let manual, manual.groupID == group.id { return manual }
+        let active = paneLayoutController.activePane
+        let paneID = active.flatMap { active in
+            active.groupID == group.id && group.panes.contains(where: { $0.id == active.paneID })
+                ? active.paneID : nil
+        } ?? group.representativePaneID
+        return PaneLayoutController.ZoomedPane(groupID: group.id, paneID: paneID)
+    }
+
+    /// The shown side-tabs group while its width forces the expanded view.
+    private var widthForcedShownGroup: PaneGroup? {
+        guard !paneLayoutController.widthForcedGroupIDs.isEmpty,
+              let shownID = selectedSessionID,
+              let group = validatedPaneGroup(containingSession: shownID),
+              paneLayoutController.widthForcedGroupIDs.contains(group.id),
+              group.isSideTabs, !group.sidePanelHidden, !group.tabs.isEmpty
+        else { return nil }
+        return group
+    }
+
+    /// The expanded view is forced by the window width (collapse disabled).
+    var isSidePanelWidthForced: Bool { widthForcedShownGroup != nil }
+
+    /// The group's pane area was measured: decide side by side vs expanded
+    /// (`SidePanelFit`, with hysteresis). View state only.
+    func noteSidePanelAreaWidth(_ width: CGFloat, groupID: String) {
+        let was = paneLayoutController.widthForcedGroupIDs.contains(groupID)
+        let forced = SidePanelFit.forcesExpanded(width: width, wasForced: was)
+        paneLayoutController.setWidthForced(forced, groupID: groupID)
     }
 
     func setTerminalPaneDropTarget(_ target: PaneDropTarget?) {
@@ -13230,6 +13263,8 @@ final class UnpeelStore: ObservableObject {
     func toggleTerminalPaneZoom() {
         // Expanded: the same chord collapses back to side by side, whichever
         // tab of the expanded view is showing.
+        // Too narrow for side by side: the expanded view is the only one.
+        if isSidePanelWidthForced { return }
         if isTerminalPaneExpanded {
             collapseExpandedPane()
             return
@@ -13255,7 +13290,7 @@ final class UnpeelStore: ObservableObject {
 
     /// The shown group has a zoomed (expanded) pane.
     var isTerminalPaneExpanded: Bool {
-        guard let zoomed = paneLayoutController.zoomedPane,
+        guard let zoomed = zoomedTerminalPane,
               let shownID = selectedSessionID,
               let group = validatedPaneGroup(containingSession: shownID)
         else { return false }
@@ -13266,7 +13301,9 @@ final class UnpeelStore: ObservableObject {
     /// right at its remembered width (the group's main share is untouched),
     /// the tab that was showing staying selected.
     func collapseExpandedPane() {
-        guard let zoomed = paneLayoutController.zoomedPane else { return }
+        guard !isSidePanelWidthForced,
+              let zoomed = paneLayoutController.zoomedPane
+        else { return }
         paneLayoutController.clearZoom()
         guard let group = paneLayoutState.group(id: zoomed.groupID),
               group.isSideTabs, !group.tabs.isEmpty
@@ -13290,14 +13327,18 @@ final class UnpeelStore: ObservableObject {
     /// fills the area instead. Side tabs also become the panel's selected
     /// tab, so collapsing shows the one last looked at.
     func selectExpandedPane(_ paneID: String) {
-        guard let zoomed = paneLayoutController.zoomedPane,
+        guard let zoomed = zoomedTerminalPane,
               let group = paneLayoutState.group(id: zoomed.groupID),
               let pane = group.panes.first(where: { $0.id == paneID })
         else { return }
         if paneID != group.representativePaneID {
             guard mutatePaneLayout({ try $0.selectTab(paneID) }) != nil else { return }
         }
-        paneLayoutController.setZoom(groupID: group.id, paneID: paneID)
+        // A width-forced view follows the focused pane; only a user zoom
+        // records which pane it shows.
+        if paneLayoutController.zoomedPane?.groupID == group.id {
+            paneLayoutController.setZoom(groupID: group.id, paneID: paneID)
+        }
         setActiveTerminalPane(groupID: group.id, paneID: paneID, sessionID: pane.content.sessionID)
         if let sessionID = pane.content.sessionID {
             paneLayoutController.requestFocus(

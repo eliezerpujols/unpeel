@@ -175,6 +175,23 @@ ordered Session ids. It is additive, may be absent (which means render the
 ordinary flat Session list), and excludes tree geometry, focus, zoom, drop
 state, and launchers.
 
+### Narrow windows
+
+When a side-tabs group's pane area is narrower than 880 pt (two columns of
+about 80 terminal columns each, `SidePanelFit.minimumWidth`), the group shows
+the expanded view instead of two cramped columns: one full-width pane with
+the whole tab strip (main first, without a close button, then the side
+tabs), showing the focused pane (the main pane unless a side tab has focus).
+Selecting a tab or ⌃Tab switches the pane shown. Collapse is disabled with
+the tooltip "Widen the window to show side by side", and ⇧⌘↩ and the menu's
+Show Side by Side do nothing. Widening past 904 pt (24 pt of hysteresis, so
+a live resize never flickers) returns to side by side at the remembered main
+share, unless the user had expanded manually, which stays expanded. A
+hidden side panel is never forced. This is process-local view state
+(`PaneLayoutController.widthForcedGroupIDs`, read through the store's
+effective `zoomedTerminalPane`); the saved layout and its main share never
+change.
+
 ## Persistence and scope
 
 Durable state lives at:

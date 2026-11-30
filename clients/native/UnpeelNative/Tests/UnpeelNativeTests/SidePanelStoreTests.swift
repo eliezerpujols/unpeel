@@ -191,4 +191,91 @@ final class SidePanelStoreTests: XCTestCase {
         store.closeSideTab(tabs[0].paneID)
         XCTAssertNil(store.paneLayoutState.group(containingSession: "main"))
     }
+
+    // MARK: Width-forced expanded view (narrow windows)
+
+    private func layoutFileBytes(_ store: UnpeelStore) -> Data? {
+        try? Data(contentsOf: store.paneLayoutController.fileURL)
+    }
+
+    func testANarrowAreaShowsTheExpandedViewWithoutTouchingTheSavedLayout() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a", "b"])
+        let groupID = tabs[0].groupID
+        try store.paneLayoutController.mutate {
+            try $0.resizeSplit(in: groupID, at: PaneSplitPath(), ratio: 0.64)
+        }
+        let savedState = store.paneLayoutState
+        let mainID = try XCTUnwrap(savedState.group(id: groupID)?.mainPane?.id)
+        store.setActiveTerminalPane(groupID: groupID, paneID: mainID, sessionID: "main")
+
+        store.noteSidePanelAreaWidth(700, groupID: groupID)
+        XCTAssertTrue(store.isSidePanelWidthForced)
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+        // Whichever pane had focus fills the area: main here.
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, mainID)
+        // The collapse verb and the chord do nothing while forced.
+        store.collapseExpandedPane()
+        store.toggleTerminalPaneZoom()
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+
+        // Tabs in the strip and ⌃Tab keep working inside the forced view.
+        store.selectExpandedPane(tabs[0].paneID)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[0].paneID)
+        store.selectAdjacentSideTab(1)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[1].paneID)
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+
+        // Within the hysteresis band: still expanded; past it: side by side.
+        store.noteSidePanelAreaWidth(895, groupID: groupID)
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+        store.noteSidePanelAreaWidth(905, groupID: groupID)
+        XCTAssertFalse(store.isSidePanelWidthForced)
+        XCTAssertFalse(store.isTerminalPaneExpanded)
+
+        // View state only: the layout (main share, tabs, hidden flag) and
+        // its file never changed, apart from the tab selection the user made.
+        let after = try XCTUnwrap(store.paneLayoutState.group(id: groupID))
+        XCTAssertEqual(try XCTUnwrap(after.mainShare), 0.64, accuracy: 1e-9)
+        XCTAssertFalse(after.sidePanelHidden)
+        XCTAssertEqual(after.panes.map(\.id), savedState.group(id: groupID)?.panes.map(\.id))
+        XCTAssertNil(store.paneLayoutController.zoomedPane, "forcing never writes the user zoom")
+    }
+
+    func testForcingAloneNeverWritesTheLayoutFile() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a"])
+        let before = layoutFileBytes(store)
+        let state = store.paneLayoutState
+        store.noteSidePanelAreaWidth(600, groupID: tabs[0].groupID)
+        store.noteSidePanelAreaWidth(1200, groupID: tabs[0].groupID)
+        XCTAssertEqual(layoutFileBytes(store), before)
+        XCTAssertEqual(store.paneLayoutState, state)
+    }
+
+    func testAManualExpandStaysExpandedAfterWidening() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a"])
+        let groupID = tabs[0].groupID
+        store.noteSidePanelAreaWidth(1200, groupID: groupID)
+        store.selectSideTab(tabs[0].paneID)
+        store.toggleTerminalPaneZoom()   // the user expands
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[0].paneID)
+
+        store.noteSidePanelAreaWidth(600, groupID: groupID)
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+        store.noteSidePanelAreaWidth(1200, groupID: groupID)
+        // Widening ends only the forced view; the user's expand remains.
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[0].paneID)
+    }
+
+    func testAHiddenPanelIsNeverForced() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a"])
+        store.setSidePanelHidden(true)
+        store.noteSidePanelAreaWidth(500, groupID: tabs[0].groupID)
+        XCTAssertFalse(store.isSidePanelWidthForced)
+        XCTAssertFalse(store.isTerminalPaneExpanded)
+    }
 }

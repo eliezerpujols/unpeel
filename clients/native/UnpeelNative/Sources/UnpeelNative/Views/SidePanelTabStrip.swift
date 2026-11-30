@@ -320,6 +320,7 @@ struct SidePanelIconButton: View {
     let icon: AppIcon
     let help: String
     var isOn = false
+    var isEnabled = true
     let action: () -> Void
 
     var body: some View {
@@ -327,6 +328,7 @@ struct SidePanelIconButton: View {
             AppIconView(icon: icon, size: PaneHeaderIconButtonStyle.iconSize)
         }
         .buttonStyle(PaneHeaderIconButtonStyle(isOn: isOn, snapshotKey: help))
+        .disabled(!isEnabled)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -366,14 +368,17 @@ struct PaneHeaderIconButtonStyle: ButtonStyle {
         let isOn: Bool
         let forcedHover: Bool
         @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
-            let lit = hovering || forcedHover || isOn || configuration.isPressed
+            let lit = isEnabled && (hovering || forcedHover || isOn || configuration.isPressed)
             let shape = RoundedRectangle(
                 cornerRadius: PaneHeaderIconButtonStyle.cornerRadius, style: .continuous
             )
             configuration.label
-                .foregroundStyle(lit ? Theme.foreground : Theme.foreground.opacity(0.75))
+                .foregroundStyle(
+                    lit ? Theme.foreground : Theme.foreground.opacity(isEnabled ? 0.75 : 0.3)
+                )
                 .frame(width: PaneHeaderIconButtonStyle.width, height: PaneHeaderIconButtonStyle.height)
                 .background {
                     if configuration.isPressed {
