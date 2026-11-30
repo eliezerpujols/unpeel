@@ -102,16 +102,28 @@ final class UnpeelWorkspaceRegistryTests: XCTestCase {
         XCTAssertEqual(SettingsTab.compatibleRawValue("mcp"), .agents)
         XCTAssertEqual(SettingsTab.compatibleRawValue("sessions"), .agentAccess)
         XCTAssertEqual(SettingsTab.compatibleRawValue("browser"), .agentAccess)
-        XCTAssertEqual(SettingsTab.compatibleRawValue("plugins"), .plugins)
         XCTAssertEqual(SettingsTab.agents.title, "Agents")
-        XCTAssertEqual(SettingsTab.plugins.title, "Plugins")
         XCTAssertEqual(SettingsTab.agentAccess.title, "Permissions")
         for tab in [SettingsTab.agents, .plugins, .agentAccess] {
             XCTAssertTrue(SettingsTab.hostScopedCases.contains(tab), "\(tab) follows the scope picker")
         }
         XCTAssertFalse(SettingsTab.visibleCases.contains(.presets))
-        let visible = SettingsTab.visibleCases
-        XCTAssertEqual(visible.firstIndex(of: .agents).map { $0 + 1 }, visible.firstIndex(of: .plugins))
+    }
+
+    func testPluginSettingsNavigationFollowsTheMacFeatureFlag() {
+        let disabled = SettingsTab.visibleCases(computerUseControllable: true, pluginsEnabled: false)
+        XCTAssertTrue(disabled.contains(.agents))
+        XCTAssertFalse(disabled.contains(.plugins))
+        XCTAssertEqual(SettingsTab.plugins.resolvingPlugins(pluginsEnabled: false), .agents)
+        for id in ["plugins", "agentsApps", "mcp"] {
+            XCTAssertEqual(SettingsTab.compatibleRawValue(id, pluginsEnabled: false), .agents)
+        }
+
+        let enabled = SettingsTab.visibleCases(computerUseControllable: true, pluginsEnabled: true)
+        XCTAssertEqual(enabled.firstIndex(of: .agents).map { $0 + 1 }, enabled.firstIndex(of: .plugins))
+        XCTAssertEqual(SettingsTab.plugins.resolvingPlugins(pluginsEnabled: true), .plugins)
+        XCTAssertEqual(SettingsTab.compatibleRawValue("plugins", pluginsEnabled: true), .plugins)
+        XCTAssertEqual(SettingsTab.plugins.title, "Plugins")
     }
 
     /// The 2026-11 regrouping: every tab sits in exactly one sidebar group,

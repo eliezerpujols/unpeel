@@ -101,6 +101,9 @@ workspaces, paired Hosts, and SSH Hosts. A scope-only feature is a bug
 unless it is listed below with its reason. Gate verbs by the advertised
 Host operation and the provider or resource's capabilities.
 
+The Mac build hides [Plugins](presets.md#agents-and-plugins) in every workspace
+scope through the same app-wide feature flag.
+
 The Mac sidebar and its workspace previews hide unpinned idle and stopped
 Sessions whose last activity was more than seven days ago, including when
 **Show more** is expanded. Pinned Sessions, the current selection, open

@@ -33,9 +33,47 @@ struct PluginSettingsListTests {
             Preset(id: "dev", label: "Dev server", command: "./scripts/dev.sh", enabled: true, quickLaunch: false),
             Preset(id: "notes", label: "Notes", command: "/opt/bin/unpeel-markdown notes.md", enabled: true, quickLaunch: false),
         ]
-        let split = splitPresetsForNewSessionMenu(presets)
-        #expect(split.agents.map(\.id) == ["codex", "dev"])
-        #expect(split.plugins.map(\.id) == ["markdown", "notes"])
+        let enabled = splitPresetsForNewSessionMenu(presets, pluginsEnabled: true)
+        #expect(enabled.agents.map(\.id) == ["codex", "dev"])
+        #expect(enabled.plugins.map(\.id) == ["markdown", "notes"])
+
+        let disabled = splitPresetsForNewSessionMenu(presets, pluginsEnabled: false)
+        #expect(disabled.agents == enabled.agents)
+        #expect(disabled.plugins.isEmpty)
+    }
+
+    @Test func diskLaunchChoicesHideFirstPartyPresetsBeforeHostConnection() {
+        let presets = [
+            "claude", "unpeel-markdown README.md", "unpeel-filetree",
+            "'/opt/bin/unpeel-diffs' --cached", "unpeel-usage", "unpeel-other",
+        ].enumerated().map { index, command in
+            Preset(id: String(index), label: command, command: command, enabled: true, quickLaunch: true)
+        }
+        let disabled = PluginPresetFilter(pluginsEnabled: false, apps: []).visiblePresets(presets)
+        let enabled = PluginPresetFilter(pluginsEnabled: true).visiblePresets(presets)
+        #expect(disabled.map(\.command) == ["claude", "unpeel-other"])
+        #expect(collectQuickPresetGroups(disabled).map(\.leader.command) == ["claude", "unpeel-other"])
+        #expect(enabled == presets)
+        let disabledTiles = LauncherGrid.choices(presets: [.newTerminal] + disabled, query: "", includesFiles: true)
+        #expect(disabledTiles == [.preset(.newTerminal)] + disabled.map(LauncherChoice.preset) + [.files])
+        let enabledTiles = LauncherGrid.choices(presets: [.newTerminal] + enabled, query: "", includesFiles: true)
+        #expect(enabledTiles == [.preset(.newTerminal)] + presets.map(LauncherChoice.preset) + [.files])
+    }
+
+    @Test func hostLaunchChoicesHideCatalogCommandsAndAppIdentities() {
+        let app = RemoteAppSummary(id: "local.app.journal", name: "Journal", command: "journal",
+                                   installed: true)
+        let presets: [RemotePresetSummary] = [
+            .init(id: "codex", label: "Codex", command: "codex"),
+            .init(id: "notes", label: "Journal", command: "\"/opt/bin/journal\"\tnotes"),
+            .init(id: "journal", label: "Journal", command: "a-journal-wrapper", pluginID: app.id),
+            .init(id: "usage", label: "Usage", command: "a-usage-wrapper", pluginID: "unpeel.app.usage"),
+            .init(id: "dev", label: "Dev server", command: "./scripts/dev.sh"),
+        ]
+        let enabled = PluginPresetFilter(pluginsEnabled: true, apps: [app]).visibleHostPresets(presets)
+        let disabled = PluginPresetFilter(pluginsEnabled: false, apps: [app]).visibleHostPresets(presets)
+        #expect(enabled == presets)
+        #expect(disabled.map(\.id) == ["codex", "dev"])
     }
 
     @Test func mixedRowsKeepVariantsTogetherAndIgnoreLegacyProjectOverrides() throws {
@@ -52,9 +90,13 @@ struct PluginSettingsListTests {
             availableApps: [.init(id: "unpeel.app.markdown", name: "Markdown", command: "unpeel-markdown", installed: true)],
             sessions: [], capturedAtUnixMs: 1
         )
-        let items = PluginSettingsList.items(in: snapshot)
+        let items = PluginSettingsList.items(in: snapshot, pluginsEnabled: true)
         #expect(items.map(\.id) == ["unpeel.app.markdown", "claude"])
         #expect(items[1].commands.map(\.command) == ["claude", "claude --plan"])
+
+        let agentsOnly = PluginSettingsList.items(in: snapshot, pluginsEnabled: false)
+        #expect(agentsOnly == Array(items.dropFirst()))
+        #expect(agentsOnly.first?.installed == true)
     }
 
     @Test func filteredDragPreservesHiddenAndInactiveSlots() {

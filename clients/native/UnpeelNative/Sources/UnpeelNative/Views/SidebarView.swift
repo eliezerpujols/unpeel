@@ -2805,7 +2805,8 @@ func newSessionMenuContent(
         }
     }
     // Plugins, likewise.
-    if !split.plugins.isEmpty || (showsManagePresets && onManagePlugins != nil) {
+    if UnpeelFeatureFlags.pluginsEnabled,
+       !split.plugins.isEmpty || (showsManagePresets && onManagePlugins != nil) {
         Divider()
         Section("Plugins") {
             ForEach(split.plugins) { preset in

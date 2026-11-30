@@ -157,6 +157,10 @@ extension AppFeature {
 }
 
 enum UnpeelFeatureFlags {
+    /// Mac-only, process-wide escape hatch for development. No workspace
+    /// preference or Features toggle is registered for this build option.
+    static let pluginsEnabled = ProcessInfo.processInfo.environment["UNPEEL_DEV_PLUGINS"] == "1"
+
     // Kept for old saved settings; this feature is retired in every build.
     static var computerUseAvailable: Bool { false }
 

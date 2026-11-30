@@ -17,7 +17,9 @@ struct SessionsAccessSections: View {
         Group {
             sessionsSection
             approvedPairsSection
-            approvedAppsSection
+            if UnpeelFeatureFlags.pluginsEnabled {
+                approvedAppsSection
+            }
         }
     }
 

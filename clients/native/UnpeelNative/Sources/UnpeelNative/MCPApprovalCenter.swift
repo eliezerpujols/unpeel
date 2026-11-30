@@ -136,7 +136,10 @@ extension UnpeelStore {
     /// the selected scope's bootstrap (`scoped == true`). Each source only
     /// removes the rows it owns, so a Local prompt survives a scoped refresh
     /// and vice versa.
-    private func reconcileApprovals(_ presented: [PlatformPresentedApproval], scoped: Bool) {
+    private func reconcileApprovals(_ hostApprovals: [PlatformPresentedApproval], scoped: Bool) {
+        let presented = hostApprovals.filter {
+            UnpeelFeatureFlags.pluginsEnabled || $0.kind != PendingMcpApproval.Kind.appOpen.rawValue
+        }
         let incomingIDs = Set(presented.map(\.id))
         var owned = scoped ? scopedHostMcpApprovalIDs : hostOwnedMcpApprovalIDs
         let otherOwned = scoped ? hostOwnedMcpApprovalIDs : scopedHostMcpApprovalIDs

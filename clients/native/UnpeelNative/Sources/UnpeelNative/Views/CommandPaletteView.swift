@@ -655,12 +655,11 @@ struct CommandPaletteOverlay: View {
     private var actionItems: [PaletteItem] {
         var items: [PaletteItem] = []
 
-        // Preset launches in the current (⌘N-target) project. Preset labels
-        // are the local catalog, so these lead only in the local workspace;
-        // a scoped/remote workspace resolves its own presets elsewhere.
+        // Preset launches in the current (⌘N-target) project use the same
+        // launch choices as the sidebar and pane picker.
         if localTiersEnabled, foregroundInScope, let projectID = store.defaultLaunchProjectID {
             let projectName = store.displayProjectsByID[projectID]?.name ?? ""
-            for preset in [Preset.newTerminal] + store.availablePresets {
+            for preset in [Preset.newTerminal] + store.displayAvailablePresets {
                 items.append(PaletteItem(
                     id: "preset:\(preset.id)",
                     kind: .launch,
