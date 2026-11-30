@@ -165,11 +165,11 @@ stable `scopeID`; it never writes them to the selected workspace's
 `UNPEEL_HOME`. Scope changes clear transient drop/focus/reveal state before
 restoring that slot. Launcher panes are transient and never persist.
 
-The **Split Pane** action creates the view; pane and multi-pane view are the
-resulting product nouns. Detach and close alter only window presentation —
+A pane group is the selected Session (main pane) plus a tabbed side panel.
+Close Tab and Close Side Panel alter only window presentation —
 never project/folder organization or Session lifecycle on the Host. Host-side
 Sessions MCP also cannot report a Controller window's private arrangement.
-The full ownership and rendering invariants live in `docs/agents/panes.md`.
+The full ownership and rendering invariants live in [panes.md](panes.md).
 
 The native app currently owns one window (`windowID = "main"`). Future
 workspace drag-out / **Open in New Window** should initially reuse
