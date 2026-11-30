@@ -3877,20 +3877,44 @@ private struct ObservedSessionRowSelectionBackground: View {
     }
 }
 
-private struct SessionRowSelectionPaint: View {
+private typealias SessionRowSelectionPaint = SelectionChipPaint
+
+/// The sidebar's selected-row chip: Liquid Glass with the workspace tint
+/// (flat `Theme.activeRowGlassTint` before macOS 26) and its hairline rim,
+/// or the hover fill. Shared with anything that selects like a sidebar row
+/// (the launcher's tiles) so the two can never drift.
+struct SelectionChipPaint: View {
+    /// The sidebar row's corner radius.
+    static let sidebarCornerRadius: CGFloat = 9
+
+    #if DEBUG
+    /// Offscreen snapshots only: cacheDisplay cannot draw Liquid Glass, so
+    /// renders use the flat (pre-macOS 26) paint of the same chip.
+    nonisolated(unsafe) static var rendersFlatForSnapshots = false
+    #endif
+
+    /// Whether the chip draws Liquid Glass (macOS 26+) or the flat fill.
+    static var usesGlass: Bool {
+        #if DEBUG
+        if rendersFlatForSnapshots { return false }
+        #endif
+        return SessionRowView.liquidGlassAvailable
+    }
+
     let isSelected: Bool
     let isHovering: Bool
+    var cornerRadius: CGFloat = SelectionChipPaint.sidebarCornerRadius
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(
                 isSelected
-                    ? (SessionRowView.liquidGlassAvailable ? .clear : Theme.activeRowGlassTint)
+                    ? (Self.usesGlass ? .clear : Theme.activeRowGlassTint)
                     : (isHovering ? Theme.hoverRow : .clear)
             )
             // Selected row: real Liquid Glass with a light wash of the
             // workspace tint, plus a rim for low-contrast backdrops.
-            .selectedRowGlass(isSelected)
+            .selectedRowGlass(isSelected, cornerRadius: cornerRadius)
             // Selection is navigation, not an animated state transition.
             // In particular, prevent Liquid Glass insertion from adding a
             // compositor-side ease after the content pane has already moved.
@@ -3948,6 +3972,7 @@ private final class WindowKeyState: ObservableObject {
 }
 
 private struct SelectedRowGlass: View {
+    var cornerRadius: CGFloat = SelectionChipPaint.sidebarCornerRadius
     @ObservedObject private var windowKey = WindowKeyState.shared
     // Workspace-color dependency: the glass tint follows the App color, and
     // this leaf has no store dependency to re-run its body on a tint change.
@@ -3959,7 +3984,7 @@ private struct SelectedRowGlass: View {
         // and depth are the look. Light mode's near-white chip needs a thin
         // muted rim to separate from the light sidebar (dark gets .clear).
         ZStack {
-            if #available(macOS 26.0, *) {
+            if #available(macOS 26.0, *), SelectionChipPaint.usesGlass {
                 // Light mode: the solid-white chip's native drop shadow gets
                 // truncated by the row clip into ragged edges, so clip the
                 // glass to the chip (the muted rim below carries the edge).
@@ -3970,21 +3995,21 @@ private struct SelectedRowGlass: View {
                     Color.clear
                         .glassEffect(
                             .regular.tint(Theme.activeRowGlassTint),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                         // Fresh glass per focus transition (see WindowKeyState).
                         .id(windowKey.generation)
                 } else {
                     Color.clear
                         .glassEffect(
                             .regular.tint(Theme.activeRowGlassTint),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         )
                         .id(windowKey.generation)
                 }
             }
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(
                     Color(
                         light: NSColor(hex: 0x000000, opacity: 0.12),
@@ -4005,10 +4030,12 @@ private extension View {
     /// The top-lit rim stroke keeps the chip legible when the adaptive
     /// glass would otherwise disappear against the sidebar backdrop.
     @ViewBuilder
-    func selectedRowGlass(_ active: Bool) -> some View {
+    func selectedRowGlass(
+        _ active: Bool, cornerRadius: CGFloat = SelectionChipPaint.sidebarCornerRadius
+    ) -> some View {
         background {
             if active {
-                SelectedRowGlass()
+                SelectedRowGlass(cornerRadius: cornerRadius)
             }
         }
     }

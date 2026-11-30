@@ -148,12 +148,7 @@ struct PluginSettingsPanel: View {
                 .help(scope == .plugins ? "Build your own with `unpeel apps link`." : "")
                 .padding(EdgeInsets(top: 20, leading: 20, bottom: 14, trailing: 20))
             HStack(spacing: 16) {
-                HStack(spacing: 7) {
-                    AppIconView(icon: .search).foregroundStyle(Theme.mutedForeground)
-                    TextField(searchPrompt, text: $search).textFieldStyle(.plain)
-                }
-                .padding(8)
-                .background(Theme.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                AppSearchField(prompt: searchPrompt, text: $search)
                 HStack(spacing: 8) {
                     Text("Show").fixedSize()
                     Picker("Show", selection: $filter) {

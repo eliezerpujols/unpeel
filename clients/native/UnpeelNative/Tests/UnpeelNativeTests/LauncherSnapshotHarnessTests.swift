@@ -32,6 +32,9 @@ final class LauncherSnapshotHarnessTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         _ = NSApplication.shared
         XCTAssertTrue(Keychain.current is InMemoryKeychainBackend)
+        // cacheDisplay cannot draw Liquid Glass; render the chip's flat paint.
+        SelectionChipPaint.rendersFlatForSnapshots = true
+        defer { SelectionChipPaint.rendersFlatForSnapshots = false }
         let store = UnpeelStore()
         let project = Project(
             id: "p1", name: "unpeel", path: "/Users/preview/Projects/unpeel",
@@ -40,19 +43,18 @@ final class LauncherSnapshotHarnessTests: XCTestCase {
         )
 
         struct Shot { let name: String; let width: CGFloat; let height: CGFloat
-            let presets: Int; let compact: Bool; let query: String }
+            let presets: Int; let compact: Bool; let query: String; var selection = 0 }
         var shots: [Shot] = []
-        for presets in [2, 9] {
-            for (w, label) in [(420.0, "narrow"), (720.0, "medium"), (1100.0, "wide")] {
-                shots.append(Shot(name: "pane-\(label)-\(presets)p", width: w, height: 620,
-                                  presets: presets, compact: true, query: ""))
-            }
+        for (w, label) in [(420.0, "narrow"), (1100.0, "wide")] {
+            // Default tiles: Terminal, Files, Agent (selected, index 2).
+            shots.append(Shot(name: "pane-\(label)-default-agent-selected", width: w, height: 560,
+                              presets: 9, compact: true, query: "", selection: 2))
+            shots.append(Shot(name: "pane-\(label)-search-cod", width: w, height: 560,
+                              presets: 9, compact: true, query: "cod"))
         }
-        shots.append(Shot(name: "pane-medium-nomatch", width: 720, height: 620,
+        shots.append(Shot(name: "pane-medium-nomatch", width: 720, height: 560,
                           presets: 9, compact: true, query: "zzz"))
-        shots.append(Shot(name: "page-2p", width: 1100, height: 760,
-                          presets: 2, compact: false, query: ""))
-        shots.append(Shot(name: "page-9p", width: 1100, height: 760,
+        shots.append(Shot(name: "page-default", width: 1100, height: 700,
                           presets: 9, compact: false, query: ""))
 
         for (mode, appearanceName) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -64,7 +66,8 @@ final class LauncherSnapshotHarnessTests: XCTestCase {
                     store: store, project: project, compact: shot.compact,
                     onLaunch: { _ in }, onCancel: {},
                     onOpenFiles: shot.compact ? {} : nil,
-                    initialQuery: shot.query
+                    initialQuery: shot.query,
+                    initialSelection: shot.selection
                 )
                 .frame(width: size.width, height: size.height)
                 .background(Theme.terminalBackground)
@@ -95,6 +98,98 @@ final class LauncherSnapshotHarnessTests: XCTestCase {
                 window.contentView = nil
                 window.close()
             }
+
+            // The Agent menu, drawn from the real NSMenu's items.
+            let menu = LauncherAgentMenu.makeMenu(
+                presets: Self.ninePresets, launch: { _ in }, manageAgents: {}
+            )
+            let menuView = VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(menu.items.enumerated()), id: \.offset) { _, item in
+                    if item.isSeparatorItem {
+                        Divider().padding(.vertical, 5)
+                    } else {
+                        HStack(spacing: 8) {
+                            if let image = item.image {
+                                Image(nsImage: image).frame(width: 16, height: 16)
+                            } else {
+                                Color.clear.frame(width: 16, height: 16)
+                            }
+                            Text(item.title).font(.system(size: 13))
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(width: 280, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)))
+            .padding(16)
+            .background(Theme.terminalBackground)
+            try render(menuView, size: NSSize(width: 312, height: 360),
+                       appearance: appearance, to: "\(outDir)/agent-menu-\(mode).png")
+
+            // Border match: a sidebar-row-sized chip and a selected tile,
+            // both painted by SelectionChipPaint.
+            let compare = HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Sidebar selected row").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
+                    HStack(spacing: 8) {
+                        Text("Unpeel repository").font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text("⌘1").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(width: 240, height: Theme.sessionRowHeight)
+                    .background(SelectionChipPaint(isSelected: true, isHovering: false))
+                    HStack {
+                        Text("pi").font(.system(size: 13, weight: .medium))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(width: 240, height: Theme.sessionRowHeight)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Launcher tile, selected").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
+                    VStack(alignment: .leading) {
+                        AppIconView(icon: .plus, size: 18).foregroundStyle(Theme.foreground)
+                        Spacer()
+                        Text("Agent").font(.system(size: 13, weight: .medium))
+                    }
+                    .padding(16)
+                    .frame(width: 160, height: LauncherGrid.tileHeight, alignment: .leading)
+                    .background(SelectionChipPaint(
+                        isSelected: true, isHovering: false,
+                        cornerRadius: SelectionChipPaint.sidebarCornerRadius
+                    ))
+                }
+            }
+            .padding(20)
+            .background(Theme.terminalBackground)
+            try render(compare, size: NSSize(width: 480, height: 160),
+                       appearance: appearance, to: "\(outDir)/border-match-\(mode).png")
         }
+    }
+
+    private func render<V: View>(_ view: V, size: NSSize, appearance: NSAppearance?, to path: String) throws {
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .background(Theme.terminalBackground))
+        host.appearance = appearance
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = appearance
+        window.contentView = host
+        XCTAssertFalse(window.isVisible)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: path))
+        XCTAssertFalse(window.isVisible)
+        window.contentView = nil
+        window.close()
     }
 }

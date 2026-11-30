@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 @testable import UnpeelNative
 
 /// The new-pane picker's filtering and grid keyboard model.
@@ -18,25 +19,94 @@ final class SessionLauncherGridTests: XCTestCase {
 
     // MARK: Content and filtering
 
-    func testTerminalFirstPresetsThenFilesLast() {
-        let choices = LauncherGrid.choices(presets: presets, query: "", includesFiles: true)
-        XCTAssertEqual(choices.first, .preset(.newTerminal))
-        XCTAssertEqual(choices.last, .files)
-        XCTAssertEqual(choices.count, presets.count + 1)
-        XCTAssertFalse(LauncherGrid.choices(presets: presets, query: "", includesFiles: false)
-            .contains(.files))
+    func testDefaultTilesAreTerminalFilesAndAgent() {
+        XCTAssertEqual(
+            LauncherGrid.choices(presets: presets, query: "", includesFiles: true),
+            [.preset(.newTerminal), .files, .agentMenu],
+            "agents live in the Agent menu until the user searches"
+        )
+        XCTAssertEqual(
+            LauncherGrid.choices(presets: presets, query: "  ", includesFiles: false),
+            [.preset(.newTerminal), .agentMenu]
+        )
+        XCTAssertEqual(
+            LauncherGrid.choices(presets: [.newTerminal], query: "", includesFiles: true),
+            [.preset(.newTerminal), .files, .agentMenu],
+            "the Agent tile stays even with no presets (Manage Agents…)"
+        )
     }
 
-    func testFilterMatchesLabelAndCommandWithEveryWord() {
+    func testSearchRevealsMatchingAgentsAsTiles() {
         func ids(_ query: String) -> [String] {
             LauncherGrid.choices(presets: presets, query: query, includesFiles: true).map(\.id)
         }
+        XCTAssertEqual(ids("cod"), ["preset:codex", "preset:claude"],
+                       "Codex (label starts with cod) before Claude Code (a word does)")
+        XCTAssertEqual(ids("permissions"), ["preset:yolo"])
+        XCTAssertEqual(ids("auto"), ["preset:codex"], "command-only match still shows")
         XCTAssertEqual(ids("claude"), ["preset:claude", "preset:yolo"])
         XCTAssertEqual(ids("  CLAUDE   skip "), ["preset:yolo"], "case-insensitive, all words")
         XCTAssertEqual(ids("full-auto"), ["preset:codex"], "matches the command too")
         XCTAssertEqual(ids("term"), ["preset:\(Preset.newTerminalID)"])
         XCTAssertEqual(ids("folder"), ["__launcher_files__"])
+        XCTAssertEqual(ids("agent"), ["__launcher_agent_menu__"])
         XCTAssertEqual(ids("zzz"), [])
+        // Order while searching: Terminal, agents, Files, Agent.
+        let all = LauncherGrid.choices(presets: presets, query: "e", includesFiles: true)
+        XCTAssertEqual(all.first, .preset(.newTerminal))
+        XCTAssertEqual(Array(all.suffix(2)), [.files, .agentMenu])
+
+        // Type "cod", Return: launches Codex.
+        let cod = LauncherGrid.choices(presets: presets, query: "cod", includesFiles: true)
+        XCTAssertEqual(LauncherGrid.handle(.launch, selected: 0, choices: cod, columns: 3),
+                       .launch(.preset(presets[2])))
+    }
+
+    func testReturnOnTheAgentTileOpensItsMenu() {
+        let choices = LauncherGrid.choices(presets: presets, query: "", includesFiles: true)
+        // Terminal → right → Files → right → Agent → Return.
+        var index = 0
+        for _ in 0..<2 {
+            guard case .select(let next) = LauncherGrid.handle(.right, selected: index, choices: choices, columns: 3)
+            else { return XCTFail("right should select") }
+            index = next
+        }
+        XCTAssertEqual(choices[index], .agentMenu)
+        XCTAssertEqual(LauncherGrid.handle(.launch, selected: index, choices: choices, columns: 3),
+                       .openAgentMenu)
+    }
+
+    func testAgentMenuListsEveryAgentThenManageAgents() {
+        XCTAssertEqual(
+            LauncherAgentMenu.items(presets: presets),
+            presets.dropFirst().map(LauncherAgentMenu.Item.agent) + [.separator, .manageAgents],
+            "Terminal is a tile, not a menu item"
+        )
+        XCTAssertEqual(LauncherAgentMenu.items(presets: []), [.separator, .manageAgents])
+    }
+
+    @MainActor
+    func testChoosingAnAgentFromTheMenuLaunchesIt() {
+        _ = NSApplication.shared
+        var launched: [String] = []
+        var managed = 0
+        let agents = Array(presets.dropFirst())
+        let menu = LauncherAgentMenu.makeMenu(
+            presets: agents,
+            launch: { launched.append($0.id) },
+            manageAgents: { managed += 1 }
+        )
+        XCTAssertEqual(menu.items.map(\.title),
+                       agents.map(\.label) + ["", "Manage Agents…"])
+        XCTAssertTrue(menu.items[agents.count].isSeparatorItem)
+        for item in menu.items.prefix(agents.count) {
+            XCTAssertNotNil(item.image, "\(item.title) shows its logo")
+        }
+        menu.performActionForItem(at: 1)
+        XCTAssertEqual(launched, ["codex"])
+        menu.performActionForItem(at: menu.items.count - 1)
+        XCTAssertEqual(managed, 1)
+        XCTAssertEqual(launched, ["codex"])
     }
 
     // MARK: Grid navigation
@@ -105,9 +175,7 @@ final class SessionLauncherGridTests: XCTestCase {
         let choices = LauncherGrid.choices(presets: presets, query: "", includesFiles: true)
         XCTAssertEqual(LauncherGrid.handle(.launch, selected: 0, choices: choices, columns: 3),
                        .launch(.preset(.newTerminal)))
-        XCTAssertEqual(LauncherGrid.handle(.launch, selected: 2, choices: choices, columns: 3),
-                       .launch(.preset(presets[2])))
-        XCTAssertEqual(LauncherGrid.handle(.launch, selected: choices.count - 1, choices: choices, columns: 3),
+        XCTAssertEqual(LauncherGrid.handle(.launch, selected: 1, choices: choices, columns: 3),
                        .launch(.files))
 
         // Filter, then move, then Return: launches the filtered tile.

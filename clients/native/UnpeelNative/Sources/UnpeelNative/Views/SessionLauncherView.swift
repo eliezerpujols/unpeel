@@ -2,11 +2,13 @@
 //  SessionLauncherView.swift
 //  UnpeelNative
 //
-//  The "pick what to open" launcher: a pill search field above a grid of
-//  tiles (Terminal, every enabled agent preset, then Files). Two hosts:
+//  The "pick what to open" launcher: the app's search field above a grid of
+//  tiles. With no query: Terminal, Files and an Agent tile whose menu lists
+//  every enabled agent preset (then Manage Agents…). Typing reveals matching
+//  agents as tiles so keyboard-only launching still works. Two hosts:
 //    - compact: the empty pane opened by Split Pane (⌘D). Keyboard-driven:
 //      focus lands in the search, arrows move across the grid, Return
-//      launches, Escape removes the pane.
+//      launches (or opens the Agent menu), Escape removes the pane.
 //    - page: the content area's empty state and the Finder "New Unpeel
 //      Session Here" service (UnpeelStore.openLauncher).
 //  Picking a tile launches a session via `onLaunch` or
@@ -24,11 +26,14 @@ import SwiftUI
 enum LauncherChoice: Hashable, Identifiable {
     case preset(Preset)
     case files
+    /// Opens the menu of every agent preset.
+    case agentMenu
 
     var id: String {
         switch self {
         case .preset(let preset): "preset:\(preset.id)"
         case .files: "__launcher_files__"
+        case .agentMenu: "__launcher_agent_menu__"
         }
     }
 
@@ -36,6 +41,7 @@ enum LauncherChoice: Hashable, Identifiable {
         switch self {
         case .preset(let preset): preset.label
         case .files: "Files"
+        case .agentMenu: "Agent"
         }
     }
 }
@@ -62,6 +68,7 @@ enum LauncherKey: Equatable {
 enum LauncherKeyOutcome: Equatable {
     case select(Int)
     case launch(LauncherChoice)
+    case openAgentMenu
     case cancel
     case ignored
 }
@@ -85,21 +92,47 @@ enum LauncherGrid {
             .map { String($0).localizedLowercase }
     }
 
-    /// Terminal first, then the presets, then Files. Every query word must
-    /// appear in a preset's label or command (Files: its keywords).
+    /// `presets` is Terminal followed by the agent presets. With no query:
+    /// Terminal, Files, then the Agent tile (agents live in its menu). With a
+    /// query, every query word must appear in a tile's label or command
+    /// (Files and Agent: their keywords), so matching agents surface as
+    /// tiles: Terminal, agents, Files, Agent.
     static func choices(presets: [Preset], query: String, includesFiles: Bool) -> [LauncherChoice] {
         let words = queryWords(query)
-        var result: [LauncherChoice] = presets
-            .filter { preset in
-                let haystack = "\(preset.label) \(preset.command)".localizedLowercase
-                return words.allSatisfy { haystack.contains($0) }
-            }
+        func matches(_ haystack: String) -> Bool {
+            words.allSatisfy { haystack.localizedLowercase.contains($0) }
+        }
+        let matched = presets.filter { preset in
+            if words.isEmpty { return preset.isNewTerminal }
+            return matches("\(preset.label) \(preset.command)")
+        }
+        var result: [LauncherChoice] = rankedByLabel(matched, words: words)
             .map(LauncherChoice.preset)
-        if includesFiles {
-            let haystack = "files file tree folder explorer"
-            if words.allSatisfy({ haystack.contains($0) }) { result.append(.files) }
+        if includesFiles, matches("files file tree folder explorer") {
+            result.append(.files)
+        }
+        if matches("agent agents add new") {
+            result.append(.agentMenu)
         }
         return result
+    }
+
+    /// Best match first, so typing then Return picks the obvious tile
+    /// ("cod" → Codex before Claude Code): label starts with the query, then a
+    /// label word starts with it, then any other match. Stable within a rank.
+    static func rankedByLabel(_ presets: [Preset], words: [String]) -> [Preset] {
+        guard let first = words.first else { return presets }
+        let phrase = words.joined(separator: " ")
+        func rank(_ preset: Preset) -> Int {
+            let label = preset.label.localizedLowercase
+            if label.hasPrefix(phrase) { return 0 }
+            let labelWords = label.split { !$0.isLetter && !$0.isNumber }
+            if labelWords.contains(where: { $0.hasPrefix(first) }) { return 1 }
+            return 2
+        }
+        return presets.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
     }
 
     /// The tile `key` moves to. Left and right step through the grid in
@@ -138,12 +171,76 @@ enum LauncherGrid {
             return .cancel
         case .launch:
             guard choices.indices.contains(selected) else { return .ignored }
+            if choices[selected] == .agentMenu { return .openAgentMenu }
             return .launch(choices[selected])
         case .left, .right, .up, .down:
             guard !choices.isEmpty else { return .ignored }
             return .select(move(from: selected, key: key, count: choices.count, columns: columns))
         }
     }
+}
+
+/// The Agent tile's menu: every enabled agent preset with its logo, then
+/// Manage Agents… below a separator. Built as an NSMenu like the pane menus
+/// (`presetMenuItem` in TerminalPaneView).
+enum LauncherAgentMenu {
+    enum Item: Equatable {
+        case agent(Preset)
+        case separator
+        case manageAgents
+    }
+
+    static func items(presets: [Preset]) -> [Item] {
+        presets.filter { !$0.isNewTerminal }.map(Item.agent) + [.separator, .manageAgents]
+    }
+
+    @MainActor
+    static func makeMenu(
+        presets: [Preset],
+        launch: @escaping (Preset) -> Void,
+        manageAgents: @escaping () -> Void
+    ) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for item in items(presets: presets) {
+            switch item {
+            case .agent(let preset):
+                menu.addItem(actionItem(
+                    preset.label,
+                    image: ToolIcons.menuImage(command: preset.command)
+                ) { launch(preset) })
+            case .separator:
+                menu.addItem(.separator())
+            case .manageAgents:
+                menu.addItem(actionItem("Manage Agents…", image: nil, run: manageAgents))
+            }
+        }
+        return menu
+    }
+
+    @MainActor
+    private static func actionItem(_ title: String, image: NSImage?, run: @escaping () -> Void) -> NSMenuItem {
+        let handler = LauncherMenuAction(run)
+        let item = NSMenuItem(title: title, action: #selector(LauncherMenuAction.fire), keyEquivalent: "")
+        item.target = handler
+        // NSMenuItem.target is weak; the item keeps its handler alive.
+        item.representedObject = handler
+        item.image = image
+        return item
+    }
+
+    /// Pops `menu` up just below `anchor`'s bottom-left corner.
+    @MainActor
+    static func present(_ menu: NSMenu, below anchor: NSView) {
+        let y = anchor.isFlipped ? anchor.bounds.maxY + 4 : -4
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: anchor)
+    }
+}
+
+final class LauncherMenuAction: NSObject {
+    private let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    @objc func fire() { run() }
 }
 
 // MARK: - View
@@ -168,6 +265,7 @@ struct SessionLauncherView: View {
     @State private var columns = 1
     @State private var selectionScrollRequest = 0
     @State private var keyMonitor: Any?
+    @State private var agentAnchor = LauncherMenuAnchorBox()
     @FocusState private var searchFocused: Bool
 
     init(
@@ -177,7 +275,8 @@ struct SessionLauncherView: View {
         onLaunch: ((Preset) -> Void)? = nil,
         onCancel: (() -> Void)? = nil,
         onOpenFiles: (() -> Void)? = nil,
-        initialQuery: String = ""
+        initialQuery: String = "",
+        initialSelection: Int = 0
     ) {
         self.store = store
         self.project = project
@@ -186,6 +285,7 @@ struct SessionLauncherView: View {
         self.onCancel = onCancel
         self.onOpenFiles = onOpenFiles
         _query = State(initialValue: initialQuery)
+        _selectedIndex = State(initialValue: initialSelection)
     }
 
     /// Blank terminal first, then every enabled preset (same content as the
@@ -248,8 +348,8 @@ struct SessionLauncherView: View {
             }
             searchField
             sectionBar
-                .padding(.top, 28)
-                .padding(.bottom, 12)
+                .padding(.top, 24)
+                .padding(.bottom, 10)
             grid(width: width)
         }
     }
@@ -270,47 +370,23 @@ struct SessionLauncherView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 10) {
-            AppIconView(icon: .search, size: 16)
-                .foregroundStyle(Theme.mutedForeground)
-            TextField("Search agents and tools", text: $query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14))
-                .focused($searchFocused)
-                .onChange(of: query) { _ in
-                    selectedIndex = 0
-                    selectionScrollRequest &+= 1
-                }
-                .onSubmit { perform(.launch) }
+        AppSearchField(
+            prompt: "Search agents and tools",
+            text: $query,
+            focus: $searchFocused,
+            onSubmit: { perform(.launch) }
+        )
+        .onChange(of: query) { _ in
+            selectedIndex = 0
+            selectionScrollRequest &+= 1
         }
-        .padding(.horizontal, 18)
-        .frame(height: 44)
-        .background(Capsule(style: .continuous).fill(Theme.foreground.opacity(0.07)))
-        .contentShape(Capsule())
-        .onTapGesture { searchFocused = true }
     }
 
     private var sectionBar: some View {
-        HStack {
-            Text(compact ? "New pane" : "New session")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.mutedForeground)
-            Spacer(minLength: 8)
-            Menu {
-                Button("Manage Agents…") { store.openSettings(tab: .agents) }
-            } label: {
-                AppIconView(icon: .more, size: 16)
-                    .foregroundStyle(Theme.mutedForeground)
-                    .frame(width: 24, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("More")
-            .accessibilityLabel("More")
-        }
-        .padding(.leading, 2)
+        Text(compact ? "New pane" : "New session")
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.mutedForeground)
+            .padding(.leading, 2)
     }
 
     @ViewBuilder
@@ -342,6 +418,7 @@ struct SessionLauncherView: View {
                         choice: choice,
                         isSelected: compact && index == selectedIndex,
                         action: { open(choice) },
+                        menuAnchor: choice == .agentMenu ? agentAnchor : nil,
                         hoverChanged: { hovering in
                             if compact && hovering { selectedIndex = index }
                         }
@@ -358,16 +435,22 @@ struct SessionLauncherView: View {
         switch choice {
         case .files:
             onOpenFiles?()
+        case .agentMenu:
+            openAgentMenu()
         case .preset(let preset):
-            if let onLaunch {
-                onLaunch(preset)
-            } else {
-                store.launchSession(
-                    projectID: project.id,
-                    command: preset.command,
-                    sourcePresetID: preset.command.isEmpty ? nil : preset.id
-                )
-            }
+            launch(preset)
+        }
+    }
+
+    private func launch(_ preset: Preset) {
+        if let onLaunch {
+            onLaunch(preset)
+        } else {
+            store.launchSession(
+                projectID: project.id,
+                command: preset.command,
+                sourcePresetID: preset.command.isEmpty ? nil : preset.id
+            )
         }
     }
 
@@ -378,11 +461,23 @@ struct SessionLauncherView: View {
             selectionScrollRequest &+= 1
         case .launch(let choice):
             open(choice)
+        case .openAgentMenu:
+            openAgentMenu()
         case .cancel:
             onCancel?()
         case .ignored:
             break
         }
+    }
+
+    private func openAgentMenu() {
+        let menu = LauncherAgentMenu.makeMenu(
+            presets: store.displayAvailablePresets,
+            launch: { launch($0) },
+            manageAgents: { store.openSettings(tab: .agents) }
+        )
+        guard let anchor = agentAnchor.view else { return }
+        LauncherAgentMenu.present(menu, below: anchor)
     }
 
     // MARK: Compact picker keyboard
@@ -413,22 +508,49 @@ struct SessionLauncherView: View {
 
 // MARK: - Tile
 
-/// One launch choice: icon at the top-left, label below, on a quiet filled
-/// surface. Hover and keyboard selection share the sidebar's hover fill.
+/// Holds the Agent tile's NSView so its menu can pop up beneath it.
+final class LauncherMenuAnchorBox {
+    weak var view: NSView?
+}
+
+private struct LauncherMenuAnchor: NSViewRepresentable {
+    let box: LauncherMenuAnchorBox
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        box.view = view
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) { box.view = nsView }
+}
+
+/// One launch choice: icon at the top-left, label below. At rest the tile
+/// sits on the search field's quiet fill; hovered or selected it wears the
+/// sidebar's selected-row chip (`SelectionChipPaint`).
 private struct LauncherTile: View {
+    static let cornerRadius = SelectionChipPaint.sidebarCornerRadius
+
     let choice: LauncherChoice
     var isSelected = false
     let action: () -> Void
+    var menuAnchor: LauncherMenuAnchorBox? = nil
     var hoverChanged: (Bool) -> Void = { _ in }
 
     @State private var hovering = false
 
     var body: some View {
         let highlighted = hovering || isSelected
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
-                icon
-                    .frame(width: 20, height: 20, alignment: .leading)
+                HStack(spacing: 0) {
+                    icon
+                        .frame(width: 20, height: 20, alignment: .leading)
+                    Spacer(minLength: 0)
+                    if choice == .agentMenu {
+                        AppIconView(icon: .chevronDown, size: 10, weight: .semibold)
+                            .foregroundStyle(Theme.mutedForeground)
+                    }
+                }
                 Spacer(minLength: 10)
                 Text(choice.label)
                     .font(.system(size: 13, weight: .medium))
@@ -439,11 +561,19 @@ private struct LauncherTile: View {
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: LauncherGrid.tileHeight,
                    maxHeight: LauncherGrid.tileHeight, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(highlighted ? Theme.hoverRow : Theme.foreground.opacity(0.045))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background {
+                if highlighted {
+                    SelectionChipPaint(
+                        isSelected: true, isHovering: false, cornerRadius: Self.cornerRadius
+                    )
+                } else {
+                    shape.fill(AppSearchField.fill)
+                }
+            }
+            .background {
+                if let menuAnchor { LauncherMenuAnchor(box: menuAnchor) }
+            }
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover {
@@ -461,6 +591,9 @@ private struct LauncherTile: View {
         case .files:
             AppIconView(icon: .fileTree, size: 18)
                 .foregroundStyle(Theme.foreground)
+        case .agentMenu:
+            AppIconView(icon: .plus, size: 18)
+                .foregroundStyle(Theme.foreground)
         case .preset(let preset) where preset.isNewTerminal:
             AppIconView(icon: .terminal, size: 18)
                 .foregroundStyle(Theme.foreground)
@@ -472,6 +605,7 @@ private struct LauncherTile: View {
     private var help: String {
         switch choice {
         case .files: "Browse the project's folders"
+        case .agentMenu: "Start an agent"
         case .preset(let preset): "Start \(preset.label)"
         }
     }
