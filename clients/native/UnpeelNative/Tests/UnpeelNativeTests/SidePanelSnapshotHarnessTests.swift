@@ -124,11 +124,31 @@ final class SidePanelSnapshotHarnessTests: XCTestCase {
             Scene(name: "narrow-window", size: NSSize(width: 620, height: 560), setup: { _, _ in
                 try buildThreeTabs()
             }),
+            // Expanded (⇧⌘↩): the strip keeps every tab, main first.
+            Scene(name: "expanded-main-active", size: wide, setup: { store, _ in
+                try buildThreeTabs()
+                let group = try XCTUnwrap(store.paneLayoutState.group(id: ids.groupID))
+                controller.setZoom(groupID: group.id, paneID: try XCTUnwrap(group.mainPane?.id))
+            }),
+            Scene(name: "expanded-tab-active", size: wide, setup: { _, _ in
+                try buildThreeTabs()
+                controller.setZoom(groupID: ids.groupID, paneID: ids.agentTab)
+            }),
+            Scene(name: "collapsed-again", size: wide, setup: { store, _ in
+                try buildThreeTabs()
+                controller.setZoom(groupID: ids.groupID, paneID: ids.agentTab)
+                store.collapseExpandedPane()
+            }),
         ]
+        // UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES=a,b renders only those scenes.
+        let only = env["UNPEEL_SIDE_PANEL_SNAPSHOT_SCENES"].map {
+            Set($0.split(separator: ",").map(String.init))
+        }
 
         for (mode, appearanceName) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let appearance = NSAppearance(named: appearanceName)
-            for scene in scenes {
+            for scene in scenes where only?.contains(scene.name) ?? true {
+                controller.clearZoom()
                 try scene.setup(store, ids)
                 TerminalPaneContainer.hoveredTabForSnapshots = scene.hoveredTab == "terminal"
                     ? ids.terminalTab : nil

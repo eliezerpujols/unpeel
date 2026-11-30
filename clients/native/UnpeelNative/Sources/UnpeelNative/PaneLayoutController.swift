@@ -211,6 +211,12 @@ final class PaneLayoutController: ObservableObject {
         zoomedPane = zoomedPane == zoom ? nil : zoom
     }
 
+    func setZoom(groupID: String, paneID: String) {
+        let zoom = ZoomedPane(groupID: groupID, paneID: paneID)
+        guard zoomedPane != zoom else { return }
+        zoomedPane = zoom
+    }
+
     func clearZoom() {
         guard zoomedPane != nil else { return }
         zoomedPane = nil

@@ -25,6 +25,30 @@ struct SidePanelTab: Identifiable, Equatable {
     let mark: Mark
     var isWorking = false
     var spinnerColor: Color = Theme.mutedForeground
+    /// False for the main session's tab in the expanded view: it is the
+    /// session the group belongs to, so it has no close ×.
+    var isClosable = true
+
+    /// The expanded view's first tab: the group's main session, with its own
+    /// runtime mark and title and no close ×.
+    static func mainTab(
+        paneID: String,
+        entry: SessionEntry?,
+        isWorking: Bool = false,
+        spinnerColor: Color = Theme.mutedForeground
+    ) -> SidePanelTab {
+        SidePanelTab(
+            id: paneID,
+            title: entry?.label ?? "Session",
+            mark: .session(
+                appID: entry?.activeApp?.id,
+                command: entry?.presentationCommand ?? ""
+            ),
+            isWorking: isWorking,
+            spinnerColor: spinnerColor,
+            isClosable: false
+        )
+    }
 }
 
 struct SidePanelTabStrip<Trailing: View>: View {
@@ -60,7 +84,7 @@ struct SidePanelTabStrip<Trailing: View>: View {
                             isSelected: tab.id == activeID,
                             forcedHover: isForcedHover(tab.id),
                             onSelect: { onSelect(tab.id) },
-                            onClose: { onClose(tab.id) }
+                            onClose: { if tab.isClosable { onClose(tab.id) } }
                         )
                     }
                 }
@@ -182,7 +206,8 @@ struct SidePanelTabRowLayout: Layout {
 }
 
 /// One tab: mark, title, and a close × that appears on the selected chip
-/// and on hover. The × slot is always reserved so the title never shifts.
+/// and on hover. The × slot is always reserved so the title never shifts;
+/// a tab that cannot close (the expanded view's main tab) has none.
 struct SidePanelTabChip: View {
     let tab: SidePanelTab
     let isSelected: Bool
@@ -209,6 +234,7 @@ struct SidePanelTabChip: View {
                 )
                 .lineLimit(1)
                 .truncationMode(.tail)
+            if tab.isClosable {
             Button(action: onClose) {
                 AppIconView(icon: .close, size: 8, weight: .semibold)
                     .foregroundStyle(
@@ -226,9 +252,10 @@ struct SidePanelTabChip: View {
             .allowsHitTesting(isSelected || showsHover)
             .help("Close Tab — the session keeps running in the sidebar")
             .accessibilityLabel("Close \(tab.title)")
+            }
         }
         .padding(.leading, 8)
-        .padding(.trailing, 3)
+        .padding(.trailing, tab.isClosable ? 3 : 10)
         .frame(height: SidePanelTabStrip<EmptyView>.chipHeight)
         .frame(
             minWidth: SidePanelTabRowLayout.chipMinimum,

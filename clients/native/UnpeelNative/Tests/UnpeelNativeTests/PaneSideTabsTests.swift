@@ -225,4 +225,35 @@ final class PaneSideTabsTests: XCTestCase {
             ["Focus Pane Left", "Focus Pane Right"]
         )
     }
+
+    func testExpandedMainTabHasItsOwnMarkAndNoClose() throws {
+        let entry = SessionEntry(
+            id: "main", projectID: "p", label: "Plan the launch week",
+            command: "codex", createdAt: 1, status: .idle
+        )
+        let tab = SidePanelTab.mainTab(paneID: "pane-main", entry: entry)
+        XCTAssertFalse(tab.isClosable)
+        XCTAssertEqual(tab.title, "Plan the launch week")
+        XCTAssertEqual(tab.mark, .session(appID: nil, command: entry.presentationCommand))
+        // Ordinary tabs keep their ×.
+        XCTAssertTrue(SidePanelTab(id: "t", title: "zsh", mark: .files).isClosable)
+    }
+
+    func testExpandZoomIsSetDirectlyAndTogglesOff() {
+        let controller = PaneLayoutController(controllerHome: home())
+        controller.setZoom(groupID: "g", paneID: "main")
+        XCTAssertEqual(controller.zoomedPane?.paneID, "main")
+        controller.setZoom(groupID: "g", paneID: "tab")
+        XCTAssertEqual(controller.zoomedPane?.paneID, "tab")
+        controller.toggleZoom(groupID: "g", paneID: "tab")
+        XCTAssertNil(controller.zoomedPane)
+    }
+
+    func testPickerTabHasNoMoreMenuButSessionsAndFilesDo() {
+        XCTAssertFalse(TerminalPaneContainer.sidePanelShowsMoreMenu(for: .launcher(projectID: "p")))
+        XCTAssertTrue(TerminalPaneContainer.sidePanelShowsMoreMenu(for: .session(id: "s")))
+        XCTAssertTrue(TerminalPaneContainer.sidePanelShowsMoreMenu(
+            for: .files(projectID: "p", folderPath: nil)
+        ))
+    }
 }

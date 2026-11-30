@@ -13156,6 +13156,12 @@ final class UnpeelStore: ObservableObject {
     /// Temporarily maximize the active pane (or the shown session's pane).
     /// Process-local presentation; the layout file is untouched.
     func toggleTerminalPaneZoom() {
+        // Expanded: the same chord collapses back to side by side, whichever
+        // tab of the expanded view is showing.
+        if isTerminalPaneExpanded {
+            collapseExpandedPane()
+            return
+        }
         let target = paneLayoutController.activePane.map {
             (groupID: $0.groupID, paneID: $0.paneID)
         } ?? selectedSessionID.flatMap { shownID in
@@ -13173,6 +13179,69 @@ final class UnpeelStore: ObservableObject {
             groupID: target.groupID,
             paneID: target.paneID
         )
+    }
+
+    /// The shown group has a zoomed (expanded) pane.
+    var isTerminalPaneExpanded: Bool {
+        guard let zoomed = paneLayoutController.zoomedPane,
+              let shownID = selectedSessionID,
+              let group = validatedPaneGroup(containingSession: shownID)
+        else { return false }
+        return zoomed.groupID == group.id
+    }
+
+    /// Leave the expanded view: main on the left, the side panel on the
+    /// right at its remembered width (the group's main share is untouched),
+    /// the tab that was showing staying selected.
+    func collapseExpandedPane() {
+        guard let zoomed = paneLayoutController.zoomedPane else { return }
+        paneLayoutController.clearZoom()
+        guard let group = paneLayoutState.group(id: zoomed.groupID),
+              group.isSideTabs, !group.tabs.isEmpty
+        else { return }
+        if group.sidePanelHidden {
+            _ = mutatePaneLayout { try $0.setSidePanelHidden(false, groupID: group.id) }
+        }
+        if let pane = group.panes.first(where: { $0.id == zoomed.paneID }) {
+            setActiveTerminalPane(
+                groupID: group.id, paneID: pane.id, sessionID: pane.content.sessionID
+            )
+            if let sessionID = pane.content.sessionID {
+                paneLayoutController.requestFocus(
+                    groupID: group.id, paneID: pane.id, sessionID: sessionID
+                )
+            }
+        }
+    }
+
+    /// A tab of the expanded view was clicked: the main pane or a side tab
+    /// fills the area instead. Side tabs also become the panel's selected
+    /// tab, so collapsing shows the one last looked at.
+    func selectExpandedPane(_ paneID: String) {
+        guard let zoomed = paneLayoutController.zoomedPane,
+              let group = paneLayoutState.group(id: zoomed.groupID),
+              let pane = group.panes.first(where: { $0.id == paneID })
+        else { return }
+        if paneID != group.representativePaneID {
+            guard mutatePaneLayout({ try $0.selectTab(paneID) }) != nil else { return }
+        }
+        paneLayoutController.setZoom(groupID: group.id, paneID: paneID)
+        setActiveTerminalPane(groupID: group.id, paneID: paneID, sessionID: pane.content.sessionID)
+        if let sessionID = pane.content.sessionID {
+            paneLayoutController.requestFocus(
+                groupID: group.id, paneID: paneID, sessionID: sessionID
+            )
+        }
+    }
+
+    /// A tab's close ×. The main pane is never a closable tab: it is the
+    /// session the group belongs to, so this refuses it.
+    func closeSideTab(_ paneID: String) {
+        guard let location = paneLayoutState.location(ofPane: paneID),
+              let group = paneLayoutState.group(id: location.groupID),
+              group.isSideTabs, paneID != group.representativePaneID
+        else { return }
+        detachTerminalPane(paneID)
     }
 
     var canZoomTerminalPane: Bool {

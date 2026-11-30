@@ -894,6 +894,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         }
         // Zoom and main ↔ tab focus need a validated group for the shown
         // session.
+        if menuItem.action == #selector(zoomPaneFromMenu) {
+            // Same chord both ways: expanded, it reads as the way back.
+            let expanded = store?.isTerminalPaneExpanded ?? false
+            menuItem.title = expanded ? "Show Side by Side" : "Zoom Pane"
+            menuItem.image = (expanded ? AppIcon.minimize : AppIcon.expand).image()
+        }
         if menuItem.action == #selector(zoomPaneFromMenu)
             || menuItem.action == #selector(focusPaneLeftFromMenu)
             || menuItem.action == #selector(focusPaneRightFromMenu)

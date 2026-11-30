@@ -125,4 +125,70 @@ final class SidePanelStoreTests: XCTestCase {
             group.root.spatialNeighbor(of: $0.id, direction: .down) == nil
         })
     }
+
+    // MARK: Expanded view
+
+    func testExpandShowsEveryTabAndTheSameChordCollapsesToTheRememberedWidth() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a", "b"])
+        let groupID = tabs[0].groupID
+        try store.paneLayoutController.mutate {
+            try $0.resizeSplit(in: groupID, at: PaneSplitPath(), ratio: 0.64)
+        }
+        store.selectSideTab(tabs[0].paneID)
+
+        store.toggleTerminalPaneZoom()   // ⇧⌘↩ on the active tab
+        XCTAssertTrue(store.isTerminalPaneExpanded)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[0].paneID)
+
+        // Switching to the main tab inside the expanded view stays expanded.
+        let mainID = try XCTUnwrap(store.paneLayoutState.group(id: groupID)?.mainPane?.id)
+        store.selectExpandedPane(mainID)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, mainID)
+        // ...and to another side tab, which becomes the panel's selected tab.
+        store.selectExpandedPane(tabs[1].paneID)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, tabs[1].paneID)
+        XCTAssertEqual(store.paneLayoutState.group(id: groupID)?.activeTabPaneID, tabs[1].paneID)
+
+        // The same chord collapses, whichever tab is showing.
+        store.toggleTerminalPaneZoom()
+        XCTAssertFalse(store.isTerminalPaneExpanded)
+        XCTAssertNil(store.zoomedTerminalPane)
+        let group = try XCTUnwrap(store.paneLayoutState.group(id: groupID))
+        XCTAssertFalse(group.sidePanelHidden)
+        XCTAssertEqual(try XCTUnwrap(group.mainShare), 0.64, accuracy: 1e-9)
+        XCTAssertEqual(group.activeTabPaneID, tabs[1].paneID)
+    }
+
+    func testCollapsingAnExpandedMainPaneShowsAHiddenPanelAgain() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a"])
+        store.setSidePanelHidden(true)
+        // Hiding focuses main; ⇧⌘↩ now expands the main pane.
+        store.toggleTerminalPaneZoom()
+        let mainID = try XCTUnwrap(store.paneLayoutState.group(id: tabs[0].groupID)?.mainPane?.id)
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, mainID)
+        store.collapseExpandedPane()
+        XCTAssertNil(store.zoomedTerminalPane)
+        XCTAssertEqual(store.paneLayoutState.group(id: tabs[0].groupID)?.sidePanelHidden, false)
+    }
+
+    func testTheMainTabCannotBeClosedOrDetachedFromTheStrip() throws {
+        let store = try makeStore()
+        let tabs = try addTabs(store, ["a"])
+        let group = try XCTUnwrap(store.paneLayoutState.group(id: tabs[0].groupID))
+        let mainID = try XCTUnwrap(group.mainPane?.id)
+        store.toggleTerminalPaneZoom()
+        store.selectExpandedPane(mainID)
+
+        store.closeSideTab(mainID)
+        let after = try XCTUnwrap(store.paneLayoutState.group(id: group.id))
+        XCTAssertEqual(after.mainPane?.content.sessionID, "main")
+        XCTAssertEqual(after.tabs.compactMap(\.content.sessionID), ["a"])
+        XCTAssertEqual(store.zoomedTerminalPane?.paneID, mainID)
+
+        // A real tab still closes through the same verb.
+        store.closeSideTab(tabs[0].paneID)
+        XCTAssertNil(store.paneLayoutState.group(containingSession: "main"))
+    }
 }

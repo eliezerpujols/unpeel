@@ -812,8 +812,10 @@ struct TerminalPaneContainer: View {
         Group {
             if let zoomed = zoomedPane {
                 // Zoom renders only the zoomed leaf; hidden siblings keep
-                // their retained surfaces in the cache.
-                paneSlot(zoomed)
+                // their retained surfaces in the cache. In a side-tabs group
+                // the expanded leaf keeps the tab strip (main first), so
+                // every tab and the way back stay one click away.
+                paneSlot(zoomed, sideTabsOf: group?.isSideTabs == true ? group : nil)
                     .id("zoomed:\(zoomed.id)")
             } else if let group, !group.isSideTabs {
                 subtree(group.root, path: PaneSplitPath())
@@ -1053,6 +1055,13 @@ struct TerminalPaneContainer: View {
         }
     }
 
+    /// The side panel's "…" menu belongs to sessions and Files; a new-tab
+    /// picker has nothing to put in it.
+    static func sidePanelShowsMoreMenu(for content: PaneContent) -> Bool {
+        if case .launcher = content { return false }
+        return true
+    }
+
     /// The strip's tab descriptors, in tab order.
     private func sideTabDescriptors(_ group: PaneGroup) -> [SidePanelTab] {
         group.tabs.map { pane in
@@ -1082,18 +1091,46 @@ struct TerminalPaneContainer: View {
         }
     }
 
+    /// The expanded view's strip: the main session first (its own mark and
+    /// title, never closable), then the side tabs.
+    private func expandedTabDescriptors(_ group: PaneGroup) -> [SidePanelTab] {
+        var tabs = sideTabDescriptors(group)
+        if let main = group.mainPane {
+            let entry = main.content.sessionID.flatMap { entry(for: $0) }
+            tabs.insert(
+                SidePanelTab.mainTab(
+                    paneID: main.id,
+                    entry: entry,
+                    isWorking: entry.map(paneIsWorking) ?? false,
+                    spinnerColor: entry.map(paneSpinnerColor) ?? Theme.mutedForeground
+                ),
+                at: 0
+            )
+        }
+        return tabs
+    }
+
     /// The side panel's header row: the tab strip in place of a pane title.
+    /// Expanded (zoomed), the strip also lists the main session and the
+    /// expand control turns into "Show side by side".
     private func sideTabHeader(
         group: PaneGroup,
         pane: PresentedPane,
         entry: SessionEntry?
     ) -> some View {
+        let expanded = zoomedPane != nil
         var strip = SidePanelTabStrip(
-            tabs: sideTabDescriptors(group),
+            tabs: expanded ? expandedTabDescriptors(group) : sideTabDescriptors(group),
             activeID: pane.paneID,
             canAddTab: store.canOpenPaneLauncher(),
-            onSelect: { store.selectSideTab($0) },
-            onClose: { store.detachTerminalPane($0) },
+            onSelect: { id in
+                if expanded {
+                    store.selectExpandedPane(id)
+                } else {
+                    store.selectSideTab(id)
+                }
+            },
+            onClose: { store.closeSideTab($0) },
             onAdd: { store.openPaneLauncher() },
             trailing: {
                 HStack(spacing: 0) {
@@ -1107,20 +1144,31 @@ struct TerminalPaneContainer: View {
                             onFitToDesktop: { store.clearPhoneResizeOverride(for: entry.id) }
                         )
                     }
-                    paneMoreMenu(for: pane, entry: entry)
-                    SidePanelIconButton(
-                        icon: zoomedPane == nil ? .expand : .minimize,
-                        help: zoomedPane == nil ? "Zoom Tab (⇧⌘↩)" : "Exit Zoom (⇧⌘↩)",
-                        isOn: zoomedPane != nil
-                    ) {
-                        activatePane(pane.paneID)
-                        store.toggleTerminalPaneZoom()
+                    // A new-tab picker has nothing for the more menu.
+                    if Self.sidePanelShowsMoreMenu(for: pane.content) {
+                        paneMoreMenu(for: pane, entry: entry)
                     }
-                    SidePanelIconButton(
-                        icon: .projectSidebar,
-                        help: "Hide Side Panel (⌘J) — its tabs keep running"
-                    ) {
-                        store.setSidePanelHidden(true)
+                    if expanded {
+                        SidePanelIconButton(
+                            icon: .minimize,
+                            help: "Show side by side (⇧⌘↩)"
+                        ) {
+                            store.collapseExpandedPane()
+                        }
+                    } else {
+                        SidePanelIconButton(
+                            icon: .expand,
+                            help: "Expand (⇧⌘↩)"
+                        ) {
+                            activatePane(pane.paneID)
+                            store.toggleTerminalPaneZoom()
+                        }
+                        SidePanelIconButton(
+                            icon: .projectSidebar,
+                            help: "Hide Side Panel (⌘J) — its tabs keep running"
+                        ) {
+                            store.setSidePanelHidden(true)
+                        }
                     }
                 }
             }
