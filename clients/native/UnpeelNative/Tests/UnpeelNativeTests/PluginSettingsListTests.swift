@@ -54,10 +54,14 @@ struct PluginSettingsListTests {
         #expect(disabled.map(\.command) == ["claude", "unpeel-other"])
         #expect(collectQuickPresetGroups(disabled).map(\.leader.command) == ["claude", "unpeel-other"])
         #expect(enabled == presets)
-        let disabledTiles = LauncherGrid.choices(presets: [.newTerminal] + disabled, query: "", includesFiles: true)
-        #expect(disabledTiles == [.preset(.newTerminal)] + disabled.map(LauncherChoice.preset) + [.files])
-        let enabledTiles = LauncherGrid.choices(presets: [.newTerminal] + enabled, query: "", includesFiles: true)
-        #expect(enabledTiles == [.preset(.newTerminal)] + presets.map(LauncherChoice.preset) + [.files])
+        // The launcher lists agents in its Agent menu and as search results.
+        #expect(LauncherAgentMenu.items(presets: [.newTerminal] + disabled)
+            == disabled.map(LauncherAgentMenu.Item.agent) + [.separator, .manageAgents])
+        #expect(LauncherAgentMenu.items(presets: [.newTerminal] + enabled)
+            == presets.map(LauncherAgentMenu.Item.agent) + [.separator, .manageAgents])
+        let searched = LauncherGrid.choices(presets: [.newTerminal] + disabled, query: "unpeel", includesFiles: true)
+        #expect(searched.contains(.preset(disabled[1])))
+        #expect(!presets.filter { !disabled.contains($0) }.contains { searched.contains(.preset($0)) })
     }
 
     @Test func hostLaunchChoicesHideCatalogCommandsAndAppIdentities() {
