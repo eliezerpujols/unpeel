@@ -48,7 +48,7 @@ enum TerminalPaneDropPreviewGeometry {
 }
 
 /// Closing is a Session lifecycle action, deliberately distinct from the
-/// presentation-only "Detach Pane" verb. Empty launchers just disappear;
+/// presentation-only "Remove from Split" verb. Empty launchers just disappear;
 /// terminals without resumable provider state are disposable, while a live
 /// agent conversation is stopped (its row stays, ready to Resume) only after
 /// confirmation. An already-stopped resumable row asks before it is removed.
@@ -1920,17 +1920,23 @@ struct TerminalPaneContainer: View {
         }
 
         if case .files = pane.content {
-            menu.addItem(controller.item("Refresh", appIcon: .refresh) {
+            let reload = controller.item("Reload Files", appIcon: .refresh) {
                 filesRefreshCounts[pane.paneID, default: 0] += 1
-            })
+            }
+            reload.toolTip = "Read the folder again to show new or renamed files."
+            menu.addItem(reload)
         }
 
         if let group {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
-            menu.addItem(controller.item("Detach Pane", appIcon: .paneUnpin) { detachPane(pane) })
-            menu.addItem(controller.item("Exit Multi-Pane View", appIcon: .exit) {
+            let remove = controller.item("Remove from Split", appIcon: .paneUnpin) { detachPane(pane) }
+            remove.toolTip = "Take this pane out of the split. Its session keeps running in the sidebar."
+            menu.addItem(remove)
+            let unsplit = controller.item("Unsplit All Panes", appIcon: .exit) {
                 store.closeTerminalPaneGroup(group.id)
-            })
+            }
+            unsplit.toolTip = "Show each session on its own again. Nothing is stopped."
+            menu.addItem(unsplit)
         }
 
         return menu
