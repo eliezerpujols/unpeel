@@ -197,7 +197,7 @@ unpeel current                               # sessions current: you + pane neig
 unpeel report <summary> [--status update|done|blocked] [--details TEXT]
 unpeel worktree create <name> [--branch B] [--base REF] [--project ID]
 unpeel agents <action> [key=value ...]       # occupants, transcripts, wait
-unpeel skills <action> [key=value ...]
+unpeel skills <action> [key=value ...]       # list | search | get id=unpeel/subagents
 unpeel apps describe|search|context [key=value ...]
 ```
 

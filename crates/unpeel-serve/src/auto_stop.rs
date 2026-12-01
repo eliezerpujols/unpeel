@@ -358,6 +358,8 @@ mod tests {
         let row = SessionRow {
             id: "old".into(),
             host_started_at: None,
+            spawned_by: None,
+            background_agents: Vec::new(),
             project_id: "p".into(),
             label: "old".into(),
             command: "claude".into(),
@@ -435,6 +437,8 @@ mod tests {
         SessionRow {
             id: id.into(),
             host_started_at: None,
+            spawned_by: None,
+            background_agents: Vec::new(),
             project_id: "p".into(),
             label: id.into(),
             command: "claude".into(),

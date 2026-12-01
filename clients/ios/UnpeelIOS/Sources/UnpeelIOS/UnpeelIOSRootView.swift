@@ -1170,6 +1170,23 @@ struct SessionSidebarView: View {
                 paneChild: true
             )
         }
+        // Sub-agents, one level, indented under their creator (desktop
+        // parity; the phone keeps them always expanded).
+        ForEach(tree.subagentChildren(for: representative)) { child in
+            sessionRow(
+                child,
+                project: store.projectsByID[child.projectID] ?? project,
+                depth: depth + 1,
+                paneChild: false
+            )
+        }
+        if representative.status == .running {
+            ForEach(representative.backgroundAgents) { agent in
+                IOSSubagentActivityRow(agent: agent, depth: depth + 1) {
+                    store.select(representative)
+                }
+            }
+        }
     }
 
     private func sessionRow(
@@ -1269,7 +1286,7 @@ struct SessionSidebarView: View {
     private func pinnedSessions(for project: RemoteProjectSummary) -> [RemoteSessionSummary] {
         sessions(for: project).filter {
             ($0.pinned || tree.isProjectSidebarMember($0))
-                && !tree.isPaneChild($0)
+                && !tree.rendersUnderAnotherRow($0)
         }
     }
 
@@ -1278,7 +1295,7 @@ struct SessionSidebarView: View {
             // Live project-sidebar members show pinned at top.
             !tree.isProjectSidebarMember($0)
                 && !$0.pinned
-                && !tree.isPaneChild($0)
+                && !tree.rendersUnderAnotherRow($0)
         }
     }
 
@@ -1310,7 +1327,9 @@ struct SessionSidebarView: View {
         // A pane child is rendered under its representative, which may belong
         // to another project/folder. Reveal the row's presentation home rather
         // than the child's otherwise-hidden source location.
-        let presentationSession = tree.paneRepresentative(for: selected) ?? selected
+        let presentationSession = tree.paneRepresentative(for: selected)
+            ?? tree.subagentCreator(for: selected)
+            ?? selected
         store.revealProject(presentationSession.projectID)
         if animated {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
@@ -1340,6 +1359,11 @@ struct IOSSidebarProjectTree {
     private let projectsByID: [String: RemoteProjectSummary]
     private let paneChildrenByRepresentativeID: [String: [RemoteSessionSummary]]
     private let paneRepresentativeByChildID: [String: RemoteSessionSummary]
+    /// Sub-agent nesting (display only, desktop parity): helper Sessions an
+    /// agent created via `sessions create` (`spawnedBy`) render indented
+    /// under their live creator. Access never follows it.
+    private let subagentChildrenByCreatorID: [String: [RemoteSessionSummary]]
+    private let subagentCreatorByChildID: [String: RemoteSessionSummary]
     /// Sessions that were filed in a project-sidebar storage group and hoisted
     /// into the parent project's list; the phone shows them pinned at the top.
     private let sidebarGroupSessionIDs: Set<String>
@@ -1438,6 +1462,48 @@ struct IOSSidebarProjectTree {
         }
         paneChildrenByRepresentativeID = childrenByRepresentative
         paneRepresentativeByChildID = representativeByChild
+
+        // A child nests one level under a creator that is present, running,
+        // and drawn as its own row (not a pane child). App companions are
+        // panels, not helpers. Anything else stays flat — never hidden.
+        // The phone nests one level: a helper of a helper stays flat.
+        func liveCreator(of session: RemoteSessionSummary) -> RemoteSessionSummary? {
+            guard let creatorID = session.spawnedBy,
+                  creatorID != session.id,
+                  session.activeAppID == nil,
+                  !claimedSessionIDs.contains(session.id),
+                  let creator = sessionsByID[creatorID],
+                  creator.status == .running,
+                  representativeByChild[creatorID] == nil
+            else { return nil }
+            return creator
+        }
+        var subagentChildren: [String: [RemoteSessionSummary]] = [:]
+        var subagentCreators: [String: RemoteSessionSummary] = [:]
+        for session in supportedSessions {
+            guard let creator = liveCreator(of: session),
+                  liveCreator(of: creator) == nil
+            else { continue }
+            subagentChildren[creator.id, default: []].append(session)
+            subagentCreators[session.id] = creator
+        }
+        subagentChildrenByCreatorID = subagentChildren.mapValues {
+            $0.sorted { $0.createdAtUnixMs < $1.createdAtUnixMs }
+        }
+        subagentCreatorByChildID = subagentCreators
+    }
+
+    func subagentChildren(for creator: RemoteSessionSummary) -> [RemoteSessionSummary] {
+        subagentChildrenByCreatorID[creator.id] ?? []
+    }
+
+    func subagentCreator(for session: RemoteSessionSummary) -> RemoteSessionSummary? {
+        subagentCreatorByChildID[session.id]
+    }
+
+    /// Rows that leave the regular lists: pane children and nested helpers.
+    func rendersUnderAnotherRow(_ session: RemoteSessionSummary) -> Bool {
+        isPaneChild(session) || subagentCreatorByChildID[session.id] != nil
     }
 
     /// Current Macs already ship sessions in exact desktop order. Keep that
@@ -2117,6 +2183,48 @@ private extension View {
                     .fill(selected ? IOSSidebarTheme.activeRow(tintHue: tintHue) : .clear)
             )
         }
+    }
+}
+
+/// Read-only row for an in-process child agent (Claude Task-tool subagent).
+/// Not a Session: tapping opens the creator, whose terminal shows its work.
+private struct IOSSubagentActivityRow: View {
+    let agent: RemoteBackgroundAgent
+    let depth: Int
+    let onTap: () -> Void
+
+    private var name: String {
+        let kind = agent.agentType?.trimmingCharacters(in: .whitespaces) ?? ""
+        return kind.isEmpty ? "Sub-agent" : kind
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .frame(width: 16, height: 16)
+                Text(name)
+                    .font(.system(size: 14, weight: .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if agent.startedAtUnixMs > 0 {
+                    Text(Date(timeIntervalSince1970: TimeInterval(agent.startedAtUnixMs) / 1000), style: .relative)
+                        .font(.system(size: 10))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(.secondary)
+            .padding(EdgeInsets(
+                top: 6,
+                leading: 11 + CGFloat(max(depth - 1, 0)) * 14,
+                bottom: 6,
+                trailing: 12
+            ))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sub-agent \(name), running")
     }
 }
 

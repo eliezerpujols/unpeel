@@ -1065,7 +1065,19 @@ struct SidebarListContent: Equatable {
         let paneItems: [UnpeelStore.PaneSidebarItem]
         /// Non-nil in date-sorted groups, matching the real row's age source.
         let ageTimestampMs: Int64?
+        /// Sub-agent nesting, mirroring the live row (see SubagentNesting).
+        var subagent: SubagentParentPresentation? = nil
+        var nestingLevel = 0
         var id: String { entry.id }
+    }
+
+    /// An in-process child agent's read-only nested row.
+    struct SubagentActivityRowModel: Equatable {
+        let parentID: String
+        let agent: RemoteBackgroundAgent
+        let parentCommand: String
+        let depth: Int
+        let nestingLevel: Int
     }
 
     enum InnerRow: Equatable, Identifiable {
@@ -1076,6 +1088,7 @@ struct SidebarListContent: Equatable {
         case emptyPlaceholder(projectID: String, label: String, depth: Int)
         /// The collapsed "Show more" toggle a long project list ends with.
         case showMore(projectID: String, hiddenCount: Int, depth: Int)
+        case subagentActivity(SubagentActivityRowModel)
 
         var id: String {
             switch self {
@@ -1083,6 +1096,7 @@ struct SidebarListContent: Equatable {
             case .session(let row): return "session:\(row.id)"
             case .emptyPlaceholder(let projectID, _, _): return "empty:\(projectID)"
             case .showMore(let projectID, _, _): return "more:\(projectID)"
+            case .subagentActivity(let row): return "subagent:\(row.parentID):\(row.agent.id)"
             }
         }
     }
@@ -1313,9 +1327,39 @@ enum SidebarListContentBuilder {
         sessionLists: (ProjectNode) -> (pinned: [SessionEntry], displayed: [SessionEntry]),
         displayedItems: (ProjectNode, [SessionEntry]) -> [SidebarMixedItem],
         sessionRow: (SessionEntry, String, Int, Bool) -> SidebarListContent.SessionRow,
-        emptyLabel: (ProjectNode) -> String
+        emptyLabel: (ProjectNode) -> String,
+        subagents: SubagentPageNesting = .none
     ) -> [SidebarListContent.InnerRow] {
         var rows: [SidebarListContent.InnerRow] = []
+        let hiddenSessionIDs = hiddenSessionIDs.union(subagents.nesting.nestedSessionIDs)
+        // Same nested rows the live `ProjectNodeView.subagentChildren` draws.
+        func appendSubagents(of parent: SessionEntry, level: Int) {
+            guard level <= SubagentNesting.maximumDepth + 1 else { return }
+            let collapsed = subagents.isCollapsed(parent.id)
+            for childID in subagents.nesting.children(of: parent.id) {
+                guard let child = subagents.sessionsByID[childID],
+                      !collapsed || child.id == subagents.selectedSessionID,
+                      budget > 0
+                else { continue }
+                budget -= 1
+                var row = sessionRow(child, child.projectOverrideID ?? child.projectID, depth + level, false)
+                row.nestingLevel = level
+                row.subagent = subagents.presentation(child.id)
+                rows.append(.session(row))
+                appendSubagents(of: child, level: level + 1)
+            }
+            guard !collapsed else { return }
+            for agent in parent.inProcessAgents where budget > 0 {
+                budget -= 1
+                rows.append(.subagentActivity(.init(
+                    parentID: parent.id,
+                    agent: agent,
+                    parentCommand: parent.presentationCommand,
+                    depth: depth + level,
+                    nestingLevel: level
+                )))
+            }
+        }
         func appendItems(_ items: [SidebarMixedItem], pinned: Bool) -> Bool {
             for item in items {
                 if case .session(let entry) = item,
@@ -1326,7 +1370,10 @@ enum SidebarListContentBuilder {
                 budget -= 1
                 switch item {
                 case .session(let entry):
-                    rows.append(.session(sessionRow(entry, node.id, depth, pinned)))
+                    var row = sessionRow(entry, node.id, depth, pinned)
+                    row.subagent = subagents.presentation(entry.id)
+                    rows.append(.session(row))
+                    appendSubagents(of: entry, level: 1)
                 case .folder(let child):
                     let expanded = isExpanded(child.id)
                     rows.append(.folder(folder(child, depth + 1, expanded)))
@@ -1342,7 +1389,8 @@ enum SidebarListContentBuilder {
                             sessionLists: sessionLists,
                             displayedItems: displayedItems,
                             sessionRow: sessionRow,
-                            emptyLabel: emptyLabel
+                            emptyLabel: emptyLabel,
+                            subagents: subagents
                         )
                     }
                 }
@@ -1461,7 +1509,13 @@ enum SidebarListContentBuilder {
                     },
                     emptyLabel: { n in
                         n.sessions.isEmpty ? "No sessions yet." : "No active sessions."
-                    }
+                    },
+                    subagents: SubagentPageNesting(
+                        sessionsByID: store.sessionsByID,
+                        hiddenSessionIDs: paneProjection.hiddenSessionIDs,
+                        selectedSessionID: selectedSessionID,
+                        preferences: store.subagentPreferences
+                    )
                 )
             }
             groups.append(SidebarListContent.Group(header: header, rows: rows))
@@ -1760,7 +1814,13 @@ enum SidebarListContentBuilder {
                     sessionRow: makeSessionRow,
                     emptyLabel: { n in
                         n.sessions.isEmpty ? "No sessions yet." : "No active sessions."
-                    }
+                    },
+                    subagents: SubagentPageNesting(
+                        sessionsByID: sessionsByID,
+                        hiddenSessionIDs: paneProjection.hiddenSessionIDs,
+                        selectedSessionID: displayedSelectedSessionID,
+                        preferences: store.subagentPreferences
+                    )
                 )
             }
             groups.append(SidebarListContent.Group(header: header, rows: rows))
@@ -1911,6 +1971,8 @@ private struct SidebarPooledListBody: View {
                 canClearAttention: false,
                 paneItems: row.paneItems,
                 ageTimestampMs: row.ageTimestampMs,
+                subagent: row.subagent,
+                nestingLevel: row.nestingLevel,
                 onSelect: {}
             ).equatable()
         case .showMore(_, let hiddenCount, let depth):
@@ -1919,6 +1981,14 @@ private struct SidebarPooledListBody: View {
                 hiddenCount: hiddenCount,
                 depth: depth,
                 action: {}
+            )
+        case .subagentActivity(let row):
+            SubagentActivityRow(
+                agent: row.agent,
+                parentCommand: row.parentCommand,
+                depth: row.depth,
+                nestingLevel: row.nestingLevel,
+                onSelect: {}
             )
         case .emptyPlaceholder(_, let label, let depth):
             // The REAL component with inert inputs (the page never

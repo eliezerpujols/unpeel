@@ -780,6 +780,15 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
     /// actually runs, before any OSC 7 report arrives. Additive; absent on
     /// older Hosts ⇒ nil (fall back to the project path).
     public let cwd: String?
+    /// The agent Session that created this one through `sessions create`
+    /// (manifest `spawned_by`). Controllers nest the row under that creator
+    /// for display only — access never follows it. Additive; nil on older
+    /// Hosts (and for user-created Sessions).
+    public let spawnedBy: String?
+    /// In-process child agents still reporting work (Claude Task-tool
+    /// subagents): read-only nested rows, never Sessions. Additive; empty
+    /// on older Hosts.
+    public let backgroundAgents: [RemoteBackgroundAgent]
 
     public init(
         id: String,
@@ -818,7 +827,9 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         phoneFitSinceUnixMs: Int64? = nil,
         latestAlertBody: String? = nil,
         latestAlertAtUnixMs: Int64? = nil,
-        cwd: String? = nil
+        cwd: String? = nil,
+        spawnedBy: String? = nil,
+        backgroundAgents: [RemoteBackgroundAgent] = []
     ) {
         self.id = id
         self.projectID = projectID
@@ -857,6 +868,8 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         self.latestAlertBody = latestAlertBody
         self.latestAlertAtUnixMs = latestAlertAtUnixMs
         self.cwd = cwd
+        self.spawnedBy = spawnedBy
+        self.backgroundAgents = backgroundAgents
     }
 
     // Custom decode so the newer fields are optional on the wire — a Mac that
@@ -876,6 +889,7 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         case latestAlertBody, latestAlertAtUnixMs
         case cwd
         case activitySource
+        case spawnedBy, backgroundAgents
     }
 
     public init(from decoder: Decoder) throws {
@@ -921,6 +935,35 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         latestAlertBody = try c.decodeIfPresent(String.self, forKey: .latestAlertBody)
         latestAlertAtUnixMs = try c.decodeIfPresent(Int64.self, forKey: .latestAlertAtUnixMs)
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
+        spawnedBy = try c.decodeIfPresent(String.self, forKey: .spawnedBy)
+        // A malformed list never fails the whole snapshot: nesting is
+        // presentation, so it degrades to "no in-process children".
+        backgroundAgents = (try? c.decodeIfPresent(
+            [RemoteBackgroundAgent].self, forKey: .backgroundAgents
+        )) ?? []
+    }
+}
+
+/// One in-process child agent of a Session (`backgroundAgents`).
+public struct RemoteBackgroundAgent: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    /// Provider-reported kind (Claude's `agent_type`, e.g. "Explore").
+    public let agentType: String?
+    public let startedAtUnixMs: Int64
+
+    public init(id: String, agentType: String? = nil, startedAtUnixMs: Int64) {
+        self.id = id
+        self.agentType = agentType
+        self.startedAtUnixMs = startedAtUnixMs
+    }
+
+    enum CodingKeys: String, CodingKey { case id, agentType, startedAtUnixMs }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        agentType = try c.decodeIfPresent(String.self, forKey: .agentType)
+        startedAtUnixMs = try c.decodeIfPresent(Int64.self, forKey: .startedAtUnixMs) ?? 0
     }
 }
 

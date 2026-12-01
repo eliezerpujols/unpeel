@@ -2242,6 +2242,39 @@ fn session_summary_with_menu_attention(
     if let Some(runtime_id) = active_runtime_id {
         value["activeRuntimeID"] = runtime_id.into();
     }
+    // Sub-agent nesting, display only (same shape as the worker's summary):
+    // the creating agent Session and the in-process children still running.
+    if let Some(creator) = manifest.session.spawned_by.as_deref() {
+        value["spawnedBy"] = creator.into();
+    }
+    if running {
+        let dir = crate::app_paths::app_sessions_root().join(&manifest.session.id);
+        let mut agents = crate::hook_assets::read_background_hook_activity(
+            &dir,
+            manifest.runtime_launch_generation,
+        )
+        .unwrap_or_default();
+        agents.sort_by_key(|agent| agent.started_at);
+        if !agents.is_empty() {
+            value["backgroundAgents"] = agents
+                .iter()
+                .map(|agent| {
+                    let mut entry = json!({
+                        "id": agent.id,
+                        "startedAtUnixMs": agent.started_at
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0),
+                    });
+                    if let Some(kind) = agent.agent_type.as_deref() {
+                        entry["agentType"] = kind.into();
+                    }
+                    entry
+                })
+                .collect::<Vec<_>>()
+                .into();
+        }
+    }
     // Installed-App identity travels resolved: a Controller has no compiled
     // catalog entry for a third-party App, so name and tint arrive as data.
     // Additive; older Controllers ignore the keys. Never advertised after

@@ -68,11 +68,13 @@ while True:
         return case.check(label, bool(service.wait_for(lambda: activity().get("raw_status") == status
                           and activity().get("completed") is completed)), str(activity()))
 
-    def report(event, child=None, deliver=True, generation=None):
+    def report(event, child=None, deliver=True, generation=None, agent_type=None):
         manifest = home.manifests()[session_id]
         payload = {"hook_event_name": event}
         if child is not None:
             payload["agent_id"] = child
+        if agent_type is not None:
+            payload["agent_type"] = agent_type
         env = dict(os.environ, HOME=home.root, UNPEEL_HOME=home.root,
                    UNPEEL_HOOK_TRACE_FILE=home.path("hooks", "trace.log"),
                    UNPEEL_SESSION_ID=session_id, UNPEEL_SESSION_DIR=session_dir,
@@ -92,8 +94,17 @@ while True:
             with open(os.path.join(session_dir, "output.bin"), "rb") as output:
                 case.note("PTY startup: " + repr(output.read()[-6000:]))
             return
-        report("SubagentStart", "first")
-        report("SubagentStart", "second")
+        report("SubagentStart", "first", agent_type="Explore")
+        report("SubagentStart", "second", agent_type='bad"name')
+        generation_dir = os.path.join(session_dir, "background-hooks",
+                                      str(home.manifests()[session_id]["runtime_launch_generation"]))
+        first_marker = read_json(os.path.join(generation_dir, "first.json"))
+        case.check("the marker records the child's display name for the sidebar",
+                   first_marker.get("agent_type") == "Explore", str(first_marker))
+        second_marker = read_json(os.path.join(generation_dir, "second.json"))
+        case.check("an unsafe display name is dropped, not written",
+                   second_marker.get("activity_id") == "second" and not second_marker.get("agent_type"),
+                   str(second_marker))
         report("Stop")
         service.read_for(0.5)
         expect("main Stop leaves children busy without completion", "busy")

@@ -50,6 +50,7 @@ chrome affordances.
 | `ChromeIcon.back` | `back` | `ArrowLeft02Icon` | `line` | Left arrow returns from Settings. |
 | `ChromeIcon.bell` | `activityBell` | `Notification01Icon` | `line` | Bell marks finished sessions. |
 | `ChromeIcon.orchestrator` | `orchestrator` | `HierarchySquare02Icon` | `line` | Connected square nodes represent an orchestrator. |
+| `SidebarSubagentParent` | `subagents` | `HierarchyCircle01Icon` | `line` | Connected nodes mark a session row that has nested sub-agents. |
 | `ChromeIcon.broadcast` | `broadcast` | `RadioTowerIcon` | `line` | Radiating signal marks remote connections. |
 | `ChromeIcon.splitPanes` | `splitPanes` | `LayoutTwoColumnIcon` | `filled:0/1` | Two filled columns distinguish the split-session status mark. |
 | `ChromeIcon.splitPane` | `splitPane` | `LayoutTwoColumnIcon` | `line` | Vertical divider creates side-by-side panes. |

@@ -1191,6 +1191,37 @@ final class RemotePreviewStoreTests: XCTestCase {
         )
     }
 
+    /// SUBAGENTS-1 parity: helpers an agent created (`spawnedBy`) render one
+    /// level under their running creator; a stopped creator promotes them.
+    func testSidebarNestsSubagentHelpersUnderTheirLiveCreator() throws {
+        let project = RemoteProjectSummary(id: "project-unpeel", name: "Unpeel", path: "/tmp/u")
+        func helper(_ id: String, spawnedBy: String, created: Int64) -> RemoteSessionSummary {
+            let base = replacementSession(id: id, createdAtUnixMs: created)
+            return RemoteSessionSummary(
+                id: base.id, projectID: base.projectID, providerID: base.providerID,
+                title: base.title, command: base.command, createdAtUnixMs: created,
+                status: .running, activity: .working,
+                capabilities: base.capabilities, spawnedBy: spawnedBy
+            )
+        }
+        let creator = replacementSession(id: "creator")
+        let a = helper("helper-a", spawnedBy: "creator", created: 50)
+        let b = helper("helper-b", spawnedBy: "creator", created: 51)
+        let grandchild = helper("helper-c", spawnedBy: "helper-a", created: 52)
+        let stopped = replacementSession(id: "stopped-creator", status: .exited)
+        let orphan = helper("orphan", spawnedBy: "stopped-creator", created: 53)
+        let tree = IOSSidebarProjectTree(snapshot: RemoteBootstrapSnapshot(
+            folders: [], projects: [project], presets: [],
+            sessions: [creator, b, a, grandchild, stopped, orphan],
+            capturedAtUnixMs: 1
+        ))
+        XCTAssertEqual(tree.subagentChildren(for: creator).map(\.id), ["helper-a", "helper-b"])
+        XCTAssertTrue(tree.rendersUnderAnotherRow(a))
+        XCTAssertEqual(tree.subagentCreator(for: b)?.id, "creator")
+        XCTAssertFalse(tree.rendersUnderAnotherRow(grandchild), "the phone nests one level")
+        XCTAssertFalse(tree.rendersUnderAnotherRow(orphan), "a stopped creator promotes its helpers")
+    }
+
     func testSidebarPaneProjectionAttachesOrderedMembersToRepresentative() throws {
         let mainProject = RemoteProjectSummary(
             id: "project-main",

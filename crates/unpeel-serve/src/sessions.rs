@@ -165,6 +165,14 @@ pub struct SessionRow {
     /// Always empty for remote-host rows — a Controller cannot reach a
     /// remote Host's loopback.
     pub detected_local_urls: Vec<String>,
+    /// Launch provenance (manifest `spawned_by`): the id of the agent
+    /// Session that created this one through `sessions create`. Controllers
+    /// nest the row under that creator for display only; access never
+    /// follows it.
+    pub spawned_by: Option<String>,
+    /// In-process child agents still reporting work (Claude Task-tool
+    /// subagents, from `background-hooks/<generation>/`). Display-only.
+    pub background_agents: Vec<crate::activity::BackgroundAgentSummary>,
 }
 
 impl SessionRow {
@@ -814,6 +822,12 @@ pub fn scan_sidebar(
             rows.push(SessionRow {
                 id: manifest.session.id.clone(),
                 host_started_at: manifest.pid_started_at,
+                spawned_by: manifest.session.spawned_by.clone(),
+                background_agents: if running {
+                    engine.background_agents(&manifest.session.id)
+                } else {
+                    Vec::new()
+                },
                 project_id: manifest.session.project_id.clone(),
                 label,
                 command: manifest.session.command.clone(),
@@ -1329,6 +1343,8 @@ pub fn model_from_bridge(
             let resumable = unpeel_core::session_ops::session_has_resume_evidence(&id);
             rows.push(SessionRow {
                 host_started_at: None,
+                spawned_by: None,
+                background_agents: Vec::new(),
                 id: id.clone(),
                 project_id: project_id.to_string(),
                 label: session.get("label")?.as_str()?.to_string(),
@@ -1889,6 +1905,33 @@ pub fn mobile_snapshot(
             "archived": false,
         });
         if let Some(obj) = session.as_object_mut() {
+            // Sub-agent nesting (display only). `spawnedBy` names the agent
+            // Session that created this one via `sessions create`;
+            // `backgroundAgents` lists the in-process children still
+            // reporting work. Both are additive and omitted when empty;
+            // Controllers nest rows with them and never derive access.
+            if let Some(creator) = row.spawned_by.as_deref() {
+                obj.insert("spawnedBy".into(), creator.into());
+            }
+            if !row.background_agents.is_empty() {
+                obj.insert(
+                    "backgroundAgents".into(),
+                    row.background_agents
+                        .iter()
+                        .map(|agent| {
+                            let mut value = serde_json::json!({
+                                "id": agent.id,
+                                "startedAtUnixMs": agent.started_at_unix_ms,
+                            });
+                            if let Some(kind) = agent.agent_type.as_deref() {
+                                value["agentType"] = kind.into();
+                            }
+                            value
+                        })
+                        .collect::<Vec<_>>()
+                        .into(),
+                );
+            }
             if row.running {
                 if let Some(runtime_id) = row.active_runtime_id.as_deref() {
                     obj.insert("activeRuntimeID".into(), runtime_id.into());
@@ -2295,6 +2338,8 @@ mod tests {
     ) -> SessionRow {
         SessionRow {
             host_started_at: None,
+            spawned_by: None,
+            background_agents: Vec::new(),
             id: format!("__recent_test_{id}"),
             project_id: "__recent_test_project".into(),
             label: id.into(),
@@ -2834,6 +2879,8 @@ mod tests {
         let rows = vec![SessionRow {
             id: "s1".into(),
             host_started_at: None,
+            spawned_by: None,
+            background_agents: Vec::new(),
             project_id: "p2".into(),
             label: "Session".into(),
             command: "claude".into(),
@@ -2890,6 +2937,8 @@ mod tests {
         let row = SessionRow {
             id: "blank-shell".into(),
             host_started_at: None,
+            spawned_by: None,
+            background_agents: Vec::new(),
             project_id: "project".into(),
             label: "Terminal".into(),
             command: String::new(),
@@ -2935,11 +2984,51 @@ mod tests {
         assert_eq!(exited.presentation_command(), "");
     }
 
+    /// Sub-agent nesting reaches every Controller: the worker's summary
+    /// carries `spawnedBy` + `backgroundAgents`, and the typed summary the
+    /// native bridge (and the remote/paired/SSH backends) decode through
+    /// keeps both — the hop that once silently dropped `activitySource`.
+    #[test]
+    fn subagent_nesting_survives_the_worker_summary_and_the_typed_bridge_hop() {
+        let mut row = recent_test_row("child", Status::Busy, true, 2, false);
+        row.spawned_by = Some("parent-session".into());
+        row.background_agents = vec![crate::activity::BackgroundAgentSummary {
+            id: "agent-1".into(),
+            agent_type: Some("Explore".into()),
+            started_at_unix_ms: 42,
+        }];
+        let plain = recent_test_row("plain", Status::Idle, true, 1, false);
+        let model = SidebarModel {
+            rows: vec![row, plain],
+            items: vec![SidebarItem::Session(0), SidebarItem::Session(1)],
+            expired: Vec::new(),
+        };
+        let snapshot = mobile_snapshot(&model, None, &std::collections::HashSet::new(), None);
+        let summary = &snapshot.bootstrap["sessions"][0];
+        assert_eq!(summary["spawnedBy"], "parent-session");
+        assert_eq!(summary["backgroundAgents"][0]["id"], "agent-1");
+        assert_eq!(summary["backgroundAgents"][0]["agentType"], "Explore");
+        assert_eq!(summary["backgroundAgents"][0]["startedAtUnixMs"], 42);
+        let flat = &snapshot.bootstrap["sessions"][1];
+        assert!(flat.get("spawnedBy").is_none(), "absent, not null");
+        assert!(flat.get("backgroundAgents").is_none());
+
+        let typed: unpeel_core::remote_session_backend::RemoteSessionSummary =
+            serde_json::from_value(summary.clone()).expect("typed summary decodes");
+        assert_eq!(typed.spawned_by.as_deref(), Some("parent-session"));
+        assert_eq!(typed.background_agents[0].agent_type.as_deref(), Some("Explore"));
+        let reencoded = serde_json::to_value(&typed).unwrap();
+        assert_eq!(reencoded["spawnedBy"], summary["spawnedBy"]);
+        assert_eq!(reencoded["backgroundAgents"], summary["backgroundAgents"]);
+    }
+
     #[test]
     fn app_session_wire_metadata_carries_resolved_identity_and_tint() {
         let row = SessionRow {
             id: "design".into(),
             host_started_at: None,
+            spawned_by: None,
+            background_agents: Vec::new(),
             project_id: "project".into(),
             label: "Design".into(),
             command: "/opt/bin/unpeel-design".into(),

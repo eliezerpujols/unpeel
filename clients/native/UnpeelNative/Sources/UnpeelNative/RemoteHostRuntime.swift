@@ -3462,6 +3462,10 @@ final class RemoteHostRuntime: ObservableObject {
             && lhs.worktreePath == rhs.worktreePath
             && lhs.worktreeBranch == rhs.worktreeBranch
             && lhs.parentSessionID == rhs.parentSessionID
+            // Sub-agent nesting: a child appearing/finishing must re-render
+            // the parent's nested rows.
+            && lhs.spawnedBy == rhs.spawnedBy
+            && lhs.backgroundAgents == rhs.backgroundAgents
             && lhs.notifyWhenDone == rhs.notifyWhenDone
             && lhs.notifyWhenDoneConfigured == rhs.notifyWhenDoneConfigured
             && lhs.completionNotificationAtUnixMs == rhs.completionNotificationAtUnixMs

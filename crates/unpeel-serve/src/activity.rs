@@ -86,6 +86,17 @@ struct BackgroundActivity {
     started_at: SystemTime,
     deadline_at: SystemTime,
     expired: bool,
+    agent_type: Option<String>,
+}
+
+/// One in-process child agent (Claude's Task-tool subagent) still reporting
+/// work: display data for the sidebar's read-only nested row. Never an
+/// Unpeel Session and never an access subject.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackgroundAgentSummary {
+    pub id: String,
+    pub agent_type: Option<String>,
+    pub started_at_unix_ms: u64,
 }
 
 /// Canonical event name from the wire's case/dash/space/underscore-insensitive
@@ -340,6 +351,31 @@ impl ActivityEngine {
             .is_some_and(|entry| entry.cancelled_at.is_some() || entry.native_cancelled)
     }
 
+    /// In-process children still reporting work, oldest first. Expired
+    /// leases (a provider that never sent its stop) are left out, so a
+    /// stale marker cannot keep a phantom row in the sidebar.
+    pub fn background_agents(&self, session_id: &str) -> Vec<BackgroundAgentSummary> {
+        let Some(entry) = self.entries.get(session_id) else {
+            return Vec::new();
+        };
+        let mut agents: Vec<_> = entry
+            .background
+            .iter()
+            .filter(|(_, activity)| !activity.expired)
+            .map(|(id, activity)| BackgroundAgentSummary {
+                id: id.clone(),
+                agent_type: activity.agent_type.clone(),
+                started_at_unix_ms: unix_ms(activity.started_at),
+            })
+            .collect();
+        agents.sort_by(|a, b| {
+            a.started_at_unix_ms
+                .cmp(&b.started_at_unix_ms)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        agents
+    }
+
     pub fn is_completed(&self, session_id: &str) -> bool {
         self.entries.get(session_id).is_some_and(|entry| {
             entry.hook_seen
@@ -380,11 +416,12 @@ impl ActivityEngine {
                 continue;
             }
             current.insert(activity.id.clone());
-            if entry
+            if let Some(known) = entry
                 .background
-                .get(&activity.id)
-                .is_some_and(|known| known.started_at == activity.started_at)
+                .get_mut(&activity.id)
+                .filter(|known| known.started_at == activity.started_at)
             {
+                known.agent_type = activity.agent_type;
                 continue;
             }
             entry.hook_seen = true;
@@ -394,6 +431,7 @@ impl ActivityEngine {
                     started_at: activity.started_at,
                     deadline_at: activity.started_at + HOOK_IDLE_TIMEOUT,
                     expired: false,
+                    agent_type: activity.agent_type,
                 },
             );
         }
@@ -884,6 +922,44 @@ mod tests {
         engine.sync_background_from_disk("s", dir.path(), 1, None);
         assert_eq!(engine.hook_owned_state("s"), Some(HookState::Idle));
         assert!(engine.is_completed("s"));
+    }
+
+    /// The sidebar's read-only child rows follow the markers: a start adds
+    /// one (named by the marker's `agent_type`), a stop removes it.
+    #[test]
+    fn background_agents_appear_on_start_and_disappear_on_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let directory = dir.path().join("background-hooks/1");
+        fs::create_dir_all(&directory).unwrap();
+        let named = directory.join("explore.json");
+        fs::write(
+            &named,
+            serde_json::json!({
+                "activity_id": "explore", "unpeel_runtime_generation": 1, "agent_type": "Explore"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut engine = ActivityEngine::default();
+        engine.observe_runtime_launch("s", 1, None);
+        assert!(engine.background_agents("s").is_empty());
+        engine.sync_background_from_disk("s", dir.path(), 1, None);
+        let agents = engine.background_agents("s");
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].id, "explore");
+        assert_eq!(agents[0].agent_type.as_deref(), Some("Explore"));
+        assert!(agents[0].started_at_unix_ms > 0);
+        let unnamed = background_marker(dir.path(), 1, "plain");
+        engine.sync_background_from_disk("s", dir.path(), 1, None);
+        assert_eq!(engine.background_agents("s").len(), 2);
+        fs::remove_file(named).unwrap();
+        engine.sync_background_from_disk("s", dir.path(), 1, None);
+        let agents = engine.background_agents("s");
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].agent_type, None);
+        fs::remove_file(unnamed).unwrap();
+        engine.sync_background_from_disk("s", dir.path(), 1, None);
+        assert!(engine.background_agents("s").is_empty());
     }
 
     #[test]

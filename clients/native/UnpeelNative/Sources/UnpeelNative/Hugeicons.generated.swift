@@ -148,6 +148,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case stop
     case stopCircle
     case studioDesktop
+    case subagents
     case swiftFile
     case table
     case terminal
@@ -169,9 +170,9 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.folderOpen, fill: ##"<path d="M3.93802 21H14.9395C17.1335 21 18.2305 21 19.0351 20.3884C19.8398 19.7768 20.1334 18.7198 20.7206 16.6059L21.9197 12.289C21.973 12.0972 22 11.8991 22 11.7001C22 10.485 21.015 9.5 19.7999 9.5H12.5634C10.5123 9.5 9.48671 9.5 8.71918 10.0273C8.59312 10.1139 8.47387 10.21 8.36246 10.3148C7.68418 10.9528 7.46632 11.9549 7.03061 13.9592L5.83181 19.4737C5.63814 20.3646 4.84972 21 3.93802 21Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="url(#glass)" fill-opacity="0.52"/>"##, glass: true)
         case .folder:
             return .init(strokes: HugeiconsGlyph.folder01)
-        case .branch:
+        case .branch, .settingsWorktrees:
             return .init(strokes: HugeiconsGlyph.gitFork)
-        case .gitBranch:
+        case .gitBranch, .settingsGit:
             return .init(strokes: HugeiconsGlyph.gitBranch)
         case .pin:
             return .init(strokes: HugeiconsGlyph.pin)
@@ -183,7 +184,7 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.pin02)
         case .windowPinFill:
             return .init(strokes: ##"<path d="M3 21L8 16" stroke-linecap="round" stroke-linejoin="round"/>"##, fill: ##"<path d="M13.2585 18.8714C9.51516 18.0215 5.97844 14.4848 5.12853 10.7415C4.99399 10.1489 4.92672 9.85266 5.12161 9.37197C5.3165 8.89129 5.55457 8.74255 6.03071 8.44509C7.10705 7.77265 8.27254 7.55888 9.48209 7.66586C11.1793 7.81598 12.0279 7.89104 12.4512 7.67048C12.8746 7.44991 13.1622 6.93417 13.7376 5.90269L14.4664 4.59604C14.9465 3.73528 15.1866 3.3049 15.7513 3.10202C16.316 2.89913 16.6558 3.02199 17.3355 3.26771C18.9249 3.84236 20.1576 5.07505 20.7323 6.66449C20.978 7.34417 21.1009 7.68401 20.898 8.2487C20.6951 8.8134 20.2647 9.05346 19.4039 9.53358L18.0672 10.2792C17.0376 10.8534 16.5229 11.1406 16.3024 11.568C16.0819 11.9955 16.162 12.8256 16.3221 14.4859C16.4399 15.7068 16.2369 16.88 15.5555 17.9697C15.2577 18.4458 15.1088 18.6839 14.6283 18.8786C14.1477 19.0733 13.8513 19.006 13.2585 18.8714Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF"/>"##)
-        case .settings:
+        case .settings, .gear:
             return .init(strokes: HugeiconsGlyph.settings02)
         case .plusBold:
             return .init(strokes: HugeiconsGlyph.plusSign, minimumStroke: 1.9)
@@ -191,7 +192,7 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.plusSign)
         case .collapseAll:
             return .init(strokes: HugeiconsGlyph.unfoldLess)
-        case .mobile:
+        case .mobile, .phone:
             return .init(strokes: HugeiconsGlyph.smartPhone01)
         case .sidebarToggle:
             return .init(strokes: HugeiconsGlyph.sidebarLeft)
@@ -199,11 +200,13 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.sidebarRight)
         case .back:
             return .init(strokes: HugeiconsGlyph.arrowLeft02)
-        case .activityBell:
+        case .activityBell, .bell:
             return .init(strokes: HugeiconsGlyph.notification01)
         case .orchestrator:
             return .init(strokes: HugeiconsGlyph.hierarchySquare02)
-        case .broadcast:
+        case .subagents:
+            return .init(strokes: HugeiconsGlyph.hierarchyCircle01)
+        case .broadcast, .antenna:
             return .init(strokes: HugeiconsGlyph.radioTower)
         case .splitPanes:
             return .init(strokes: ##""##, fill: ##"<path d="M3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF"/>"##, cutout: ##"<path d="M12 2.5V21.5" stroke="#000000" stroke-linecap="round" stroke-width="2.3"/>"##)
@@ -211,38 +214,30 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.layoutTwoColumn)
         case .splitPaneDown:
             return .init(strokes: HugeiconsGlyph.layoutTwoRow)
-        case .globe:
+        case .globe, .settingsBrowser:
             return .init(strokes: HugeiconsGlyph.globe02)
         case .settingsAppearance:
             return .init(strokes: HugeiconsGlyph.contrast)
         case .settingsPresets:
             return .init(strokes: HugeiconsGlyph.inputText)
-        case .cursorClick:
+        case .cursorClick, .settingsComputer:
             return .init(strokes: HugeiconsGlyph.mousePointerClick)
-        case .settingsAgents:
+        case .settingsAgents, .sparkles:
             return .init(strokes: HugeiconsGlyph.sparkles)
-        case .settingsGit:
-            return .init(strokes: HugeiconsGlyph.gitBranch)
         case .settingsPlugins:
             return .init(strokes: HugeiconsGlyph.layoutGrid)
         case .settingsAgentAccess:
             return .init(strokes: HugeiconsGlyph.shieldCheck)
         case .settingsRemote:
             return .init(strokes: HugeiconsGlyph.monitorSmartphone)
-        case .settingsTranscripts:
+        case .settingsTranscripts, .fileText:
             return .init(strokes: HugeiconsGlyph.fileText)
-        case .settingsFeatures:
+        case .settingsFeatures, .flask:
             return .init(strokes: HugeiconsGlyph.flaskConical)
         case .settingsMCP:
             return .init(strokes: HugeiconsGlyph.plug)
         case .settingsSessions:
             return .init(strokes: HugeiconsGlyph.messagesSquare)
-        case .settingsComputer:
-            return .init(strokes: HugeiconsGlyph.mousePointerClick)
-        case .settingsBrowser:
-            return .init(strokes: HugeiconsGlyph.globe02)
-        case .settingsWorktrees:
-            return .init(strokes: HugeiconsGlyph.gitFork)
         case .settingsAdvanced:
             return .init(strokes: HugeiconsGlyph.computerTerminal01)
         case .stop:
@@ -257,8 +252,6 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.tick02, inset: 3)
         case .airplane:
             return .init(strokes: HugeiconsGlyph.airplane01)
-        case .antenna:
-            return .init(strokes: HugeiconsGlyph.radioTower)
         case .appBadge:
             return .init(strokes: HugeiconsGlyph.appWindow)
         case .archive:
@@ -277,8 +270,6 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.arrowUpRight01)
         case .undo:
             return .init(strokes: HugeiconsGlyph.undo02)
-        case .bell:
-            return .init(strokes: HugeiconsGlyph.notification01)
         case .bookClosed:
             return .init(strokes: HugeiconsGlyph.book02)
         case .checkCircle:
@@ -319,8 +310,6 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.monitor)
         case .file:
             return .init(strokes: HugeiconsGlyph.fileEmpty01)
-        case .fileText:
-            return .init(strokes: HugeiconsGlyph.fileText)
         case .filePDF:
             return .init(strokes: HugeiconsGlyph.pdf01)
         case .more:
@@ -333,20 +322,14 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: ##""##, fill: ##"<path d="M13.9248 21H10.0752C5.44476 21 3.12955 21 2.27636 19.4939C1.42317 17.9879 2.60736 15.9914 4.97574 11.9985L6.90057 8.75333C9.17559 4.91778 10.3131 3 12 3C13.6869 3 14.8244 4.91777 17.0994 8.75332L19.0243 11.9985C21.3926 15.9914 22.5768 17.9879 21.7236 19.4939C20.8704 21 18.5552 21 13.9248 21Z" stroke="none" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF"/>"##, cutout: ##"<path d="M12 9V13" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3"/><path d="M12.125 16.75H12M12.25 16.75C12.25 16.8881 12.1381 17 12 17C11.8619 17 11.75 16.8881 11.75 16.75C11.75 16.6119 11.8619 16.5 12 16.5C12.1381 16.5 12.25 16.6119 12.25 16.75Z" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3"/>"##)
         case .film:
             return .init(strokes: HugeiconsGlyph.film01)
-        case .flask:
-            return .init(strokes: HugeiconsGlyph.flaskConical)
         case .folderAdd:
             return .init(strokes: HugeiconsGlyph.folderAdd)
         case .folderExpanded:
             return .init(strokes: HugeiconsGlyph.folderOpen)
-        case .gear:
-            return .init(strokes: HugeiconsGlyph.settings02)
         case .hammer:
             return .init(strokes: HugeiconsGlyph.hammer)
         case .infoCircle:
             return .init(strokes: HugeiconsGlyph.informationCircle)
-        case .phone:
-            return .init(strokes: HugeiconsGlyph.smartPhone01)
         case .key:
             return .init(strokes: HugeiconsGlyph.key01)
         case .laptop:
@@ -393,8 +376,6 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.serverStack01)
         case .package:
             return .init(strokes: HugeiconsGlyph.package)
-        case .sparkles:
-            return .init(strokes: HugeiconsGlyph.sparkles)
         case .stopCircle:
             return .init(strokes: HugeiconsGlyph.stopCircle)
         case .swiftFile:
@@ -830,6 +811,13 @@ private enum HugeiconsGlyph {
     <circle cx="12" cy="12" r="10" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M9.5 9.5C9.5 8.11929 10.6193 7 12 7C13.3807 7 14.5 8.11929 14.5 9.5C14.5 10.3569 14.0689 11.1131 13.4117 11.5636C12.7283 12.0319 12 12.6716 12 13.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M12.125 16.75H12M12.25 16.75C12.25 16.8881 12.1381 17 12 17C11.8619 17 11.75 16.8881 11.75 16.75C11.75 16.6119 11.8619 16.5 12 16.5C12.1381 16.5 12.25 16.6119 12.25 16.75Z" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let hierarchyCircle01 = ##"""
+    <path d="M15 5C15 6.65685 13.6569 8 12 8C10.3431 8 9 6.65685 9 5C9 3.34315 10.3431 2 12 2C13.6569 2 15 3.34315 15 5Z"/>
+    <path d="M8 19C8 20.6569 6.65685 22 5 22C3.34315 22 2 20.6569 2 19C2 17.3431 3.34315 16 5 16C6.65685 16 8 17.3431 8 19Z"/>
+    <path d="M22 19C22 20.6569 20.6569 22 19 22C17.3431 22 16 20.6569 16 19C16 17.3431 17.3431 16 19 16C20.6569 16 22 17.3431 22 19Z"/>
+    <path d="M12 8V12M12 12H8.5C6.85008 12 6.02513 12 5.51256 12.4393C5 12.8787 5 13.5858 5 15V16M12 12H15.5C17.1499 12 17.9749 12 18.4874 12.4393C19 12.8787 19 13.5858 19 15V16" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let hierarchySquare02 = ##"""

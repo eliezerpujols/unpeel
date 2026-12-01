@@ -389,6 +389,27 @@ pub struct RemoteSessionSummary {
     /// round-trip here or the native bridge strips it from the snapshot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// Launch provenance: the agent Session that created this one through
+    /// `sessions create`. Controllers nest the row under it for display
+    /// only; access never follows it. Additive; older Hosts omit it. Must
+    /// round-trip here or the native bridge strips it from the snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawned_by: Option<String>,
+    /// In-process child agents still reporting work (Claude Task-tool
+    /// subagents). Display-only; never Sessions. Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background_agents: Vec<RemoteBackgroundAgent>,
+}
+
+/// One in-process child agent of a Session (see `background_agents`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBackgroundAgent {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default)]
+    pub started_at_unix_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4915,6 +4936,40 @@ mod tests {
         assert_eq!(session.activity_source.as_deref(), Some("program"));
         let wire = serde_json::to_value(session).expect("re-encodes for Swift");
         assert_eq!(wire["activitySource"], "program");
+    }
+
+    /// Sub-agent nesting must survive the typed bridge hop (the same trap
+    /// that once dropped `activitySource`): `spawnedBy` and
+    /// `backgroundAgents` decode and re-encode for Swift unchanged.
+    #[test]
+    fn bootstrap_preserves_subagent_nesting_for_native_controllers() {
+        let connection = ScriptedConnection::new();
+        let generation = connection.generation(1);
+        let mut body = bootstrap_json(
+            Some("host-1"),
+            HOST_PROTOCOL_MAJOR,
+            Some(&[BOOTSTRAP_CAPABILITY]),
+        );
+        body["sessions"][0]["spawnedBy"] = "parent-1".into();
+        body["sessions"][0]["backgroundAgents"] = serde_json::json!([
+            {"id": "agent-a", "agentType": "Explore", "startedAtUnixMs": 1234},
+            {"id": "agent-b", "startedAtUnixMs": 5678},
+        ]);
+        add_bootstrap(&connection, generation, body);
+
+        let snapshot = RemoteSessionBackend::new(connection)
+            .bootstrap()
+            .expect("bootstrap decodes");
+        let session = &snapshot.snapshot.sessions[0];
+        assert_eq!(session.spawned_by.as_deref(), Some("parent-1"));
+        assert_eq!(session.background_agents.len(), 2);
+        assert_eq!(session.background_agents[0].agent_type.as_deref(), Some("Explore"));
+        let wire = serde_json::to_value(session).expect("re-encodes for Swift");
+        assert_eq!(wire["spawnedBy"], "parent-1");
+        assert_eq!(wire["backgroundAgents"][0]["id"], "agent-a");
+        assert_eq!(wire["backgroundAgents"][0]["agentType"], "Explore");
+        assert_eq!(wire["backgroundAgents"][1]["startedAtUnixMs"], 5678);
+        assert!(wire["backgroundAgents"][1].get("agentType").is_none());
     }
 
     #[test]

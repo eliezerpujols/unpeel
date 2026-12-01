@@ -321,6 +321,10 @@ Claude's installed `SubagentStart`/`SubagentStop` hooks identify each child by
 `agent_id` ([provider contract](https://code.claude.com/docs/en/hooks#subagentstart)).
 The reporter atomically creates `background-hooks/<runtime-generation>/<id>.json`
 on start and removes only that file on stop, then broadcasts the ordinary hook.
+The marker also records the child's `agent_type` (restricted to a safe
+character set, display only). The Host publishes the running children as the
+summary's `backgroundAgents`, and the sidebar lists them under the Session
+([sub-agents](subagents.md)).
 Separate files avoid concurrent child updates overwriting each other or the
 main `last-hook-event.json`. The Host reconciles the markers on rescan, including
 after a restart or missed POST; duplicate/unknown stops are harmless. A new

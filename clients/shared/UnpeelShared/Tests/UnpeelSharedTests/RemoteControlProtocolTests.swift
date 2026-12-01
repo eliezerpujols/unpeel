@@ -1048,4 +1048,45 @@ final class RemoteControlProtocolTests: XCTestCase {
         let clearJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(clear)) as? [String: Any]
         XCTAssertEqual((clearJSON?["folders"] as? [Any])?.count, 0)
     }
+
+    /// Sub-agent nesting fields, in the exact shape the Rust worker emits
+    /// (`session_summary`), survive decode → encode → decode, and a
+    /// malformed list degrades to "no in-process children" instead of
+    /// failing the whole snapshot.
+    func testSessionSummaryCarriesSubagentNesting() throws {
+        let json = Data("""
+        {"id":"child","projectID":"p","title":"Helper","command":"codex",
+         "createdAtUnixMs":1,"status":"running","activity":"working",
+         "spawnedBy":"parent",
+         "backgroundAgents":[{"id":"a1","agentType":"Explore","startedAtUnixMs":42},
+                             {"id":"a2","startedAtUnixMs":43}]}
+        """.utf8)
+        let summary = try JSONDecoder().decode(RemoteSessionSummary.self, from: json)
+        XCTAssertEqual(summary.spawnedBy, "parent")
+        XCTAssertEqual(summary.backgroundAgents, [
+            RemoteBackgroundAgent(id: "a1", agentType: "Explore", startedAtUnixMs: 42),
+            RemoteBackgroundAgent(id: "a2", startedAtUnixMs: 43),
+        ])
+        let again = try JSONDecoder().decode(
+            RemoteSessionSummary.self, from: JSONEncoder().encode(summary)
+        )
+        XCTAssertEqual(again, summary)
+
+        let older = Data("""
+        {"id":"s","projectID":"p","title":"t","command":"c","createdAtUnixMs":1,
+         "status":"running","activity":"idle"}
+        """.utf8)
+        let plain = try JSONDecoder().decode(RemoteSessionSummary.self, from: older)
+        XCTAssertNil(plain.spawnedBy)
+        XCTAssertEqual(plain.backgroundAgents, [])
+
+        let malformed = Data("""
+        {"id":"s","projectID":"p","title":"t","command":"c","createdAtUnixMs":1,
+         "status":"running","activity":"idle","backgroundAgents":"nope"}
+        """.utf8)
+        XCTAssertEqual(
+            try JSONDecoder().decode(RemoteSessionSummary.self, from: malformed).backgroundAgents,
+            []
+        )
+    }
 }

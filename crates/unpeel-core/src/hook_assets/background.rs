@@ -11,6 +11,22 @@ use std::time::SystemTime;
 pub struct BackgroundHookActivity {
     pub id: String,
     pub started_at: SystemTime,
+    /// Provider-reported child kind (Claude's `agent_type`, e.g. "Explore").
+    /// Display-only: the sidebar names the nested child row with it. Older
+    /// markers omit it.
+    pub agent_type: Option<String>,
+}
+
+/// Bound and sanitize a display-only child name. Anything outside the
+/// reporter's own safe set is dropped rather than rendered.
+fn display_agent_type(value: Option<&str>) -> Option<String> {
+    let value = value?.trim();
+    (!value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'.' | b':' | b'-')))
+    .then(|| value.to_owned())
 }
 
 /// Read only the current managed runtime's markers. Invalid/partial files
@@ -70,6 +86,9 @@ pub fn read_background_hook_activity(
         activities.push(BackgroundHookActivity {
             id: id.to_owned(),
             started_at: metadata.modified()?,
+            agent_type: display_agent_type(
+                value.get("agent_type").and_then(serde_json::Value::as_str),
+            ),
         });
     }
     Ok(activities)
@@ -107,5 +126,33 @@ mod tests {
         assert!(read_background_hook_activity(dir.path(), 4)
             .unwrap()
             .is_empty());
+        assert_eq!(activities[0].agent_type, None, "older markers carry no name");
+    }
+
+    #[test]
+    fn background_markers_carry_a_sanitized_display_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let markers = dir.path().join("background-hooks/1");
+        fs::create_dir_all(&markers).unwrap();
+        for (id, kind) in [("named", "Explore"), ("blank", ""), ("odd", "bad\"quote")] {
+            fs::write(
+                markers.join(format!("{id}.json")),
+                serde_json::json!({
+                    "activity_id": id, "unpeel_runtime_generation": 1, "agent_type": kind,
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let mut activities = read_background_hook_activity(dir.path(), 1).unwrap();
+        activities.sort_by(|a, b| a.id.cmp(&b.id));
+        let names: Vec<_> = activities
+            .iter()
+            .map(|a| (a.id.as_str(), a.agent_type.as_deref()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![("blank", None), ("named", Some("Explore")), ("odd", None)]
+        );
     }
 }

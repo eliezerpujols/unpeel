@@ -1258,8 +1258,17 @@ struct SessionEntry: Codable, Identifiable, Hashable, Sendable {
     /// the pane's cwd (`UnpeelStore.paneWorkingDirectory`); nil on rows from
     /// older Hosts, which fall back to the project path.
     var cwd: String? = nil
+    /// In-process child agents still reporting work (Host `backgroundAgents`,
+    /// Claude Task-tool subagents). Display-only nested sidebar rows; never
+    /// Sessions. Optional so cached/encoded entries from older builds decode.
+    var backgroundAgents: [RemoteBackgroundAgent]? = nil
 
     var isLive: Bool { status != .exited }
+
+    /// Running in-process children (empty once the Session stopped).
+    var inProcessAgents: [RemoteBackgroundAgent] {
+        isLive ? (backgroundAgents ?? []) : []
+    }
     var isAttachable: Bool { status != .starting && status != .exited }
 
     /// Existing native presentation is command-driven. Translate a

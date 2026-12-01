@@ -210,8 +210,12 @@ record_subagent_activity() {
     SubagentStart)
       mkdir -p "$_child_dir" 2>/dev/null || return 0
       _child_tmp="$_child_dir/.$_child_id.$$"
-      if printf '{"activity_id":"%s","unpeel_runtime_generation":%s}' \
-          "$_child_id" "$UNPEEL_RUNTIME_GENERATION" > "$_child_tmp" 2>/dev/null; then
+      # Display-only name for the sidebar's nested child row (e.g.
+      # "Explore"). Restricted to a safe character set so the printf below
+      # never needs JSON escaping; anything else is simply omitted.
+      _child_type=$(printf '%s' "$INPUT" | grep -oE '"agent_type"[[:space:]]*:[[:space:]]*"[A-Za-z0-9 _.:-]{1,64}"' | head -1 | sed -E 's/^"agent_type"[[:space:]]*:[[:space:]]*"//; s/"$//')
+      if printf '{"activity_id":"%s","unpeel_runtime_generation":%s,"agent_type":"%s"}' \
+          "$_child_id" "$UNPEEL_RUNTIME_GENERATION" "$_child_type" > "$_child_tmp" 2>/dev/null; then
         mv -f "$_child_tmp" "$_child_file" 2>/dev/null \
           || rm -f "$_child_tmp" 2>/dev/null || true
       fi

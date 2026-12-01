@@ -1723,6 +1723,9 @@ final class UnpeelStore: ObservableObject {
         paneLayoutController.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &remoteScopeCancellables)
+        subagentPreferences.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &remoteScopeCancellables)
         // Mirror the selection's root project into published store state (see
         // `activeRootProjectID`) — async because $sessionID emits on willSet.
         sessionSelection.$sessionID
@@ -12999,6 +13002,73 @@ final class UnpeelStore: ObservableObject {
         )
     }
 
+    // MARK: Sub-agent nesting (display only — see SubagentNesting.swift)
+
+    /// Collapse + "show separately" choices, persisted per Session id.
+    let subagentPreferences = SubagentSidebarPreferences()
+
+    /// The shown scope's nesting tree. Read once per list body and pass it
+    /// down; it walks every displayed Session.
+    var subagentNesting: SubagentNesting {
+        SubagentNesting.build(
+            sessions: displaySessionsByID,
+            unnested: subagentPreferences.unnestedChildIDs,
+            hiddenSessionIDs: activePaneMemberSessionIDs
+        )
+    }
+
+    /// Parent-row affordances, or nil when the row has no nested children
+    /// (spawned Sessions or in-process agents).
+    func subagentParentPresentation(
+        for sessionID: String,
+        in nesting: SubagentNesting
+    ) -> SubagentParentPresentation? {
+        SubagentParentPresentation.make(
+            parentID: sessionID,
+            nesting: nesting,
+            sessionsByID: displaySessionsByID,
+            isCollapsed: subagentPreferences.isCollapsed(sessionID)
+        )
+    }
+
+    /// Nested rows rendered under `parentID` right now: every child while
+    /// expanded; while collapsed, only the selected one (selection is never
+    /// hidden, mirroring the collapsed "Show more" list).
+    func visibleSubagentChildren(
+        of parentID: String,
+        in nesting: SubagentNesting
+    ) -> [SessionEntry] {
+        let sessions = displaySessionsByID
+        let children = nesting.children(of: parentID).compactMap { sessions[$0] }
+        guard subagentPreferences.isCollapsed(parentID) else { return children }
+        guard let selected = selectedSessionID else { return [] }
+        return children.filter {
+            $0.id == selected || nesting.descendants(of: $0.id).contains(selected)
+        }
+    }
+
+    func toggleSubagentsCollapsed(_ parentID: String) {
+        subagentPreferences.setCollapsed(
+            !subagentPreferences.isCollapsed(parentID),
+            parentID: parentID
+        )
+    }
+
+    /// The user moved a nested child out of its creator: it renders as an
+    /// ordinary row from now on (persisted). Access is unaffected.
+    func unnestSubagent(_ childID: String) {
+        subagentPreferences.setUnnested(true, childID: childID)
+    }
+
+    /// Undo every "show separately" for one creator's children.
+    func renestSubagents(of parentID: String) {
+        for session in displaySessionsByID.values
+        where session.spawnedBy == parentID
+            && subagentPreferences.unnestedChildIDs.contains(session.id) {
+            subagentPreferences.setUnnested(false, childID: session.id)
+        }
+    }
+
     /// Session ids hidden beneath each valid pane group's representative row.
     var activePaneMemberSessionIDs: Set<String> {
         var hidden = Set<String>()
@@ -17218,6 +17288,8 @@ extension UnpeelStore {
         entry.worktreePath = summary.worktreePath
         entry.worktreeBranch = summary.worktreeBranch
         entry.cwd = summary.cwd
+        entry.spawnedBy = summary.spawnedBy
+        entry.backgroundAgents = summary.backgroundAgents.isEmpty ? nil : summary.backgroundAgents
         return entry
     }
 

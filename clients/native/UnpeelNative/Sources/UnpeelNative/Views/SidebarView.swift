@@ -1142,6 +1142,10 @@ extension SessionRowView: @MainActor Equatable {
             && lhs.canToggleUnread == rhs.canToggleUnread
             && lhs.paneItems == rhs.paneItems
             && lhs.ageTimestampMs == rhs.ageTimestampMs
+            && lhs.subagent == rhs.subagent
+            && lhs.nestingLevel == rhs.nestingLevel
+            && (lhs.onShowSeparately == nil) == (rhs.onShowSeparately == nil)
+            && (lhs.onNestSubagents == nil) == (rhs.onNestSubagents == nil)
             && lhs.moveTargets == rhs.moveTargets
             && lhs.agentAccessRole == rhs.agentAccessRole
             && (lhs.onMoveToProjectSidebar == nil) == (rhs.onMoveToProjectSidebar == nil)
@@ -1579,6 +1583,10 @@ struct ProjectNodeView: View {
             // own spot. Animation lives HERE (not on the store mutation)
             // so the Metal terminal does not inherit a fade.
             let hiddenPaneMemberIDs = store.activePaneMemberSessionIDs
+            // Sub-agent nesting (display only): a helper an agent created
+            // leaves its own project's list and renders under its creator.
+            let nesting = store.subagentNesting
+            let hiddenRowIDs = hiddenPaneMemberIDs.union(nesting.nestedSessionIDs)
 
             // Pinned partition: pinned sessions AND pinned child groups in
             // one mixed list, ordered by the project's pin records — a
@@ -1596,13 +1604,15 @@ struct ProjectNodeView: View {
                     )
                     .transition(.sessionRowStagger(index: index))
                 case .session(let session):
-                    if !hiddenPaneMemberIDs.contains(session.id) {
+                    if !hiddenRowIDs.contains(session.id) {
                         sessionRow(
                             session,
                             staggerIndex: index,
                             pinnedRow: true,
-                            shortcutHint: shortcutHints[session.id]
+                            shortcutHint: shortcutHints[session.id],
+                            nesting: nesting
                         )
+                        subagentChildren(of: session, nesting: nesting, level: 1)
                     }
                 }
             }
@@ -1626,13 +1636,15 @@ struct ProjectNodeView: View {
                     )
                     .transition(.sessionRowStagger(index: pinnedItems.count + index))
                 case .session(let session):
-                    if !hiddenPaneMemberIDs.contains(session.id) {
+                    if !hiddenRowIDs.contains(session.id) {
                         sessionRow(
                             session,
                             staggerIndex: pinnedItems.count + index,
                             pinnedRow: false,
-                            shortcutHint: shortcutHints[session.id]
+                            shortcutHint: shortcutHints[session.id],
+                            nesting: nesting
                         )
+                        subagentChildren(of: session, nesting: nesting, level: 1)
                     }
                 }
             }
@@ -1720,9 +1732,16 @@ struct ProjectNodeView: View {
         _ session: SessionEntry,
         staggerIndex: Int,
         pinnedRow: Bool,
-        shortcutHint: Int? = nil
+        shortcutHint: Int? = nil,
+        nesting: SubagentNesting = .empty,
+        nestingLevel: Int = 0,
+        ownerProjectID: String? = nil
     ) -> some View {
-        let sortMode = store.sessionSortMode(projectID: node.id)
+        // A nested sub-agent row may belong to another project than the
+        // creator it renders under: its pin/sort/drag verbs use its own.
+        let rowProjectID = ownerProjectID ?? node.id
+        let rowDepth = depth + nestingLevel
+        let sortMode = store.sessionSortMode(projectID: rowProjectID)
         // Rows in date modes can still lift for filing or pane placement.
         // Rename and inline remove-confirm must NOT drop this row from the
         // drag-frame registry. Swapping the wrapper off (and back) remounts
@@ -1743,7 +1762,7 @@ struct ProjectNodeView: View {
         // gates on `drag.pinned` exactly as the drop delegates used to.
         let row = SessionRowView(
             session: session,
-            depth: depth,
+            depth: rowDepth,
             // Depth alone supplies the standard 14pt nesting step beneath a
             // child folder; no extra child-folder offset is needed.
             indentBase: 9,
@@ -1751,7 +1770,7 @@ struct ProjectNodeView: View {
             selectionState: store.sessionSelection.rowState(for: session.id),
             shortcutHint: shortcutHint,
             isUnread: store.sessionIsUnread(session.id),
-            isPinned: store.isPinned(sessionID: session.id, projectID: node.id),
+            isPinned: store.isPinned(sessionID: session.id, projectID: rowProjectID),
             canPin: store.sessionCanPin(session.id),
             isConfirmingRemove: store.confirmingRemoveSessionID == session.id,
             isConfirmingStop: store.confirmingStopSessionID == session.id,
@@ -1771,6 +1790,31 @@ struct ProjectNodeView: View {
                 forRepresentative: session.id
             ),
             ageTimestampMs: sortMode.ageTimestampMs(for: session),
+            // Cheap gate first: most rows have no helpers, and the full
+            // presentation reads the scope's whole Session map.
+            subagent: nesting.children(of: session.id).isEmpty && session.inProcessAgents.isEmpty
+                ? nil
+                : store.subagentParentPresentation(for: session.id, in: nesting),
+            nestingLevel: nestingLevel,
+            onToggleSubagents: {
+                withAnimation(SidebarMotion.accordionOpen) {
+                    store.toggleSubagentsCollapsed(session.id)
+                }
+            },
+            onShowSeparately: nesting.parentByChild[session.id] == nil
+                ? nil
+                : {
+                    withAnimation(SidebarMotion.accordionOpen) {
+                        store.unnestSubagent(session.id)
+                    }
+                },
+            onNestSubagents: nesting.parentsWithUnnestedChildren.contains(session.id)
+                ? {
+                    withAnimation(SidebarMotion.accordionOpen) {
+                        store.renestSubagents(of: session.id)
+                    }
+                }
+                : nil,
             onSelect: {
                 store.selectedSessionID = session.id
             },
@@ -1798,9 +1842,9 @@ struct ProjectNodeView: View {
             },
             onSetPinned: { pinned in
                 if pinned {
-                    store.pinSession(projectID: node.id, sessionID: session.id)
+                    store.pinSession(projectID: rowProjectID, sessionID: session.id)
                 } else {
-                    store.unpinSession(projectID: node.id, sessionID: session.id)
+                    store.unpinSession(projectID: rowProjectID, sessionID: session.id)
                 }
                 store.followSessionRowInSidebar(session.id)
             },
@@ -1857,14 +1901,14 @@ struct ProjectNodeView: View {
                 .modifier(SidebarSessionRowDragEffects(
                     dragState: dragState,
                     sessionID: session.id,
-                    projectID: node.id
+                    projectID: rowProjectID
                 ))
                 // Frame registry for the detached drag's hit-testing (live
                 // reorder preview + press detection).
                 .sidebarDragRowFrame(
                     id: session.id,
                     kind: .session(
-                        projectID: node.id, pinned: pinnedRow, depth: depth
+                        projectID: rowProjectID, pinned: pinnedRow, depth: rowDepth
                     ),
                     isDraggable: true
                 )
@@ -1889,11 +1933,53 @@ struct ProjectNodeView: View {
             row.sidebarDragRowFrame(
                 id: session.id,
                 kind: .session(
-                    projectID: node.id, pinned: pinnedRow, depth: depth
+                    projectID: rowProjectID, pinned: pinnedRow, depth: rowDepth
                 ),
                 isDraggable: false
             )
         }
+    }
+
+    /// The nested rows under one creator: its spawned helper Sessions (each
+    /// a full, clickable Session row that may itself hold helpers) and its
+    /// in-process agents (read-only; clicking selects the creator).
+    /// Recursion is type-erased; the depth cap bounds it.
+    private func subagentChildren(
+        of parent: SessionEntry,
+        nesting: SubagentNesting,
+        level: Int
+    ) -> AnyView {
+        guard level <= SubagentNesting.maximumDepth + 1,
+              !nesting.children(of: parent.id).isEmpty || !parent.inProcessAgents.isEmpty
+        else { return AnyView(EmptyView()) }
+        let children = store.visibleSubagentChildren(of: parent.id, in: nesting)
+        let agents = store.subagentPreferences.isCollapsed(parent.id) ? [] : parent.inProcessAgents
+        guard !children.isEmpty || !agents.isEmpty else { return AnyView(EmptyView()) }
+        return AnyView(
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(children) { child in
+                    sessionRow(
+                        child,
+                        staggerIndex: 0,
+                        pinnedRow: false,
+                        nesting: nesting,
+                        nestingLevel: level,
+                        ownerProjectID: child.projectOverrideID ?? child.projectID
+                    )
+                    subagentChildren(of: child, nesting: nesting, level: level + 1)
+                }
+                ForEach(agents) { agent in
+                    SubagentActivityRow(
+                        agent: agent,
+                        parentCommand: parent.presentationCommand,
+                        depth: depth + level,
+                        nestingLevel: level,
+                        onSelect: { store.selectedSessionID = parent.id }
+                    )
+                }
+            }
+            .transition(.sessionListContent)
+        )
     }
 }
 
@@ -3078,6 +3164,17 @@ struct SessionRowView: View {
     /// Recently-updated groups show the lifecycle event age that ranked the
     /// row; custom groups leave this nil and show no date.
     var ageTimestampMs: Int64? = nil
+    /// Non-nil while this row has nested sub-agents: draws the hierarchy
+    /// chip (icon, count while collapsed, disclosure chevron).
+    var subagent: SubagentParentPresentation? = nil
+    /// How many sub-agent nesting levels this row sits under; each draws a
+    /// thin vertical guide through the ancestor's leading slot.
+    var nestingLevel = 0
+    var onToggleSubagents: () -> Void = {}
+    /// Nested child: "Show Separately" moves it out of its creator.
+    var onShowSeparately: (() -> Void)? = nil
+    /// Creator with moved-out children: "Nest Sub-agents" brings them back.
+    var onNestSubagents: (() -> Void)? = nil
     let onSelect: () -> Void
     /// Focus one member of the pane group represented by this collapsed row.
     var onFocusPane: (String) -> Void = { _ in }
@@ -3182,6 +3279,12 @@ struct SessionRowView: View {
                     if isPinned {
                         SidebarPinnedIndicator()
                     }
+                    if let subagent {
+                        SubagentDisclosureChip(
+                            presentation: subagent,
+                            action: onToggleSubagents
+                        )
+                    }
                     ComputerControlRowMark(sessionID: session.id, paneIDs: paneItems.map(\.sessionID))
                 }
             }
@@ -3273,6 +3376,15 @@ struct SessionRowView: View {
         )
         .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * 14, bottom: 2, trailing: 9))
         .frame(minHeight: Theme.sessionRowHeight)
+        .overlay(alignment: .leading) {
+            if nestingLevel > 0 {
+                SubagentNestingGuides(
+                    levels: nestingLevel,
+                    depth: depth,
+                    indentBase: indentBase
+                )
+            }
+        }
         .background {
             SessionRowSelectionBackground(
                 state: selectionState,
@@ -3312,6 +3424,18 @@ struct SessionRowView: View {
         // (session-menu-rename, ProjectItem.svelte:1038-1043).
         Button("Rename", appIcon: .edit) {
             onBeginEdit()
+        }
+        if let subagent {
+            Button(
+                subagent.isCollapsed ? "Expand Sub-agents" : "Collapse Sub-agents",
+                appIcon: .subagents
+            ) { onToggleSubagents() }
+        }
+        if let onShowSeparately {
+            Button("Show Separately", appIcon: .subagents) { onShowSeparately() }
+        }
+        if let onNestSubagents {
+            Button("Nest Sub-agents", appIcon: .subagents) { onNestSubagents() }
         }
         if canPin {
             Button(isPinned ? "Unpin" : "Pin", appIcon: isPinned ? .pinSlash : .pin) {
@@ -3530,7 +3654,10 @@ struct SessionRowView: View {
             // while mousing over the row.
             if let spinnerCommand {
                 BrailleSpinner(color: Theme.toolSpinnerColor(forCommand: spinnerCommand))
-            } else if session.status == .attention {
+            } else if session.status == .attention
+                        || subagent?.childNeedsAttention == true {
+                // A collapsed child that needs the user bubbles up here, so
+                // folding the group never hides a blocked helper.
                 AttentionDot(color: Theme.attention)
             } else if isUnread {
                 // Done-and-not-looked-at: the blue dot takes the spinner's
@@ -3584,6 +3711,131 @@ private struct SidebarPinnedIndicator: View {
             .fixedSize()
             .accessibilityLabel("Pinned")
             .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Sub-agent nesting
+
+/// Parent-row hierarchy chip: the "has sub-agents" mark, the child count
+/// while collapsed, and the disclosure chevron. A collapsed child needing
+/// attention tints it amber (the leading slot carries the dot too).
+struct SubagentDisclosureChip: View {
+    let presentation: SubagentParentPresentation
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var tint: Color {
+        presentation.isCollapsed && presentation.childNeedsAttention
+            ? Theme.attention
+            : Theme.mutedForeground
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 2) {
+                AppIconView(icon: .subagents, size: 11)
+                if presentation.isCollapsed {
+                    Text("\(presentation.childCount)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .monospacedDigit()
+                }
+                ChevronGlyph(glyph: "›", size: 11)
+                    .rotationEffect(.degrees(presentation.isCollapsed ? 0 : 90))
+                    .animation(.easeInOut(duration: 0.15), value: presentation.isCollapsed)
+                    .frame(width: 7)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 4)
+            .frame(height: 16)
+            .background(
+                Capsule().fill(
+                    presentation.isCollapsed && presentation.childNeedsAttention
+                        ? Theme.attention.opacity(hovering ? 0.24 : 0.16)
+                        : Theme.foreground.opacity(hovering ? 0.12 : 0.06)
+                )
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(presentation.isCollapsed ? "Show sub-agents" : "Hide sub-agents")
+        .accessibilityLabel(
+            presentation.isCollapsed
+                ? "Show \(presentation.childCount) sub-agents"
+                : "Hide sub-agents"
+        )
+    }
+}
+
+/// Thin vertical guides through each ancestor's leading status slot, so a
+/// run of nested rows reads as one indented group (rows abut, so the
+/// segments join into a continuous line).
+struct SubagentNestingGuides: View {
+    let levels: Int
+    let depth: Int
+    let indentBase: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(1...max(1, levels), id: \.self) { level in
+                Rectangle()
+                    .fill(Theme.foreground.opacity(0.14))
+                    .frame(width: 1)
+                    .offset(x: indentBase + CGFloat(depth - level) * 14 + 7.5)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Read-only row for an in-process child agent (Claude Task-tool subagent):
+/// the parent's spinner while it runs, its kind, and elapsed time. It is
+/// not a Session — clicking selects the parent, whose terminal shows it.
+struct SubagentActivityRow: View {
+    let agent: RemoteBackgroundAgent
+    let parentCommand: String
+    let depth: Int
+    var indentBase: CGFloat = 9
+    var nestingLevel = 1
+    let onSelect: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            BrailleSpinner(color: Theme.toolSpinnerColor(forCommand: parentCommand))
+                .frame(width: 16, height: 16)
+            Text(agent.displayName)
+                .font(Theme.sessionLabelFont)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(agent.elapsedString(now: context.date))
+                    .font(.system(size: 9))
+                    .opacity(0.7)
+            }
+            .frame(width: 24, alignment: .trailing)
+            // Same trailing rhythm as a Session row's runtime mark.
+            Color.clear.frame(width: 16, height: 16).padding(.leading, 3)
+        }
+        .foregroundStyle(Theme.mutedForeground)
+        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * 14, bottom: 2, trailing: 9))
+        .frame(minHeight: Theme.sessionRowHeight)
+        .overlay(alignment: .leading) {
+            SubagentNestingGuides(levels: nestingLevel, depth: depth, indentBase: indentBase)
+        }
+        .background {
+            SelectionChipPaint(isSelected: false, isHovering: hovering)
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: onSelect)
+        .help("In-process sub-agent of this session. Its work shows in the parent's terminal.")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Sub-agent \(agent.displayName), running")
     }
 }
 

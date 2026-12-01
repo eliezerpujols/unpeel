@@ -2090,6 +2090,12 @@ final class SidebarSessionDragController: ObservableObject {
         dragState?.setSessionReorderTarget(nil)
     }
 
+    /// Releasing a lifted nested child anywhere over the sidebar list moves
+    /// it out of its creator; releasing outside (a cancel) keeps it nested.
+    nonisolated static func releaseUnnestsSubagent(releaseX: CGFloat, listWidth: CGFloat) -> Bool {
+        releaseX >= 0 && releaseX <= listWidth
+    }
+
     private func endDrag(in view: NSView) {
         stopAutoScroll()
         cancelSpringOpen()
@@ -2186,6 +2192,18 @@ final class SidebarSessionDragController: ObservableObject {
             // where it runs. Return it home with the same "no" shake.
             settle(commit: false, deniedRowID: drag.sessionID)
             return
+        }
+        // A nested sub-agent lifted out of its creator and released over the
+        // list un-nests (a persisted display choice; access is untouched),
+        // then lands like any other row below.
+        if store.subagentNesting.parentByChild[drag.sessionID] != nil {
+            let content = view.convert(lastWindowLocation, from: nil)
+            if Self.releaseUnnestsSubagent(
+                releaseX: content.x,
+                listWidth: view.bounds.width
+            ) {
+                store.unnestSubagent(drag.sessionID)
+            }
         }
         if let insertion = hoveredInsertion {
             releaseDraggedPaneToSidebar(store: store)
