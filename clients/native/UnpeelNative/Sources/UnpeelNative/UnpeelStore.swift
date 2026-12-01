@@ -1212,6 +1212,7 @@ final class UnpeelStore: ObservableObject {
     private var scanEntryCache: [String: SessionEntry] = [:]
     private var scanEntryCacheTitleOverrides: [String: String]?
     private var scanEntryCacheOverrideStamps: [String: FileStamp] = [:]
+    private var scanEntryCacheIconStamps: [String: FileStamp] = [:]
     private var appStateCache: (stamp: FileStamp, file: AppStateFile?)?
     /// The scoped local workspace's `app-state.json`, read for its Agent
     /// access grants (that home's MCP host reads them from there).
@@ -1356,6 +1357,27 @@ final class UnpeelStore: ObservableObject {
     /// project-override.json marker decode cache, same (mtime, size) gating
     /// as the title marker — rescan consults it for every session.
     private var projectOverrideCache: [String: (stamp: FileStamp, id: String?)] = [:]
+
+    /// icon.json decode cache, same (mtime, size) gating as the title marker.
+    /// The disk scan reads it so the startup seed already shows each
+    /// Session's real icon (no fallback-then-swap flash on connect).
+    private var iconMarkerCache: [String: (stamp: FileStamp, icon: String?)] = [:]
+
+    private func iconMarkerValue(sessionID: String, dirPath: String) -> String? {
+        let path = dirPath + "/icon.json"
+        guard let stamp = Self.statFile(path) else {
+            iconMarkerCache[sessionID] = nil
+            return nil
+        }
+        if let cached = iconMarkerCache[sessionID], cached.stamp == stamp {
+            return cached.icon
+        }
+        let icon = FileManager.default.contents(atPath: path)
+            .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            .flatMap { $0["icon"] as? String }
+        iconMarkerCache[sessionID] = (stamp, icon)
+        return icon
+    }
 
     private func projectOverrideValue(sessionID: String, dirPath: String) -> String? {
         let path = dirPath + "/" + SharedMarker.projectOverride.rawValue
@@ -3692,6 +3714,8 @@ final class UnpeelStore: ObservableObject {
     /// remain only as migration/write-failure fallbacks for older builds.
     enum SharedMarker: String {
         case title = "title.json"
+        /// Session icon (SESSION-ICONS-1): `{"icon": "<name>", "updated_at": ms}`.
+        case icon = "icon.json"
         case read = "read.json"
         /// Hook-captured provider conversation metadata — see
         /// unpeel-core session_ops::set_provider_session for the merge and
@@ -6030,6 +6054,12 @@ final class UnpeelStore: ObservableObject {
     }
 
     private func performRescan(snapshot: ScanDiskSnapshot) {
+        #if DEBUG
+        // Pinned test sessions exist only in memory: a disk pass would prune
+        // their unread/activity state as "gone" (the tree rebuild is already
+        // skipped in rebuildTree).
+        if sessionsPinnedForTesting { return }
+        #endif
         // A collection can start before the first Host bootstrap and finish
         // after it. Check again on apply so that in-flight fallback work can
         // never overwrite the authoritative projection.
@@ -6500,6 +6530,7 @@ final class UnpeelStore: ObservableObject {
                    == snapshot.resumableStateDirs.contains(dirName),
                snapshot.projectOverrideStamps[dirName]
                    == scanEntryCacheOverrideStamps[dirName],
+               snapshot.iconStamps[dirName] == scanEntryCacheIconStamps[dirName],
                let cachedEntry = scanEntryCache[dirName],
                cachedEntry.status == .exited {
                 seen.insert(cachedEntry.id)
@@ -6810,6 +6841,7 @@ final class UnpeelStore: ObservableObject {
                 worktreePath: info.worktreePath,
                 worktreeBranch: info.worktreeBranch,
                 spawnedBy: info.spawnedBy,
+                icon: iconMarkerValue(sessionID: info.id, dirPath: dirPath),
                 role: info.role,
                 task: info.task,
                 providerTranscriptPath: manifest.providerTranscriptPath,
@@ -6833,6 +6865,7 @@ final class UnpeelStore: ObservableObject {
         }
         scanEntryCacheTitleOverrides = loadedTitleOverrides
         scanEntryCacheOverrideStamps = snapshot.projectOverrideStamps
+        scanEntryCacheIconStamps = snapshot.iconStamps
 
         for id in seen {
             pendingSessions.removeValue(forKey: id)
@@ -7062,6 +7095,7 @@ final class UnpeelStore: ObservableObject {
         for p in projects { projIndex[p.id] = p }
 
         sessionsByID = index
+        settlePendingSessionIcons(with: sessionsByID)
         if projIndex != projectsByID {
             projectsByID = projIndex
         }
@@ -9249,6 +9283,65 @@ final class UnpeelStore: ObservableObject {
         }
         announceStateChange("session-markers")
         rescan()
+    }
+
+    // MARK: - Session icons (SESSION-ICONS-1)
+
+    /// Icons the user just picked, shown until the Host's snapshot (or the
+    /// local rescan) publishes them, so a pick never flashes the old icon.
+    @Published private(set) var pendingSessionIcons: [String: UnpeelSessionIcon] = [:]
+
+    /// The icon a row draws: a pending pick, else the published/stored one,
+    /// else the stable id fallback.
+    func displayedSessionIcon(for session: SessionEntry) -> UnpeelSessionIcon {
+        pendingSessionIcons[session.id] ?? session.sessionIcon
+    }
+
+    /// Whether this scope can change the Session's icon: every Host that
+    /// advertises `session.icon.set`, and the local shared-marker path.
+    func canChangeSessionIcon(_ sessionID: String) -> Bool {
+        guard routesSessionVerbThroughHost(sessionID) else { return true }
+        return remoteHostRuntime.supportsHostOperation(RemoteHostRuntime.HostOperation.iconSet)
+    }
+
+    /// Change a Session's icon for every Controller: through the Host verb
+    /// when the scope is Host-served, else the shared `icon.json` marker the
+    /// Host reads (same contract as `title.json`).
+    func setSessionIcon(_ sessionID: String, icon: UnpeelSessionIcon) {
+        let previous = pendingSessionIcons[sessionID]
+        pendingSessionIcons[sessionID] = icon
+        SessionIconLog.log.info(
+            "change icon \(sessionID, privacy: .public) → \(icon.rawValue, privacy: .public)"
+        )
+        if routesSessionVerbThroughHost(sessionID) {
+            performRemoteVerb("Couldn't change the session icon", onFailure: { [weak self] in
+                self?.pendingSessionIcons[sessionID] = previous
+            }) { runtime in
+                try await runtime.setSessionIcon(sessionID, icon: icon.rawValue)
+            }
+            return
+        }
+        let wrote = Self.writeSharedMarker(
+            sessionID,
+            .icon,
+            ["icon": icon.rawValue, "updated_at": UInt64(Date().timeIntervalSince1970 * 1000)]
+        )
+        guard wrote else {
+            pendingSessionIcons[sessionID] = previous
+            return
+        }
+        announceStateChange("session-markers")
+        rescan()
+    }
+
+    /// Drop pending picks the published state has caught up with.
+    func settlePendingSessionIcons(with sessions: [String: SessionEntry]) {
+        guard !pendingSessionIcons.isEmpty else { return }
+        let settled = pendingSessionIcons.filter { id, icon in
+            sessions[id].map { $0.icon == icon.rawValue } ?? true
+        }
+        guard !settled.isEmpty else { return }
+        for id in settled.keys { pendingSessionIcons.removeValue(forKey: id) }
     }
 
     // MARK: - Remove session (kill_session, pty_manager.rs:1701-1753)
@@ -16678,12 +16771,17 @@ extension UnpeelStore {
     func setSessionsForTesting(
         projects: [Project],
         sessions: [SessionEntry],
-        selectedSessionID: String?
+        selectedSessionID: String?,
+        unreadSessionIDs unread: Set<String>? = nil
     ) {
         sessionsPinnedForTesting = true
         applyingPinnedSessions = true
         _ = rebuildTree(projects: projects, sessions: sessions)
         applyingPinnedSessions = false
+        if let unread {
+            unreadSessionIDs = unread
+            invalidateSidebarLists()
+        }
         self.selectedSessionID = selectedSessionID
     }
     #endif
@@ -17049,6 +17147,7 @@ extension UnpeelStore {
         }
         if projectedSessions != remoteSessionsByID {
             remoteSessionsByID = projectedSessions
+            settlePendingSessionIcons(with: remoteSessionsByID)
         }
         // Remote App rows color through the same command-keyed table as
         // local ones; their tints came resolved over the wire.
@@ -17289,6 +17388,7 @@ extension UnpeelStore {
         entry.worktreeBranch = summary.worktreeBranch
         entry.cwd = summary.cwd
         entry.spawnedBy = summary.spawnedBy
+        entry.icon = summary.icon
         entry.backgroundAgents = summary.backgroundAgents.isEmpty ? nil : summary.backgroundAgents
         return entry
     }
@@ -17703,6 +17803,8 @@ struct ScanDiskSnapshot {
     /// dirName → project-override.json stamp (absent = no marker). Entry
     /// reuse requires the override marker to be unchanged too.
     fileprivate var projectOverrideStamps: [String: UnpeelStore.FileStamp] = [:]
+    /// dirName → icon.json stamp; same reuse rule as the override marker.
+    fileprivate var iconStamps: [String: UnpeelStore.FileStamp] = [:]
 }
 
 /// Owns the manifest decode cache and produces `ScanDiskSnapshot`s. Safe to
@@ -17789,6 +17891,9 @@ final class ScanSnapshotCollector: @unchecked Sendable {
                 dirPath + "/project-override.json"
             ) {
                 snapshot.projectOverrideStamps[dirName] = overrideStamp
+            }
+            if let iconStamp = UnpeelStore.statFile(dirPath + "/icon.json") {
+                snapshot.iconStamps[dirName] = iconStamp
             }
         }
         return snapshot

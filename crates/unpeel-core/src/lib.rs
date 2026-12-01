@@ -143,6 +143,8 @@ pub mod runtime_observer;
 pub mod session_artifacts;
 #[cfg(feature = "native-host")]
 pub mod session_host;
+#[cfg(feature = "controller-core")]
+pub mod session_icon;
 #[cfg(feature = "native-host")]
 pub mod session_input;
 #[cfg(feature = "native-host")]

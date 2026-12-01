@@ -178,10 +178,13 @@ final class ShimmerGradientLayerView: NSView {
 /// being busy, which removes the animation.
 struct BrailleSpinner: View {
     let color: Color
+    /// Drawn at 16 points and scaled to fit, so the session-icon badge can
+    /// carry the same animation at a smaller size.
+    var size: CGFloat = 16
 
     var body: some View {
         SpinnerLayerRepresentable(color: NSColor(color))
-            .frame(width: 16, height: 16)
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }

@@ -2320,32 +2320,62 @@ private struct MacStyleSessionRow: View {
         .onTapGesture(perform: onSelect)
     }
 
-    // All status indicators share this one leading column so they line up
-    // vertically across rows: blocked/MCP-approval → attention dot, working
-    // → spinner, settled-unread → the blue "unread" dot. Precedence:
-    // attention > work > unread, matching the desktop MCP overlay.
-    @ViewBuilder
-    private var leadingSlot: some View {
-        if session.status == .running
-            && (needsAttention || session.activity == .blocked) {
-            Circle()
-                .fill(IOSSidebarTheme.attention)
-                .frame(width: 6, height: 6)
-                .background(
-                    Circle()
-                        .fill(IOSSidebarTheme.attention.opacity(0.20))
-                        .frame(width: 14, height: 14)
-                )
-        } else if session.status == .running && session.activity == .working {
-            TitlebarBrailleSpinner(color: IOSSidebarTheme.toolSpinnerColor(for: session))
-                .scaleEffect(0.82)
-        } else if session.unread {
-            Circle()
-                .fill(IOSSidebarTheme.unread)
-                .frame(width: 7, height: 7)
-        } else {
-            Color.clear
+    // The session's icon fills the leading column; every status indicator
+    // rides on top of it as a corner badge, so they still line up vertically
+    // across rows: blocked/MCP-approval → attention dot, working → spinner,
+    // settled-unread → the blue "unread" dot. Precedence: attention > work >
+    // unread, matching the desktop. The badge punches a hole out of the icon
+    // so it reads on the selection chip too (desktop parity).
+    private enum Badge: Equatable { case attention, working, unread }
+
+    private var badge: Badge? {
+        if session.status == .running && (needsAttention || session.activity == .blocked) {
+            return .attention
         }
+        if session.status == .running && session.activity == .working { return .working }
+        if session.unread { return .unread }
+        return nil
+    }
+
+    private static let badgeCenter = CGPoint(x: 14, y: 14)
+    private static let cutout: CGFloat = 12
+
+    private var leadingSlot: some View {
+        ZStack(alignment: .topLeading) {
+            SharedSessionIconView(icon: session.resolvedIcon, size: 15)
+                .foregroundStyle(IOSSidebarTheme.foreground.opacity(selected ? 0.92 : 0.66))
+                .frame(width: 18, height: 18)
+                .mask {
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().frame(width: 18, height: 18)
+                        if badge != nil {
+                            Circle()
+                                .frame(width: Self.cutout, height: Self.cutout)
+                                .position(Self.badgeCenter)
+                                .blendMode(.destinationOut)
+                        }
+                    }
+                    .frame(width: 18, height: 18)
+                    .compositingGroup()
+                }
+            Group {
+                switch badge {
+                case .attention:
+                    Circle().fill(IOSSidebarTheme.attention).frame(width: 8, height: 8)
+                case .working:
+                    TitlebarBrailleSpinner(color: IOSSidebarTheme.toolSpinnerColor(for: session))
+                        .scaleEffect(0.6)
+                case .unread:
+                    Circle().fill(IOSSidebarTheme.unread).frame(width: 8, height: 8)
+                case nil:
+                    Color.clear
+                }
+            }
+            .frame(width: Self.cutout, height: Self.cutout)
+            .position(Self.badgeCenter)
+        }
+        .frame(width: 18, height: 18)
+        .accessibilityHidden(true)
     }
 
     private func meta(at date: Date) -> String {

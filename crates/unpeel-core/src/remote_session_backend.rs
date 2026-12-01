@@ -60,6 +60,7 @@ const APPROVAL_ANSWER_CAPABILITY: &str = "approval.answer";
 const TITLE_SET_CAPABILITY: &str = "session.title.set";
 const PIN_SET_CAPABILITY: &str = "session.pin.set";
 const NOTIFY_WHEN_DONE_CAPABILITY: &str = "session.notify_when_done.set";
+const ICON_SET_CAPABILITY: &str = "session.icon.set";
 const PROJECT_SET_CAPABILITY: &str = "session.project.set";
 const STOP_CAPABILITY: &str = "session.stop";
 const REMOVE_CAPABILITY: &str = "session.remove";
@@ -399,6 +400,12 @@ pub struct RemoteSessionSummary {
     /// subagents). Display-only; never Sessions. Additive.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background_agents: Vec<RemoteBackgroundAgent>,
+    /// Session icon name from the Host's curated set (`session_icon`).
+    /// Additive; older Hosts omit it and Controllers use the id fallback.
+    /// Kept verbatim (even an unknown name) so a newer Host's icon survives
+    /// this hop; Controllers resolve it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// One in-process child agent of a Session (see `background_agents`).
@@ -1040,6 +1047,13 @@ struct SessionPinnedWire<'a> {
     #[serde(rename = "sessionID")]
     session_id: &'a str,
     pinned: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct SessionIconWire<'a> {
+    #[serde(rename = "sessionID")]
+    session_id: &'a str,
+    icon: &'a str,
 }
 
 #[derive(Debug, Serialize)]
@@ -2046,6 +2060,37 @@ impl RemoteSessionBackend {
             &effect_turn,
             OPERATION,
             PIN_SET_CAPABILITY,
+            SESSION_ORGANIZATION_PATH,
+            body,
+        )
+    }
+
+    /// Change a Session's icon on its Host (`session.icon.set`). The name
+    /// must be in the curated set; it is checked here before any effect so a
+    /// bad name never reaches the wire.
+    pub fn set_session_icon(
+        &self,
+        session_id: &str,
+        icon: &str,
+    ) -> Result<RemoteEffectReceipt, RemoteEffectFailure> {
+        const OPERATION: &str = "session icon";
+        let effect_turn = self.inner.begin_effect();
+        effect_preflight(OPERATION, || {
+            validate_session_id(session_id)?;
+            if crate::session_icon::is_session_icon(icon) {
+                Ok(())
+            } else {
+                Err(RemoteSessionBackendError::InvalidEffectInput {
+                    operation: OPERATION,
+                    message: format!("unknown session icon {icon:?}"),
+                })
+            }
+        })?;
+        let body = encode_effect_body(OPERATION, &SessionIconWire { session_id, icon })?;
+        self.inner.perform_effect(
+            &effect_turn,
+            OPERATION,
+            ICON_SET_CAPABILITY,
             SESSION_ORGANIZATION_PATH,
             body,
         )
@@ -4970,6 +5015,43 @@ mod tests {
         assert_eq!(wire["backgroundAgents"][0]["agentType"], "Explore");
         assert_eq!(wire["backgroundAgents"][1]["startedAtUnixMs"], 5678);
         assert!(wire["backgroundAgents"][1].get("agentType").is_none());
+    }
+
+    #[test]
+    fn bootstrap_preserves_the_session_icon_for_native_controllers() {
+        let connection = ScriptedConnection::new();
+        let generation = connection.generation(1);
+        let mut body = bootstrap_json(
+            Some("host-1"),
+            HOST_PROTOCOL_MAJOR,
+            Some(&[BOOTSTRAP_CAPABILITY]),
+        );
+        // A name this build may not know must still reach Swift verbatim.
+        body["sessions"][0]["icon"] = "spaceship".into();
+        add_bootstrap(&connection, generation, body);
+        let snapshot = RemoteSessionBackend::new(connection)
+            .bootstrap()
+            .expect("bootstrap decodes");
+        let session = &snapshot.snapshot.sessions[0];
+        assert_eq!(session.icon.as_deref(), Some("spaceship"));
+        assert_eq!(serde_json::to_value(session).unwrap()["icon"], "spaceship");
+    }
+
+    #[test]
+    fn set_session_icon_refuses_names_outside_the_set_before_the_wire() {
+        let connection = ScriptedConnection::new();
+        let generation = connection.generation(1);
+        add_bootstrap(
+            &connection,
+            generation,
+            bootstrap_json(Some("host-1"), HOST_PROTOCOL_MAJOR, Some(&[BOOTSTRAP_CAPABILITY, ICON_SET_CAPABILITY])),
+        );
+        let backend = RemoteSessionBackend::new(connection);
+        backend.bootstrap().expect("bootstrap decodes");
+        let failure = backend
+            .set_session_icon("s1", "spaceship")
+            .expect_err("unknown icon is refused");
+        assert_eq!(failure.kind(), RemoteEffectFailureKind::NotApplied);
     }
 
     #[test]

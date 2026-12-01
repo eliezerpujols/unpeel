@@ -1089,4 +1089,28 @@ final class RemoteControlProtocolTests: XCTestCase {
             []
         )
     }
+
+    /// SESSION-ICONS-1: the Host's `icon` round-trips verbatim; unknown,
+    /// absent and malformed names all resolve to the id fallback.
+    func testSessionSummaryCarriesTheSessionIcon() throws {
+        func decode(_ extra: String) throws -> RemoteSessionSummary {
+            try JSONDecoder().decode(RemoteSessionSummary.self, from: Data("""
+            {"id":"s-1","projectID":"p","title":"t","command":"c","createdAtUnixMs":1,
+             "status":"running","activity":"idle"\(extra)}
+            """.utf8))
+        }
+        let rocket = try decode(#","icon":"rocket""#)
+        XCTAssertEqual(rocket.icon, "rocket")
+        XCTAssertEqual(rocket.resolvedIcon, .rocket)
+        let again = try JSONDecoder().decode(
+            RemoteSessionSummary.self, from: JSONEncoder().encode(rocket)
+        )
+        XCTAssertEqual(again.icon, "rocket")
+
+        let future = try decode(#","icon":"spaceship""#)
+        XCTAssertEqual(future.icon, "spaceship", "kept verbatim for re-encoding")
+        XCTAssertEqual(future.resolvedIcon, .crown, "unknown → id fallback")
+        XCTAssertEqual(try decode("").resolvedIcon, .crown, "older Host → id fallback")
+        XCTAssertEqual(try decode(#","icon":7"#).resolvedIcon, .crown, "malformed → fallback")
+    }
 }

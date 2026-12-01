@@ -192,6 +192,7 @@ mod tests {
             id: id.into(),
             host_started_at: None,
             spawned_by: None,
+            icon: None,
             background_agents: Vec::new(),
             project_id: "project".into(),
             label: id.into(),

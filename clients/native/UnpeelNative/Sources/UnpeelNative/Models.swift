@@ -1235,6 +1235,9 @@ struct SessionEntry: Codable, Identifiable, Hashable, Sendable {
     var worktreePath: String?
     var worktreeBranch: String?
     var spawnedBy: String? = nil
+    /// Session icon name as published by the Host (`icon`) or stored in the
+    /// shared `icon.json` marker; verbatim. Draw `sessionIcon`.
+    var icon: String? = nil
     var role: String? = nil
     var task: String? = nil
     var providerTranscriptPath: String? = nil
@@ -1266,6 +1269,12 @@ struct SessionEntry: Codable, Identifiable, Hashable, Sendable {
     var isLive: Bool { status != .exited }
 
     /// Running in-process children (empty once the Session stopped).
+    /// The icon drawn in the row's status slot: the stored one when known,
+    /// else the Host's stable id fallback (SESSION-ICONS-1).
+    var sessionIcon: UnpeelSessionIcon {
+        UnpeelSessionIcon.resolve(icon, sessionID: id)
+    }
+
     var inProcessAgents: [RemoteBackgroundAgent] {
         isLive ? (backgroundAgents ?? []) : []
     }

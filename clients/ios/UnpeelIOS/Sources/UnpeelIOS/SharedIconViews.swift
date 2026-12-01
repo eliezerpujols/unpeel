@@ -33,6 +33,22 @@ struct SharedChromeIconView: View {
     }
 }
 
+/// A session's icon (SESSION-ICONS-1), white template art tinted by the
+/// caller's foreground style.
+struct SharedSessionIconView: View {
+    let icon: UnpeelSessionIcon
+    var size: CGFloat = 15
+
+    var body: some View {
+        SharedSVGIconView(
+            svg: icon.svgSource,
+            fallbackSystemName: "circle",
+            size: size,
+            isTemplate: true
+        )
+    }
+}
+
 struct SharedToolIconView: View {
     let icon: UnpeelToolIcon
     var size: CGFloat = 16

@@ -3,6 +3,13 @@ is the complete phone-facing Host."""
 
 import sys, os, base64, hashlib, json, time, urllib.parse
 
+# The Host's curated session icon set, read from the doc its tests pin.
+_MAPPING = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "../../../../docs/agents/clients/hugeicons-mapping.md")
+with open(_MAPPING) as _mapping_file:
+    SESSION_ICONS = [line.split("`")[1].split(".", 1)[1]
+                     for line in _mapping_file if line.startswith("| `SessionIcon.")]
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import (  # noqa: E402
     host_certificate_pin,
@@ -345,6 +352,18 @@ def body(case):
         and set(home.manifests()).difference(create_before) == {created_id},
         str((unknown_project_status, unknown_preset_status)),
     )
+    # SESSION-ICONS-1: the Host picks the new Session's icon from the curated
+    # set at create, stores it beside the manifest, and publishes it.
+    created_icon = (home.read_marker(created_id, "icon.json") or {}).get("icon")
+    _, boot_with_icon = mobile_request(port, "/mobile/bootstrap", token)
+    published_icon = next(
+        (item.get("icon") for item in boot_with_icon.get("sessions", [])
+         if item.get("id") == created_id), None)
+    case.check(
+        "create picks a Host-side icon from the curated set and publishes it",
+        created_icon in SESSION_ICONS and published_icon == created_icon,
+        str((created_icon, published_icon)),
+    )
     # A sidebar group is a folder record carrying its parent's path: creating
     # inside it is ordinary (0.4.3). The Session files under the group and
     # runs in the parent directory.
@@ -564,6 +583,38 @@ def body(case):
             unknown_empty_status,
             unknown_notify_status,
         )),
+    )
+    # A fixture predates icons: no marker, so the stable id fallback.
+    def published_org_icon():
+        _, current = mobile_request(port, "/mobile/bootstrap", token)
+        return next(
+            (row.get("icon") for row in current.get("sessions", [])
+             if row.get("id") == "fixture-org"), None)
+
+    fallback_icon = published_org_icon()
+    case.check(
+        "a Session without an icon marker publishes its id fallback, unwritten",
+        fallback_icon in SESSION_ICONS
+        and home.read_marker("fixture-org", "icon.json") is None,
+        str(fallback_icon),
+    )
+    chosen_icon = next(name for name in SESSION_ICONS if name != fallback_icon)
+    icon_status, _ = mobile_request(
+        port, "/mobile/session-organization", token, method="POST",
+        body={"sessionID": "fixture-org", "icon": chosen_icon},
+    )
+    bad_icon_status, _ = mobile_request(
+        port, "/mobile/session-organization", token, method="POST",
+        body={"sessionID": "fixture-org", "icon": "spaceship", "title": "must not apply"},
+    )
+    case.check(
+        "the organization verb changes the icon and refuses names outside the set",
+        icon_status == 200
+        and bool(driver.wait_for(lambda: published_org_icon() == chosen_icon, timeout=10))
+        and (home.read_marker("fixture-org", "icon.json") or {}).get("icon") == chosen_icon
+        and bad_icon_status == 400
+        and (home.read_marker("fixture-org", "title.json") or {}).get("title") == organized_title,
+        str((icon_status, bad_icon_status, published_org_icon())),
     )
     unpin_status, _ = mobile_request(
         port, "/mobile/session-organization", token, method="POST",

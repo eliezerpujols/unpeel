@@ -179,6 +179,9 @@ protocol NativeRemoteBackendProtocol: Sendable {
         -> NativeRemoteEffectReceipt
     func setSessionNotifyWhenDone(sessionID: String, enabled: Bool) async throws
         -> NativeRemoteEffectReceipt
+    /// Change the Session's icon (`session.icon.set`).
+    func setSessionIcon(sessionID: String, icon: String) async throws
+        -> NativeRemoteEffectReceipt
     func answerApproval(id: String, approved: Bool, remember: Bool) async throws
         -> NativeRemoteEffectReceipt
     /// File the Session under another project/group (`session.project.set`).
@@ -291,6 +294,19 @@ extension NativeRemoteBackendProtocol {
             message: "Opening Apps is unavailable on this backend.",
             kind: "notApplied",
             operation: "App open"
+        )
+    }
+
+    /// Default for backends without session icon support.
+    func setSessionIcon(
+        sessionID: String, icon: String
+    ) async throws -> NativeRemoteEffectReceipt {
+        throw NativeRemoteBackendError(
+            result: Int32(UNPEEL_NATIVE_BRIDGE_ERROR_REMOTE),
+            code: "session_icon_unavailable",
+            message: "Changing the session icon is unavailable on this backend.",
+            kind: "notApplied",
+            operation: "session icon"
         )
     }
 
@@ -1111,6 +1127,39 @@ final class NativeRemoteBackend: @unchecked Sendable {
                 pointer: outputPointer,
                 length: outputLength,
                 operation: "session title"
+            )
+        }
+    }
+
+    func setSessionIcon(
+        sessionID: String,
+        icon: String
+    ) async throws -> NativeRemoteEffectReceipt {
+        let handle = try currentIdentityValidatedHandle()
+        let session = Data(sessionID.utf8)
+        let iconData = Data(icon.utf8)
+        return try await Self.runBlocking(priority: .userInitiated) {
+            try Task.checkCancellation()
+            var outputPointer: UnsafeMutablePointer<UInt8>?
+            var outputLength = 0
+            let result = session.withUnsafeBytes { sessionBytes in
+                iconData.withUnsafeBytes { iconBytes in
+                    unpeel_native_bridge_remote_session_icon_set(
+                        handle,
+                        sessionBytes.bindMemory(to: UInt8.self).baseAddress,
+                        sessionBytes.count,
+                        iconBytes.bindMemory(to: UInt8.self).baseAddress,
+                        iconBytes.count,
+                        &outputPointer,
+                        &outputLength
+                    )
+                }
+            }
+            return try Self.decodeEffect(
+                result: result,
+                pointer: outputPointer,
+                length: outputLength,
+                operation: "session icon"
             )
         }
     }

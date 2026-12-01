@@ -173,6 +173,9 @@ pub struct SessionRow {
     /// In-process child agents still reporting work (Claude Task-tool
     /// subagents, from `background-hooks/<generation>/`). Display-only.
     pub background_agents: Vec<crate::activity::BackgroundAgentSummary>,
+    /// Stored `icon.json` name, verbatim. The summary resolves it against the
+    /// curated set (unknown or absent → the stable id fallback).
+    pub icon: Option<String>,
 }
 
 impl SessionRow {
@@ -823,6 +826,7 @@ pub fn scan_sidebar(
                 id: manifest.session.id.clone(),
                 host_started_at: manifest.pid_started_at,
                 spawned_by: manifest.session.spawned_by.clone(),
+                icon: unpeel_core::session_ops::icon_marker(&manifest.session.id),
                 background_agents: if running {
                     engine.background_agents(&manifest.session.id)
                 } else {
@@ -1344,6 +1348,7 @@ pub fn model_from_bridge(
             rows.push(SessionRow {
                 host_started_at: None,
                 spawned_by: None,
+                icon: unpeel_core::session_ops::icon_marker(&id),
                 background_agents: Vec::new(),
                 id: id.clone(),
                 project_id: project_id.to_string(),
@@ -1910,6 +1915,12 @@ pub fn mobile_snapshot(
             // `backgroundAgents` lists the in-process children still
             // reporting work. Both are additive and omitted when empty;
             // Controllers nest rows with them and never derive access.
+            // Session icon: always present from this Host, one name from
+            // the curated set (`unpeel_core::session_icon`).
+            obj.insert(
+                "icon".into(),
+                unpeel_core::session_icon::resolve_icon(&row.id, row.icon.as_deref()).into(),
+            );
             if let Some(creator) = row.spawned_by.as_deref() {
                 obj.insert("spawnedBy".into(), creator.into());
             }
@@ -2339,6 +2350,7 @@ mod tests {
         SessionRow {
             host_started_at: None,
             spawned_by: None,
+            icon: None,
             background_agents: Vec::new(),
             id: format!("__recent_test_{id}"),
             project_id: "__recent_test_project".into(),
@@ -2880,6 +2892,7 @@ mod tests {
             id: "s1".into(),
             host_started_at: None,
             spawned_by: None,
+            icon: None,
             background_agents: Vec::new(),
             project_id: "p2".into(),
             label: "Session".into(),
@@ -2938,6 +2951,7 @@ mod tests {
             id: "blank-shell".into(),
             host_started_at: None,
             spawned_by: None,
+            icon: None,
             background_agents: Vec::new(),
             project_id: "project".into(),
             label: "Terminal".into(),
@@ -3022,12 +3036,57 @@ mod tests {
         assert_eq!(reencoded["backgroundAgents"], summary["backgroundAgents"]);
     }
 
+    /// SESSION-ICONS-1: every worker summary carries a resolved `icon`
+    /// (stored name, else the id fallback for unknown or absent markers) and
+    /// the typed bridge summary keeps it.
+    #[test]
+    fn session_icon_survives_the_worker_summary_and_the_typed_bridge_hop() {
+        // Exact ids: the fallback hashes them (vectors shared with Swift).
+        let row = |id: &str, icon: Option<&str>, at: u64| {
+            let mut row = recent_test_row(id, Status::Idle, true, at, false);
+            row.id = id.into();
+            row.icon = icon.map(str::to_owned);
+            row
+        };
+        let chosen = row("s-chosen", Some("lighthouse"), 3);
+        let unknown = row("s-1", Some("spaceship"), 2);
+        let legacy = row("7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13", None, 1);
+        let model = SidebarModel {
+            rows: vec![chosen, unknown, legacy],
+            items: vec![SidebarItem::Session(0), SidebarItem::Session(1), SidebarItem::Session(2)],
+            expired: Vec::new(),
+        };
+        let snapshot = mobile_snapshot(&model, None, &std::collections::HashSet::new(), None);
+        let by_id = |id: &str| {
+            snapshot.bootstrap["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == id)
+                .cloned()
+                .unwrap_or_else(|| panic!("{id} published"))
+        };
+        assert_eq!(by_id("s-chosen")["icon"], "lighthouse");
+        assert_eq!(by_id("s-1")["icon"], "crown", "unknown name → id fallback");
+        assert_eq!(
+            by_id("7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13")["icon"],
+            "umbrella",
+            "no marker → id fallback"
+        );
+
+        let typed: unpeel_core::remote_session_backend::RemoteSessionSummary =
+            serde_json::from_value(by_id("s-chosen")).expect("typed summary decodes");
+        assert_eq!(typed.icon.as_deref(), Some("lighthouse"));
+        assert_eq!(serde_json::to_value(&typed).unwrap()["icon"], "lighthouse");
+    }
+
     #[test]
     fn app_session_wire_metadata_carries_resolved_identity_and_tint() {
         let row = SessionRow {
             id: "design".into(),
             host_started_at: None,
             spawned_by: None,
+            icon: None,
             background_agents: Vec::new(),
             project_id: "project".into(),
             label: "Design".into(),

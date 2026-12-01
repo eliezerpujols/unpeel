@@ -3466,6 +3466,7 @@ final class RemoteHostRuntime: ObservableObject {
             // the parent's nested rows.
             && lhs.spawnedBy == rhs.spawnedBy
             && lhs.backgroundAgents == rhs.backgroundAgents
+            && lhs.icon == rhs.icon
             && lhs.notifyWhenDone == rhs.notifyWhenDone
             && lhs.notifyWhenDoneConfigured == rhs.notifyWhenDoneConfigured
             && lhs.completionNotificationAtUnixMs == rhs.completionNotificationAtUnixMs
@@ -3504,6 +3505,7 @@ extension RemoteHostRuntime {
     enum HostOperation {
         static let write = "session.input.write"
         static let titleSet = "session.title.set"
+        static let iconSet = "session.icon.set"
         static let pinSet = "session.pin.set"
         static let stop = "session.stop"
         static let attentionClear = "session.attention.clear"
@@ -3629,6 +3631,15 @@ extension RemoteHostRuntime {
             operation: pinned ? "pin" : "unpin"
         ) { backend in
             _ = try await backend.setSessionPinned(sessionID: sessionID, pinned: pinned)
+        }
+    }
+
+    func setSessionIcon(_ sessionID: String, icon: String) async throws {
+        try await performOrganizationVerb(
+            capability: HostOperation.iconSet,
+            operation: "change icon"
+        ) { backend in
+            _ = try await backend.setSessionIcon(sessionID: sessionID, icon: icon)
         }
     }
 
