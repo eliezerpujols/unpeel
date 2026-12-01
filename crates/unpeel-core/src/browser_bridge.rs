@@ -232,7 +232,18 @@ pub struct OpenSession {
     pub last_active: SystemTime,
 }
 
-fn title_for(manifest: &HostedSessionManifest) -> String {
+/// The name the sidebar shows: the shared rename marker (`title.json`, which
+/// the Mac app also migrates its older renames into) wins over the manifest
+/// label, like the Host's session summary.
+fn title_for(manifest: &HostedSessionManifest, session_dir: &Path) -> String {
+    let renamed = std::fs::read(session_dir.join("title.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .and_then(|v| v.get("title")?.as_str().map(|t| t.trim().to_owned()))
+        .filter(|t| !t.is_empty());
+    if let Some(title) = renamed {
+        return title;
+    }
     let label = manifest.session.label.trim();
     if !label.is_empty() {
         return label.to_owned();
@@ -296,7 +307,7 @@ fn open_sessions_at(
         sessions.push(OpenSession {
             color,
             id: manifest.session.id.clone(),
-            title: title_for(&manifest),
+            title: title_for(&manifest, &entry.path()),
             project: projects
                 .iter()
                 .find(|p| p.id == manifest.session.project_id)
@@ -505,6 +516,26 @@ mod tests {
         assert!(!token_matches("abc", "abd"));
         assert!(!token_matches("abc", "ab"));
         assert!(!token_matches("abc", ""));
+    }
+
+    #[test]
+    fn title_prefers_the_shared_rename_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest: HostedSessionManifest = serde_json::from_value(json!({
+            "session": {"id": "s1", "project_id": "p", "label": "claude",
+                        "custom_title": false, "command": "claude", "created_at": 1},
+            "cwd": "/tmp", "state": "running"
+        }))
+        .unwrap();
+        assert_eq!(title_for(&manifest, dir.path()), "claude");
+        std::fs::write(dir.path().join("title.json"), br#"{"title":"   "}"#).unwrap();
+        assert_eq!(title_for(&manifest, dir.path()), "claude");
+        std::fs::write(
+            dir.path().join("title.json"),
+            br#"{"title":"Release notes","updated_at":1}"#,
+        )
+        .unwrap();
+        assert_eq!(title_for(&manifest, dir.path()), "Release notes");
     }
 
     #[test]
