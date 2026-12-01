@@ -16785,6 +16785,19 @@ extension UnpeelStore {
         availablePresets = PluginPresetFilter().visiblePresets(presets)
     }
 
+    /// Tests and offscreen previews only: a project's sort mode (date modes
+    /// show each row's age) without writing app-state.json.
+    func setSessionSortModeForTesting(_ mode: SessionSortMode, for projectID: String) {
+        sessionSortModes[projectID] = mode
+        invalidateSidebarLists()
+    }
+
+    /// Tests and offscreen previews only: show the held-⌘ shortcut hints.
+    func setCommandHintsVisibleForTesting(_ visible: Bool) {
+        commandHintsVisible = visible
+        invalidateSidebarLists()
+    }
+
     /// Tests and offscreen previews only: pin these Sessions in the sidebar
     /// without touching the shared pins file.
     func setPinnedSessionsForTesting(_ pins: [PinnedSidebarSession]) {

@@ -145,7 +145,7 @@ final class SidebarAlignmentTests: XCTestCase {
     private func render(
         _ store: UnpeelStore, size: NSSize, appearance: NSAppearance?, to path: String?
     ) throws -> [SidebarAlignmentAnchor: CGFloat] {
-        var anchors: [SidebarAlignmentAnchor: CGFloat] = [:]
+        var anchors: [SidebarAlignmentAnchor: CGRect] = [:]
         let view = ZStack {
             SidebarBackground()
             SidebarView(store: store, sessionDragController: SidebarSessionDragController())
@@ -178,6 +178,6 @@ final class SidebarAlignmentTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
         window.contentView = nil
         window.close()
-        return anchors
+        return anchors.mapValues(\.minX)
     }
 }

@@ -47,6 +47,16 @@ label column, so the sessions inside it start under that name. Sub-agents
 follow the same rule under their creator ([sub-agents](subagents.md)). Every
 level steps in by one icon slot plus its gap: 23pt on the Mac, 26pt on the
 phone. `SidebarAlignmentTests` measures the rendered rows at every depth.
+Rows also reserve no trailing space for content that isn't showing
+(SIDEBAR-SPACE-1). A title runs until the trailing content that is visible
+right now: the agent glyph, an age (date sorts), the held-⌘ hint, a status
+such as "reloading". It stops 6pt before an age or hint and 7pt before the
+glyph. Hover actions (Stop, Remove, Resume; a project's preset strip) lay
+over the row's trailing end, and the title fades out just before them, so
+hovering never moves or resizes anything. On hover the title's scroll stops
+before the buttons. The phone follows the same rule without hover.
+`SidebarSpaceTests` checks both: no reserved width, and identical frames
+while hovered.
 Folder rows render their names at full foreground contrast (top-level
 project names remain muted), default collapsed, show a `+` badge on hover,
 and surface busy shimmer / attention from folded sessions. (The now-removed TUI's

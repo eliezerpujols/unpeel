@@ -2251,7 +2251,8 @@ struct ProjectRowView: View {
 
     /// UNPEEL_DEBUG_HOVER_PROJECT=<name|id> forces this row's hover state
     /// and the expanded strip, so snapshots can photograph hover-only UI.
-    private static let debugHoverProject =
+    /// Tests may also set it in-process (offscreen hover renders).
+    nonisolated(unsafe) static var debugHoverProject =
         ProcessInfo.processInfo.environment["UNPEEL_DEBUG_HOVER_PROJECT"]
 
     private var debugHover: Bool {
@@ -2260,6 +2261,8 @@ struct ProjectRowView: View {
     }
 
     private var showsActions: Bool { hovering || debugHover }
+    /// The hover preset strip's width, so the name fades out before it.
+    @State private var actionsWidth: CGFloat = 0
     private var folderTint: Color { folderColor?.tint ?? Theme.mutedForeground }
 
     var body: some View {
@@ -2362,73 +2365,95 @@ struct ProjectRowView: View {
                 // the child-folder name onto the same text column as normal
                 // session labels beneath the parent project.
 
-            // .project-name: fg at 0.6; while shimmering the CSS sets
-            // opacity 1 and sweeps a 80%→100%→80% currentColor gradient
-            // across the glyphs (ProjectItem.svelte:2083-2102).
-            Group {
-                if showsBusyShimmer {
-                    ShimmerLabel(
-                        text: node.project.name,
-                        color: NSColor(Theme.foreground)
-                    )
-                } else {
-                    Text(node.project.name)
-                        .font(Theme.rowLabelFont)
-                        .foregroundStyle(
-                            isChildFolder ? Theme.foreground : Theme.foreground.opacity(0.6)
+            // Name, marks and the visible ⌃N hint. The hover preset strip
+            // lays over this region's trailing end instead of joining the
+            // layout, so hovering never squeezes the name (SIDEBAR-SPACE-1).
+            HStack(spacing: 7) {
+                // .project-name: fg at 0.6; while shimmering the CSS sets
+                // opacity 1 and sweeps a 80%→100%→80% currentColor gradient
+                // across the glyphs (ProjectItem.svelte:2083-2102).
+                Group {
+                    if showsBusyShimmer {
+                        ShimmerLabel(
+                            text: node.project.name,
+                            color: NSColor(Theme.foreground)
                         )
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    } else {
+                        Text(node.project.name)
+                            .font(Theme.rowLabelFont)
+                            .foregroundStyle(
+                                isChildFolder ? Theme.foreground : Theme.foreground.opacity(0.6)
+                            )
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .sidebarAlignmentAnchor(.folderLabel(node.id))
+
+                if isPinned {
+                    SidebarPinnedIndicator()
+                        .padding(.leading, -2)
+                }
+
+                // A live local site turns the project into a link: the globe
+                // right of the name opens it (several sites drop the URL menu).
+                if !localSiteURLs.isEmpty {
+                    ProjectLinkButton(urls: localSiteURLs)
+                        .padding(.leading, -3)
+                }
+
+                // .project-branch (ProjectItem.svelte:1270-1276, 2195-2215):
+                // 12px branch icon + mono branch name at 0.55 opacity; the name
+                // is omitted when it equals the project title.
+                if let branch = node.project.worktreeBranch {
+                    SidebarBranchLabel(branch: branch, projectName: node.project.name)
+                } else if let store = activeBranchStore {
+                    ActiveProjectBranchLabel(store: store, projectID: node.project.id)
+                }
+
+                Spacer(minLength: shortcutHint == nil ? 0 : SessionRowView.metaGap)
+
+                if let shortcutHint {
+                    // Held ⌃ shows the project-switch hint (same 9px/500 @ 0.7
+                    // treatment as the session rows' ⌘N hint).
+                    Text("⌃\(shortcutHint)")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(Theme.mutedForeground)
+                        .opacity(0.7)
+                        .fixedSize()
+                        .opacity(showsActions ? 0 : 1)
                 }
             }
-            .sidebarAlignmentAnchor(.folderLabel(node.id))
-
-            if isPinned {
-                SidebarPinnedIndicator()
-                    .padding(.leading, -2)
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle()
+                    if showsActions {
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: SessionRowView.hoverFadeWidth)
+                        Color.clear.frame(width: max(0, actionsWidth - 4))
+                    }
+                }
             }
-
-            // A live local site turns the project into a link: the globe
-            // right of the name opens it (several sites drop the URL menu).
-            if !localSiteURLs.isEmpty {
-                ProjectLinkButton(urls: localSiteURLs)
-                    .padding(.leading, -3)
-            }
-
-            // .project-branch (ProjectItem.svelte:1270-1276, 2195-2215):
-            // 12px branch icon + mono branch name at 0.55 opacity; the name
-            // is omitted when it equals the project title.
-            if let branch = node.project.worktreeBranch {
-                SidebarBranchLabel(branch: branch, projectName: node.project.name)
-            } else if let store = activeBranchStore {
-                ActiveProjectBranchLabel(store: store, projectID: node.project.id)
-            }
-
-            Spacer(minLength: 4)
-
-            if showsActions {
-                // No disclosure chevron here — the Svelte project row has
-                // none either; the whole row toggles open/closed.
-                QuickPresetStrip(
-                    quickGroups: quickGroups,
-                    menuPresets: menuPresets,
-                    forceExpanded: debugHover,
-                    onLaunch: onLaunchPreset,
-                    onManagePresets: onManagePresets,
-                    onManagePlugins: onManagePlugins,
-                    showsManagePresets: true
-                )
-                // The pill overflows the row's trailing inset a little so its
-                // "+" sits on the same edge as the session rows' hover
-                // actions instead of a step inside it.
-                .padding(.trailing, -4)
-            } else if let shortcutHint {
-                // Held ⌃ shows the project-switch hint (same 9px/500 @ 0.7
-                // treatment as the session rows' ⌘N hint).
-                Text("⌃\(shortcutHint)")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .opacity(0.7)
+            .overlay(alignment: .trailing) {
+                if showsActions {
+                    // No disclosure chevron here — the Svelte project row has
+                    // none either; the whole row toggles open/closed.
+                    QuickPresetStrip(
+                        quickGroups: quickGroups,
+                        menuPresets: menuPresets,
+                        forceExpanded: debugHover,
+                        onLaunch: onLaunchPreset,
+                        onManagePresets: onManagePresets,
+                        onManagePlugins: onManagePlugins,
+                        showsManagePresets: true
+                    )
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
+                    // The pill overflows the row's trailing inset a little so its
+                    // "+" sits on the same edge as the session rows' hover
+                    // actions instead of a step inside it.
+                    .padding(.trailing, -4)
+                }
             }
         }
         .padding(EdgeInsets(top: 2, leading: rowLeading, bottom: 2, trailing: 7))
@@ -3240,7 +3265,8 @@ struct SessionRowView: View {
 
     /// UNPEEL_DEBUG_HOVER_SESSION=<session-id> forces this row's hover
     /// state so snapshots can photograph its hover actions.
-    private static let debugHoverSession =
+    /// Tests may also set it in-process (offscreen hover renders).
+    nonisolated(unsafe) static var debugHoverSession =
         ProcessInfo.processInfo.environment["UNPEEL_DEBUG_HOVER_SESSION"]
     private static let hoverIntentDelay: UInt64 = 450_000_000
 
@@ -3259,120 +3285,83 @@ struct SessionRowView: View {
     }
 
     private var normalRow: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: SidebarIndent.gap) {
             leadingSlot
                 .sidebarAlignmentAnchor(.sessionSlot(session.id))
 
-            if isEditing {
-                SessionRowRenameField(
-                    initialLabel: session.label,
-                    onCommit: { newValue in
-                        if !newValue.isEmpty && newValue != session.label {
-                            onCommitRename(newValue)
-                        }
-                        onEndEdit()
-                    },
-                    onCancel: onEndEdit
-                )
-            } else {
-                HStack(spacing: 5) {
-                    HoverMarqueeSessionTitle(
-                        session.label,
-                        isHovering: isHovering
+            // Title + the trailing meta that is showing right now. Nothing
+            // is reserved for absent content or for hover actions: those lay
+            // over this region's trailing end (SIDEBAR-SPACE-1).
+            HStack(spacing: 0) {
+                if isEditing {
+                    SessionRowRenameField(
+                        initialLabel: session.label,
+                        onCommit: { newValue in
+                            if !newValue.isEmpty && newValue != session.label {
+                                onCommitRename(newValue)
+                            }
+                            onEndEdit()
+                        },
+                        onCancel: onEndEdit
                     )
-                        .sidebarAlignmentAnchor(.sessionLabel(session.id))
-                        // Double-click the label → inline rename
-                        // (ondblclick → startEditing, ProjectItem.svelte:1503).
-                        // simultaneousGesture so the row's single-tap select is
-                        // never blocked by the pending double-tap.
-                        .simultaneousGesture(
-                            TapGesture(count: 2).onEnded { onBeginEdit() }
+                } else {
+                    HStack(spacing: 5) {
+                        HoverMarqueeSessionTitle(
+                            session.label,
+                            isHovering: isHovering,
+                            obscuredTrailing: showsHoverActions
+                                ? hoverActionsCoverage + Self.hoverFadeWidth
+                                : 0
                         )
+                            .sidebarAlignmentAnchor(.sessionLabel(session.id))
+                            // Double-click the label → inline rename
+                            // (ondblclick → startEditing, ProjectItem.svelte:1503).
+                            // simultaneousGesture so the row's single-tap select is
+                            // never blocked by the pending double-tap.
+                            .simultaneousGesture(
+                                TapGesture(count: 2).onEnded { onBeginEdit() }
+                            )
 
-                    if isPinned {
-                        SidebarPinnedIndicator()
+                        if isPinned {
+                            SidebarPinnedIndicator()
+                        }
+                        if let subagent {
+                            SubagentDisclosureChip(
+                                presentation: subagent,
+                                action: onToggleSubagents
+                            )
+                        }
+                        ComputerControlRowMark(sessionID: session.id, paneIDs: paneItems.map(\.sessionID))
                     }
-                    if let subagent {
-                        SubagentDisclosureChip(
-                            presentation: subagent,
-                            action: onToggleSubagents
-                        )
-                    }
-                    ComputerControlRowMark(sessionID: session.id, paneIDs: paneItems.map(\.sessionID))
+                }
+
+                Spacer(minLength: trailingMeta == nil ? 0 : Self.metaGap)
+
+                if let trailingMeta {
+                    trailingMetaView(trailingMeta)
+                        // Hidden, not removed, under the hover actions so
+                        // nothing else in the row moves.
+                        .opacity(showsHoverActions ? 0 : 1)
+                        .sidebarAlignmentAnchor(.sessionMeta(session.id))
+                }
+            }
+            .mask { hoverFadeMask }
+            .overlay(alignment: .trailing) {
+                if showsHoverActions {
+                    hoverActions
+                        // Overflow the region a little so the 13px glyphs
+                        // sit on the row's trailing edge (as before).
+                        .padding(.trailing, -Self.hoverActionsOverflow)
                 }
             }
 
-            Spacer(minLength: 4)
-
-            // Trailing cluster: resume/stop and the stable meta slot.
-            HStack(spacing: 4) {
-                // The cluster is trailing-aligned, so hover actions grow
-                // leftward without moving the age or runtime mark.
-                if isHovering, showsInlineResume, !isRemoving,
-                   !isRestarting, !isResumingAgent {
-                    RestartActionButton(help: inlineResumeHelp, action: onResume)
-                        .padding(.trailing, -2)
-                }
-
-                if isRemoving || isRestarting || isResumingAgent {
-                    Text(
-                        isRemoving
-                            ? "removing"
-                            : isResumingAgent
-                                ? "resuming agent"
-                                : (session.isLive ? "reloading" : "resuming")
-                    )
-                    .font(.system(size: 9))
-                    .opacity(0.7)
-                } else {
-                    // Fixed-width meta slot so the hover swap (age → stop/X)
-                    // never changes the cluster width; only the trailing
-                    // content cross-fades in place.
-                    ZStack(alignment: .trailing) {
-                        if isHovering {
-                            // Hover swap: the age hides and the action
-                            // affordances appear. Overflowing the slot via the
-                            // negative padding nudges the 13px glyphs to the
-                            // row's trailing edge without reflowing the row.
-                            // A live resumable launch stops (its row stays,
-                            // ready to Resume); everything else — live
-                            // launches with nothing to resume, and every
-                            // stopped row — clears out with Remove.
-                            if canStop {
-                                StopActionButton(action: onStop)
-                                    .padding(.trailing, -4)
-                            } else {
-                                // The row-level X is deliberately immediate:
-                                // a one-click cleanup (Resume, when the row
-                                // has one, sits to the left). Context-menu
-                                // Remove still confirms.
-                                RemoveActionButton(action: onConfirmRemove)
-                                    .padding(.trailing, -4)
-                            }
-                        } else if let shortcutHint {
-                            // Held ⌘ swaps the age for the ⌘N hint
-                            // (ProjectItem.svelte:1536-1540, 9px/500 @ 0.7).
-                            Text("⌘\(shortcutHint)")
-                                .font(.system(size: 9, weight: .medium))
-                                .opacity(0.7)
-                        } else if let ageTimestampMs {
-                            Text(session.ageString(since: ageTimestampMs))
-                                .font(.system(size: 9))
-                                .opacity(0.7)
-                        }
-                    }
-                    .frame(width: 24, alignment: .trailing)
-                }
-
-                if showsTrailingAgentGlyph {
-                    SessionCommandIconPresentation(
-                        appID: session.activeApp?.id,
-                        command: session.presentationCommand,
-                        items: paneItems,
-                        onFocus: onFocusPane
-                    )
-                    .padding(.leading, 3)
-                }
+            if showsTrailingAgentGlyph {
+                SessionCommandIconPresentation(
+                    appID: session.activeApp?.id,
+                    command: session.presentationCommand,
+                    items: paneItems,
+                    onFocus: onFocusPane
+                )
             }
         }
         // Title ↔ editor is a discrete swap. Inherited list animations
@@ -3391,6 +3380,7 @@ struct SessionRowView: View {
         )
         .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * SidebarIndent.step, bottom: 2, trailing: 9))
         .frame(minHeight: Theme.sessionRowHeight)
+        .sidebarAlignmentAnchor(.sessionRow(session.id))
         .overlay(alignment: .leading) {
             if nestingLevel > 0 {
                 SubagentNestingGuides(
@@ -3654,6 +3644,114 @@ struct SessionRowView: View {
         .background(RemoveConfirmDismissMonitor(onCancel: onCancelStop))
     }
 
+    // MARK: Trailing meta + hover actions (SIDEBAR-SPACE-1)
+
+    /// Visible trailing text, if any: a pending lifecycle status, the
+    /// held-⌘ hint, or the date-sort age. Takes only its own width.
+    enum TrailingMeta: Equatable {
+        case status(String)
+        case shortcut(Int)
+        case age(String)
+    }
+
+    /// Gap between the title and visible trailing meta.
+    static let metaGap: CGFloat = 6
+    /// Title fade length under the hover actions.
+    static let hoverFadeWidth: CGFloat = 12
+    /// How far the hover actions overflow into the row's trailing inset.
+    static let hoverActionsOverflow: CGFloat = 4
+    /// Hover action buttons are 22pt; Resume adds one more (spacing 4,
+    /// pulled in 2).
+    static let hoverActionWidth: CGFloat = 22
+
+    var trailingMeta: TrailingMeta? {
+        if isRemoving || isRestarting || isResumingAgent {
+            return .status(
+                isRemoving
+                    ? "removing"
+                    : isResumingAgent
+                        ? "resuming agent"
+                        : (session.isLive ? "reloading" : "resuming")
+            )
+        }
+        if let shortcutHint { return .shortcut(shortcutHint) }
+        if let ageTimestampMs { return .age(session.ageString(since: ageTimestampMs)) }
+        return nil
+    }
+
+    @ViewBuilder
+    private func trailingMetaView(_ meta: TrailingMeta) -> some View {
+        switch meta {
+        case .status(let text):
+            Text(text)
+                .font(.system(size: 9))
+                .opacity(0.7)
+                .fixedSize()
+        case .shortcut(let index):
+            // Held ⌘ swaps the age for the ⌘N hint
+            // (ProjectItem.svelte:1536-1540, 9px/500 @ 0.7).
+            Text("⌘\(index)")
+                .font(.system(size: 9, weight: .medium))
+                .opacity(0.7)
+                .fixedSize()
+        case .age(let text):
+            Text(text)
+                .font(.system(size: 9))
+                .opacity(0.7)
+                .fixedSize()
+        }
+    }
+
+    /// Hover actions show only while hovering, and never during a pending
+    /// lifecycle change or a rename.
+    var showsHoverActions: Bool {
+        isHovering && !isEditing && !isRemoving && !isRestarting && !isResumingAgent
+    }
+
+    private var showsHoverResume: Bool {
+        showsHoverActions && showsInlineResume
+    }
+
+    /// Width the hover actions cover inside the title region.
+    var hoverActionsCoverage: CGFloat {
+        let buttons = showsHoverResume
+            ? Self.hoverActionWidth * 2 + 2
+            : Self.hoverActionWidth
+        return buttons - Self.hoverActionsOverflow
+    }
+
+    private var hoverActions: some View {
+        HStack(spacing: 4) {
+            if showsHoverResume {
+                RestartActionButton(help: inlineResumeHelp, action: onResume)
+                    .padding(.trailing, -2)
+            }
+            // A live resumable launch stops (its row stays, ready to
+            // Resume); everything else — live launches with nothing to
+            // resume, and every stopped row — clears out with Remove. The
+            // row-level X is deliberately immediate: a one-click cleanup.
+            // Context-menu Remove still confirms.
+            if canStop {
+                StopActionButton(action: onStop)
+            } else {
+                RemoveActionButton(action: onConfirmRemove)
+            }
+        }
+    }
+
+    /// While hovered, the title (and hidden meta) fade out just before the
+    /// actions laid over them; otherwise the region draws in full.
+    private var hoverFadeMask: some View {
+        HStack(spacing: 0) {
+            Rectangle()
+            if showsHoverActions {
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: Self.hoverFadeWidth)
+                Color.clear.frame(width: hoverActionsCoverage)
+            }
+        }
+    }
+
     /// Fixed leading icon slot (ProjectItem.svelte .session-leading,
     /// :2355-2364): EVERY row reserves a constant 16×16 slot so labels align
     /// whether or not a status is showing. Status occupants stack and
@@ -3846,13 +3944,17 @@ enum SidebarAlignmentAnchor: Hashable {
     case folderLabel(String)
     case sessionSlot(String)
     case sessionLabel(String)
+    /// A session row's full frame (its trailing edge is the content edge).
+    case sessionRow(String)
+    /// A session row's visible trailing meta (age, ⌘N, status).
+    case sessionMeta(String)
 }
 
 struct SidebarAlignmentKey: PreferenceKey {
-    static let defaultValue: [SidebarAlignmentAnchor: CGFloat] = [:]
+    static let defaultValue: [SidebarAlignmentAnchor: CGRect] = [:]
     static func reduce(
-        value: inout [SidebarAlignmentAnchor: CGFloat],
-        nextValue: () -> [SidebarAlignmentAnchor: CGFloat]
+        value: inout [SidebarAlignmentAnchor: CGRect],
+        nextValue: () -> [SidebarAlignmentAnchor: CGRect]
     ) {
         value.merge(nextValue()) { $1 }
     }
@@ -3864,15 +3966,15 @@ enum SidebarAlignmentProbe {
 }
 
 extension View {
-    /// Report this view's leading x (global) under `anchor` while the probe
-    /// is on; a no-op otherwise.
+    /// Report this view's frame (global) under `anchor` while the probe is
+    /// on; a no-op otherwise.
     @ViewBuilder
     func sidebarAlignmentAnchor(_ anchor: SidebarAlignmentAnchor) -> some View {
         if SidebarAlignmentProbe.isEnabled {
             background(GeometryReader { proxy in
                 Color.clear.preference(
                     key: SidebarAlignmentKey.self,
-                    value: [anchor: proxy.frame(in: .global).minX]
+                    value: [anchor: proxy.frame(in: .global)]
                 )
             })
         } else {
@@ -3921,19 +4023,23 @@ struct SubagentActivityRow: View {
             BrailleSpinner(color: Theme.toolSpinnerColor(forCommand: parentCommand))
                 .frame(width: 16, height: 16)
                 .sidebarAlignmentAnchor(.sessionSlot(agent.id))
-            Text(agent.displayName)
-                .font(Theme.sessionLabelFont)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(agent.elapsedString(now: context.date))
-                    .font(.system(size: 9))
-                    .opacity(0.7)
+            // Only visible content takes width (SIDEBAR-SPACE-1): the kind,
+            // then the elapsed time 6pt after it, at the row's trailing edge.
+            HStack(spacing: 0) {
+                Text(agent.displayName)
+                    .font(Theme.sessionLabelFont)
+                    .sidebarAlignmentAnchor(.sessionLabel(agent.id))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: SessionRowView.metaGap)
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(agent.elapsedString(now: context.date))
+                        .font(.system(size: 9))
+                        .opacity(0.7)
+                        .fixedSize()
+                }
+                .fixedSize()
             }
-            .frame(width: 24, alignment: .trailing)
-            // Same trailing rhythm as a Session row's runtime mark.
-            Color.clear.frame(width: 16, height: 16).padding(.leading, 3)
         }
         .foregroundStyle(Theme.mutedForeground)
         .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * SidebarIndent.step, bottom: 2, trailing: 9))
@@ -4725,10 +4831,14 @@ private struct FooterButton: View {
 private struct HoverMarqueeSessionTitle: View {
     let title: String
     let isHovering: Bool
+    /// Trailing points the hover actions (and their fade) cover, so the
+    /// scroll stops with the title's end still readable.
+    var obscuredTrailing: CGFloat = 0
 
-    init(_ title: String, isHovering: Bool) {
+    init(_ title: String, isHovering: Bool, obscuredTrailing: CGFloat = 0) {
         self.title = title
         self.isHovering = isHovering
+        self.obscuredTrailing = obscuredTrailing
     }
 
     var body: some View {
@@ -4744,7 +4854,8 @@ private struct HoverMarqueeSessionTitle: View {
                     GeometryReader { viewport in
                         HoverMarqueeSessionTitleTrack(
                             title: title,
-                            viewportWidth: viewport.size.width
+                            viewportWidth: viewport.size.width,
+                            obscuredTrailing: obscuredTrailing
                         )
                     }
                     .accessibilityHidden(true)
@@ -4758,6 +4869,7 @@ private struct HoverMarqueeSessionTitle: View {
 private struct HoverMarqueeSessionTitleTrack: View {
     let title: String
     let viewportWidth: CGFloat
+    var obscuredTrailing: CGFloat = 0
 
     @State private var offset: CGFloat = 0
 
@@ -4777,13 +4889,13 @@ private struct HoverMarqueeSessionTitleTrack: View {
     }
 
     private var overflow: CGFloat {
-        max(0, titleWidth - viewportWidth)
+        max(0, titleWidth - max(0, viewportWidth - obscuredTrailing))
     }
 
     private var animationIdentity: String {
         // Geometry can settle over a few sub-pixel passes while the hover
         // actions appear. Pixel rounding avoids restarting for visual noise.
-        "\(title)|\(Int(viewportWidth.rounded()))"
+        "\(title)|\(Int(viewportWidth.rounded()))|\(Int(obscuredTrailing.rounded()))"
     }
 
     var body: some View {

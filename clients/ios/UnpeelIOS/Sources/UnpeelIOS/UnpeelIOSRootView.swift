@@ -2180,14 +2180,17 @@ private struct IOSSubagentActivityRow: View {
                 ProgressView()
                     .controlSize(.mini)
                     .frame(width: 16, height: 16)
-                Text(name)
-                    .font(.system(size: 14, weight: .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if agent.startedAtUnixMs > 0 {
-                    Text(Date(timeIntervalSince1970: TimeInterval(agent.startedAtUnixMs) / 1000), style: .relative)
-                        .font(.system(size: 10))
+                HStack(spacing: 0) {
+                    Text(name)
+                        .font(.system(size: 14, weight: .regular))
                         .lineLimit(1)
+                    Spacer(minLength: IOSSidebarIndent.metaGap)
+                    if agent.startedAtUnixMs > 0 {
+                        Text(Date(timeIntervalSince1970: TimeInterval(agent.startedAtUnixMs) / 1000), style: .relative)
+                            .font(.system(size: 10))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
             }
             .foregroundStyle(.secondary)
@@ -2244,64 +2247,68 @@ private struct MacStyleSessionRow: View {
             leadingSlot
                 .frame(width: 18, height: 18)
 
-            HStack(spacing: 4) {
-                // Keep the ordinary status column and row indentation. The
-                // pane marker belongs to the label, not out in the gutter.
-                if paneChild {
-                    Text("└")
-                        .font(.system(size: 12, weight: .regular, design: .monospaced))
-                        .foregroundStyle(IOSSidebarTheme.mutedForeground.opacity(0.7))
-                        .fixedSize()
-                        .padding(.trailing, 4)
-                        .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    // Keep the ordinary status column and row indentation. The
+                    // pane marker belongs to the label, not out in the gutter.
+                    if paneChild {
+                        Text("└")
+                            .font(.system(size: 12, weight: .regular, design: .monospaced))
+                            .foregroundStyle(IOSSidebarTheme.mutedForeground.opacity(0.7))
+                            .fixedSize()
+                            .padding(.trailing, 4)
+                            .accessibilityHidden(true)
+                    }
+
+                    Text(session.title)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(session.status == .exited ? IOSSidebarTheme.mutedForeground : IOSSidebarTheme.foreground)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    // Pinning is context-menu / organize-sheet-only, just like
+                    // desktop. A pinned Session keeps this passive mark directly
+                    // beside its label; unpinned rows gain no extra chrome.
+                    if session.pinned {
+                        SharedChromeIconView(icon: .pin, size: 11)
+                            .foregroundStyle(IOSSidebarTheme.mutedForeground)
+                            .fixedSize()
+                            .accessibilityHidden(true)
+                    }
                 }
+                .layoutPriority(1)
 
-                Text(session.title)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(session.status == .exited ? IOSSidebarTheme.mutedForeground : IOSSidebarTheme.foreground)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                // Only visible trailing content takes width, 6pt after the
+                // title (desktop parity, SIDEBAR-SPACE-1).
+                Spacer(minLength: IOSSidebarIndent.metaGap)
 
-                // Pinning is context-menu / organize-sheet-only, just like
-                // desktop. A pinned Session keeps this passive mark directly
-                // beside its label; unpinned rows gain no extra chrome.
-                if session.pinned {
-                    SharedChromeIconView(icon: .pin, size: 11)
-                        .foregroundStyle(IOSSidebarTheme.mutedForeground)
-                        .fixedSize()
-                        .accessibilityHidden(true)
-                }
-            }
-            .layoutPriority(1)
+                HStack(spacing: 4) {
+                    // Notify-when-done is on for this session (same flag the
+                    // organize sheet toggles) — mirrors the pin treatment.
+                    if session.notifyWhenDone {
+                        SharedChromeIconView(icon: .bell, size: 11)
+                            .foregroundStyle(IOSSidebarTheme.mutedForeground)
+                    }
+                    // TimelineView keeps the relative age ticking: with the poll
+                    // equality gate in place, an idle fleet never re-renders, so
+                    // a plain Date()-at-render label froze at "now"/"5m" forever.
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(meta(at: context.date))
+                            .font(.system(size: 10, weight: selected ? .medium : .regular))
+                            .foregroundStyle(IOSSidebarTheme.mutedForeground)
+                            .fixedSize()
+                    }
 
-            Spacer(minLength: 4)
-
-            HStack(spacing: 4) {
-                // Notify-when-done is on for this session (same flag the
-                // organize sheet toggles) — mirrors the pin treatment.
-                if session.notifyWhenDone {
-                    SharedChromeIconView(icon: .bell, size: 11)
-                        .foregroundStyle(IOSSidebarTheme.mutedForeground)
-                }
-                // TimelineView keeps the relative age ticking: with the poll
-                // equality gate in place, an idle fleet never re-renders, so
-                // a plain Date()-at-render label froze at "now"/"5m" forever.
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(meta(at: context.date))
-                        .font(.system(size: 10, weight: selected ? .medium : .regular))
-                        .foregroundStyle(IOSSidebarTheme.mutedForeground)
-                        .frame(minWidth: 24, alignment: .trailing)
-                }
-
-                // Agent-CLI mark right of the date, matching the desktop
-                // sidebar's SessionCommandIcon (12pt in a fixed 14×14 slot).
-                // Only beside a user-picked icon: in agent mode the leading
-                // slot already shows this mark (SESSION-ICONS-2).
-                if session.userIcon != nil {
-                    agentMark(size: 12)
-                        .opacity(0.82)
-                        .frame(width: 14, height: 14)
-                        .padding(.leading, 1)
+                    // Agent-CLI mark right of the date, matching the desktop
+                    // sidebar's SessionCommandIcon (12pt in a fixed 14×14 slot).
+                    // Only beside a user-picked icon: in agent mode the leading
+                    // slot already shows this mark (SESSION-ICONS-2).
+                    if session.userIcon != nil {
+                        agentMark(size: 12)
+                            .opacity(0.82)
+                            .frame(width: 14, height: 14)
+                            .padding(.leading, 1)
+                    }
                 }
             }
         }
@@ -2417,6 +2424,8 @@ enum IOSSidebarIndent {
     static let slot: CGFloat = 18
     /// One level: slot + the session row's 8pt gap.
     static let step: CGFloat = slot + 8
+    /// Gap between a row's title and its visible trailing meta.
+    static let metaGap: CGFloat = 6
     /// A top-level project's name x: 7pt lead + 22pt folder mark + 7pt gap.
     static let column: CGFloat = 7 + 22 + 7
 
