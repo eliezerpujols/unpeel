@@ -3311,7 +3311,8 @@ struct SessionRowView: View {
                             isHovering: isHovering,
                             obscuredTrailing: showsHoverActions
                                 ? hoverActionsCoverage + Self.hoverFadeWidth
-                                : 0
+                                : 0,
+                            regionWidth: titleRegionWidth
                         )
                             .sidebarAlignmentAnchor(.sessionLabel(session.id))
                             // Double-click the label → inline rename
@@ -3344,6 +3345,10 @@ struct SessionRowView: View {
                         .opacity(showsHoverActions ? 0 : 1)
                         .sidebarAlignmentAnchor(.sessionMeta(session.id))
                 }
+            }
+            .coordinateSpace(name: HoverMarqueeSessionTitle.regionSpace)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                titleRegionWidth = $0
             }
             .mask { hoverFadeMask }
             .overlay(alignment: .trailing) {
@@ -3711,6 +3716,10 @@ struct SessionRowView: View {
     private var showsHoverResume: Bool {
         showsHoverActions && showsInlineResume
     }
+
+    /// Width of the title + meta region, so the hover marquee can tell how
+    /// much of the title the hover actions really cover.
+    @State private var titleRegionWidth: CGFloat = 0
 
     /// Width the hover actions cover inside the title region.
     var hoverActionsCoverage: CGFloat {
@@ -4828,17 +4837,42 @@ private struct FooterButton: View {
 /// an overflowing title through the same viewport while its row is hovered.
 /// The moving copy is edge-masked so it appears to pass beneath the row rather
 /// than being sharply clipped at either side.
-private struct HoverMarqueeSessionTitle: View {
+struct HoverMarqueeSessionTitle: View {
     let title: String
     let isHovering: Bool
-    /// Trailing points the hover actions (and their fade) cover, so the
-    /// scroll stops with the title's end still readable.
+    /// Trailing points of the title REGION the hover actions (and their
+    /// fade) cover. Only the part that overlaps the title itself counts, so a
+    /// title that stays fully visible on hover never scrolls.
     var obscuredTrailing: CGFloat = 0
+    /// Width of the region `obscuredTrailing` is measured from (0 = unknown:
+    /// treat the cover as overlapping the title's end, the old behavior).
+    var regionWidth: CGFloat = 0
 
-    init(_ title: String, isHovering: Bool, obscuredTrailing: CGFloat = 0) {
+    static let regionSpace = "session-title-region"
+
+    init(
+        _ title: String,
+        isHovering: Bool,
+        obscuredTrailing: CGFloat = 0,
+        regionWidth: CGFloat = 0
+    ) {
         self.title = title
         self.isHovering = isHovering
         self.obscuredTrailing = obscuredTrailing
+        self.regionWidth = regionWidth
+    }
+
+    /// How much of a title ending at `titleMaxX` (in the region) the cover
+    /// hides.
+    static func coveredWidth(
+        obscuredTrailing: CGFloat,
+        regionWidth: CGFloat,
+        titleMaxX: CGFloat
+    ) -> CGFloat {
+        guard obscuredTrailing > 0 else { return 0 }
+        guard regionWidth > 0 else { return obscuredTrailing }
+        let coverStart = regionWidth - obscuredTrailing
+        return max(0, min(obscuredTrailing, titleMaxX - coverStart))
     }
 
     var body: some View {
@@ -4855,7 +4889,11 @@ private struct HoverMarqueeSessionTitle: View {
                         HoverMarqueeSessionTitleTrack(
                             title: title,
                             viewportWidth: viewport.size.width,
-                            obscuredTrailing: obscuredTrailing
+                            obscuredTrailing: Self.coveredWidth(
+                                obscuredTrailing: obscuredTrailing,
+                                regionWidth: regionWidth,
+                                titleMaxX: viewport.frame(in: .named(Self.regionSpace)).maxX
+                            )
                         )
                     }
                     .accessibilityHidden(true)
