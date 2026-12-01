@@ -1030,9 +1030,6 @@ struct SessionSidebarView: View {
             FolderSectionRow(
                 folder: group.folder,
                 isExpanded: isOpen,
-                sessionCount: group.projects.reduce(0) {
-                    $0 + sessionCount(for: $1, includeChildren: true)
-                },
                 activity: isOpen ? (false, false) : folderActivity(group.projects)
             ) {
                 withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.28)) {
@@ -1250,20 +1247,6 @@ struct SessionSidebarView: View {
 
     private func regularChildFolders(for project: RemoteProjectSummary) -> [RemoteProjectSummary] {
         inlineChildProjects(for: project).filter { $0.pinned != true }
-    }
-
-    private func sessionCount(
-        for project: RemoteProjectSummary,
-        includeChildren: Bool,
-        visited: Set<String> = []
-    ) -> Int {
-        guard !visited.contains(project.id) else { return 0 }
-        let direct = sessions(for: project).count
-        guard includeChildren else { return direct }
-        let nextVisited = visited.union([project.id])
-        return direct + inlineChildProjects(for: project).reduce(0) { total, child in
-            total + sessionCount(for: child, includeChildren: true, visited: nextVisited)
-        }
     }
 
     private func folderActivity(
@@ -1984,12 +1967,11 @@ private struct SidebarDisconnectedView: View {
 }
 
 /// Folder accordion header: tap to open this folder (closing the previous
-/// one). Collapsed headers keep the fleet glanceable with aggregate
-/// busy/attention dots and a session count.
+/// one). Collapsed headers keep the fleet glanceable with an aggregate
+/// attention dot; they show no session count.
 private struct FolderSectionRow: View {
     let folder: RemoteProjectFolderSummary
     let isExpanded: Bool
-    let sessionCount: Int
     let activity: (busy: Bool, attention: Bool)
     let onToggle: () -> Void
 
@@ -2020,15 +2002,6 @@ private struct FolderSectionRow: View {
             }
 
             Spacer(minLength: 4)
-
-            if !isExpanded && sessionCount > 0 {
-                Text("\(sessionCount)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(IOSSidebarTheme.mutedForeground)
-                    .padding(.horizontal, 6)
-                    .frame(height: 18)
-                    .background(Capsule().fill(IOSSidebarTheme.hoverRow))
-            }
         }
         .padding(EdgeInsets(top: 8, leading: 6, bottom: 5, trailing: 9))
         .frame(minHeight: 30)

@@ -407,27 +407,6 @@ private struct FolderEditorRow: View {
 }
 
 /// "3 folders" badge beside a multi-folder project's name; hover lists them.
-struct ProjectFolderCountBadge: View {
-    let folders: [ProjectFolder]
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Array(folders.prefix(3).enumerated()), id: \.offset) { _, folder in
-                if folder.parsedIcon != nil {
-                    ProjectFolderIconView(icon: folder.parsedIcon, size: 9)
-                }
-            }
-            Text("\(folders.count)")
-                .font(.system(size: 10, weight: .medium))
-        }
-        .foregroundStyle(Theme.mutedForeground)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(Capsule().fill(Theme.mutedForeground.opacity(0.12)))
-        .help(folders.map(\.displayName).joined(separator: " · "))
-    }
-}
-
 /// Which folder is being renamed inline, and under which sidebar row.
 struct ProjectFolderRenameTarget: Equatable {
     /// The project or group row the rename was started from.

@@ -2210,7 +2210,7 @@ struct ProjectRowView: View {
     var onMoveToWorkspace: (WorkspaceMoveTarget) -> Void = { _ in }
     /// Folders the project's sessions can start in (a group's are its
     /// parent's). A multi-folder project gets the right-click ▸ Folders menu
-    /// and a folder-count badge.
+    /// (no count badge on the row).
     var projectFolders: [ProjectFolder] = []
     /// Folder rename/icon/add/remove allowed in this scope.
     var canEditFolders = false
@@ -2371,10 +2371,6 @@ struct ProjectRowView: View {
                     )
                     .lineLimit(1)
                     .truncationMode(.tail)
-            }
-
-            if !isChildFolder, projectFolders.count > 1 {
-                ProjectFolderCountBadge(folders: projectFolders)
             }
 
             if isPinned {
