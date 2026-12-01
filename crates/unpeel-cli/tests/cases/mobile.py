@@ -352,17 +352,17 @@ def body(case):
         and set(home.manifests()).difference(create_before) == {created_id},
         str((unknown_project_status, unknown_preset_status)),
     )
-    # SESSION-ICONS-1: the Host picks the new Session's icon from the curated
-    # set at create, stores it beside the manifest, and publishes it.
-    created_icon = (home.read_marker(created_id, "icon.json") or {}).get("icon")
+    # SESSION-ICONS-2: a new Session shows its agent's icon, so create
+    # writes no icon marker and publishes no `icon`.
     _, boot_with_icon = mobile_request(port, "/mobile/bootstrap", token)
-    published_icon = next(
-        (item.get("icon") for item in boot_with_icon.get("sessions", [])
-         if item.get("id") == created_id), None)
+    created_row = next(
+        (item for item in boot_with_icon.get("sessions", [])
+         if item.get("id") == created_id), {})
     case.check(
-        "create picks a Host-side icon from the curated set and publishes it",
-        created_icon in SESSION_ICONS and published_icon == created_icon,
-        str((created_icon, published_icon)),
+        "create writes no icon marker and publishes the agent default",
+        home.read_marker(created_id, "icon.json") is None
+        and "icon" not in created_row and "iconSource" not in created_row,
+        str((home.read_marker(created_id, "icon.json"), created_row.get("icon"))),
     )
     # A sidebar group is a folder record carrying its parent's path: creating
     # inside it is ordinary (0.4.3). The Session files under the group and
@@ -584,37 +584,52 @@ def body(case):
             unknown_notify_status,
         )),
     )
-    # A fixture predates icons: no marker, so the stable id fallback.
-    def published_org_icon():
+    # Icons: no pick → the agent icon (no `icon`); an automatic marker from
+    # SESSION-ICONS-1 (no "source") still reads as the agent and stays put;
+    # a pick publishes `icon` + `iconSource: "user"`; "agent" resets it.
+    def published_org_row():
         _, current = mobile_request(port, "/mobile/bootstrap", token)
         return next(
-            (row.get("icon") for row in current.get("sessions", [])
-             if row.get("id") == "fixture-org"), None)
+            (row for row in current.get("sessions", [])
+             if row.get("id") == "fixture-org"), {})
 
-    fallback_icon = published_org_icon()
+    old_marker = {"icon": "rocket", "updated_at": 1}
+    with open(home.path("app-sessions", "fixture-org", "icon.json"), "w") as handle:
+        json.dump(old_marker, handle)
     case.check(
-        "a Session without an icon marker publishes its id fallback, unwritten",
-        fallback_icon in SESSION_ICONS
-        and home.read_marker("fixture-org", "icon.json") is None,
-        str(fallback_icon),
+        "an automatic icon marker publishes the agent default and is not rewritten",
+        bool(driver.wait_for(lambda: "icon" not in published_org_row(), timeout=10))
+        and home.read_marker("fixture-org", "icon.json") == old_marker,
+        str(published_org_row().get("icon")),
     )
-    chosen_icon = next(name for name in SESSION_ICONS if name != fallback_icon)
     icon_status, _ = mobile_request(
         port, "/mobile/session-organization", token, method="POST",
-        body={"sessionID": "fixture-org", "icon": chosen_icon},
+        body={"sessionID": "fixture-org", "icon": "lighthouse"},
     )
     bad_icon_status, _ = mobile_request(
         port, "/mobile/session-organization", token, method="POST",
         body={"sessionID": "fixture-org", "icon": "spaceship", "title": "must not apply"},
     )
+    picked = lambda: (published_org_row().get("icon"), published_org_row().get("iconSource"))
     case.check(
-        "the organization verb changes the icon and refuses names outside the set",
+        "the organization verb sets a user icon and refuses names outside the set",
         icon_status == 200
-        and bool(driver.wait_for(lambda: published_org_icon() == chosen_icon, timeout=10))
-        and (home.read_marker("fixture-org", "icon.json") or {}).get("icon") == chosen_icon
+        and bool(driver.wait_for(lambda: picked() == ("lighthouse", "user"), timeout=10))
+        and (home.read_marker("fixture-org", "icon.json") or {}).get("source") == "user"
         and bad_icon_status == 400
         and (home.read_marker("fixture-org", "title.json") or {}).get("title") == organized_title,
-        str((icon_status, bad_icon_status, published_org_icon())),
+        str((icon_status, bad_icon_status, picked())),
+    )
+    reset_status, _ = mobile_request(
+        port, "/mobile/session-organization", token, method="POST",
+        body={"sessionID": "fixture-org", "icon": "agent"},
+    )
+    case.check(
+        "icon \"agent\" resets to the agent default and removes the marker",
+        reset_status == 200
+        and bool(driver.wait_for(lambda: picked() == (None, None), timeout=10))
+        and home.read_marker("fixture-org", "icon.json") is None,
+        str((reset_status, picked())),
     )
     unpin_status, _ = mobile_request(
         port, "/mobile/session-organization", token, method="POST",

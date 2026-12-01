@@ -2388,7 +2388,7 @@ fn session_context_json(
         "worktree_branch": session.worktree_branch,
         "created_at": session.created_at,
         "spawned_by": session.spawned_by,
-        "icon": crate::session_ops::session_icon(&session.id),
+        "icon": crate::session_ops::user_icon(&session.id).unwrap_or(crate::session_icon::AGENT_ICON),
         "role": session.role,
         "task": session.task,
         "self": self_session_id().as_deref() == Some(session.id.as_str()),
@@ -2857,7 +2857,7 @@ fn tool_list_sessions(_args: &Value) -> Result<String, String> {
                     security.session_write_access(&caller.session.id, &session.id).as_str()
                 }).unwrap_or("denied"),
                 "spawned_by": session.spawned_by,
-                "icon": crate::session_ops::session_icon(&session.id),
+                "icon": crate::session_ops::user_icon(&session.id).unwrap_or(crate::session_icon::AGENT_ICON),
                 "role": session.role,
                 "task": session.task,
                 "created_at": session.created_at,
@@ -3764,7 +3764,7 @@ fn group_peer_status_json(
         "worktree_branch": session.worktree_branch,
         "created_at": session.created_at,
         "spawned_by": session.spawned_by,
-        "icon": crate::session_ops::session_icon(&session.id),
+        "icon": crate::session_ops::user_icon(&session.id).unwrap_or(crate::session_icon::AGENT_ICON),
         "role": session.role,
         "task": session.task,
     })

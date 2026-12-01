@@ -575,18 +575,18 @@ pub fn title_marker(session_id: &str) -> Option<String> {
 }
 
 /// Shared-contract icon (`icon.json` in the session dir, beside
-/// `title.json`): the Host writes a random one on create and any frontend can
-/// change it through the organization verb. Only names in the curated set are
-/// accepted ([`crate::session_icon::SESSION_ICONS`]).
+/// `title.json`). Only a user's pick is stored; [`crate::session_icon::AGENT_ICON`]
+/// removes it so the Session shows its agent's icon again. See
+/// [`crate::session_icon`] for the contract.
 pub fn set_icon(session_id: &str, icon: &str) -> Result<(), String> {
-    if !crate::session_icon::is_session_icon(icon) {
+    if !crate::session_icon::is_icon_choice(icon) {
         return Err(format!("unknown session icon {icon:?}"));
     }
     let dir = session_dir(session_id);
     if !dir.exists() {
         return Err(format!("no session dir for {session_id}"));
     }
-    write_icon_marker(&dir, icon)?;
+    set_icon_in(&dir, icon)?;
     crate::state_bus::announce(
         crate::state_bus::Change::SessionMarkers,
         own_listener_port(),
@@ -594,59 +594,33 @@ pub fn set_icon(session_id: &str, icon: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn write_icon_marker(dir: &Path, icon: &str) -> Result<(), String> {
+pub(crate) fn set_icon_in(dir: &Path, icon: &str) -> Result<(), String> {
+    let path = dir.join("icon.json");
+    if icon == crate::session_icon::AGENT_ICON {
+        return match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+    }
     let tmp = dir.join(".icon.json.tmp");
-    let body = serde_json::json!({ "icon": icon, "updated_at": now_ms() });
+    let body = serde_json::json!({
+        "icon": icon,
+        "source": crate::session_icon::USER_SOURCE,
+        "updated_at": now_ms(),
+    });
     std::fs::write(&tmp, serde_json::to_vec(&body).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dir.join("icon.json")).map_err(|e| e.to_string())
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-/// The stored icon name, verbatim (may be unknown to this build).
-pub fn icon_marker(session_id: &str) -> Option<String> {
-    icon_marker_in(&session_dir(session_id))
+/// The user's icon pick, if any (`None` = show the agent's icon).
+pub fn user_icon(session_id: &str) -> Option<&'static str> {
+    user_icon_in(&session_dir(session_id))
 }
 
-pub(crate) fn icon_marker_in(dir: &Path) -> Option<String> {
+pub(crate) fn user_icon_in(dir: &Path) -> Option<&'static str> {
     let raw = std::fs::read(dir.join("icon.json")).ok()?;
-    serde_json::from_slice::<serde_json::Value>(&raw)
-        .ok()?
-        .get("icon")?
-        .as_str()
-        .map(str::to_owned)
-}
-
-/// Create-time pick: a Session directory with no launch file, manifest or
-/// icon marker is brand new and gets a random icon. Anything else is a
-/// restart or an older Session and is left untouched (older Sessions keep
-/// their id-derived fallback; their files are never rewritten). Must run
-/// before the launch file is written. Returns the icon it wrote.
-pub(crate) fn assign_new_session_icon(dir: &Path, session_id: &str) -> Option<&'static str> {
-    let established = ["launch.json", "manifest.json", "icon.json"]
-        .iter()
-        .any(|name| dir.join(name).exists());
-    if established {
-        return None;
-    }
-    let icon = crate::session_icon::random_icon(session_id);
-    match std::fs::create_dir_all(dir).map_err(|e| e.to_string())
-        .and_then(|()| write_icon_marker(dir, icon))
-    {
-        Ok(()) => Some(icon),
-        Err(error) => {
-            // Cosmetic: the id fallback still gives the row an icon.
-            crate::hook_assets::append_trace_log_line(&format!(
-                "session icon for {session_id} not written: {error}"
-            ));
-            None
-        }
-    }
-}
-
-/// The icon every summary publishes: the stored one when known, else the
-/// stable id fallback. Reading never writes.
-pub fn session_icon(session_id: &str) -> &'static str {
-    crate::session_icon::resolve_icon(session_id, icon_marker(session_id).as_deref())
+    crate::session_icon::user_icon(&serde_json::from_slice(&raw).ok()?)
 }
 
 /// Marker beside a Session recording that a phone currently owns its PTY
@@ -3019,7 +2993,7 @@ mod tests {
         rewrite_app_state_session_references, rewrite_session_order_references_at,
         rewrite_session_order_value, set_agent_folder_access_in_state, set_group_pinned_in_state,
         set_project_folders_in_state, validate_session_order_references_at, InitialTextSubmitMode,
-        assign_new_session_icon, icon_marker_in, set_icon, write_icon_marker,
+        set_icon, set_icon_in, user_icon_in,
     };
 
     #[test]
@@ -3759,43 +3733,30 @@ mod tests {
     }
 
     #[test]
-    fn a_new_session_gets_a_random_icon_from_the_set_and_a_restart_keeps_it() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("s-new");
-        let picked = assign_new_session_icon(&dir, "s-new").expect("new session picks");
-        assert!(crate::session_icon::is_session_icon(picked));
-        assert_eq!(icon_marker_in(&dir).as_deref(), Some(picked));
-        assert_eq!(assign_new_session_icon(&dir, "s-new"), None, "restart keeps it");
-        assert_eq!(icon_marker_in(&dir).as_deref(), Some(picked));
-    }
-
-    #[test]
-    fn an_older_session_keeps_its_id_icon_and_is_never_rewritten() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("s-1");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("manifest.json"), b"{}").unwrap();
-        assert_eq!(assign_new_session_icon(&dir, "s-1"), None);
-        assert!(!dir.join("icon.json").exists(), "a scan or restart never writes it");
-        assert_eq!(
-            crate::session_icon::resolve_icon("s-1", icon_marker_in(&dir).as_deref()),
-            "crown"
-        );
-    }
-
-    #[test]
-    fn a_changed_icon_round_trips_through_the_marker() {
+    fn only_a_user_pick_is_stored_and_reset_removes_it() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("s-2");
         std::fs::create_dir_all(&dir).unwrap();
-        write_icon_marker(&dir, "lighthouse").unwrap();
-        assert_eq!(icon_marker_in(&dir).as_deref(), Some("lighthouse"));
-        std::fs::write(dir.join("icon.json"), br#"{"icon":"spaceship"}"#).unwrap();
-        assert_eq!(
-            crate::session_icon::resolve_icon("s-2", icon_marker_in(&dir).as_deref()),
-            crate::session_icon::fallback_icon("s-2"),
-            "an unknown stored name falls back safely"
-        );
+        assert_eq!(user_icon_in(&dir), None, "no marker: the agent icon");
+        set_icon_in(&dir, "lighthouse").unwrap();
+        assert_eq!(user_icon_in(&dir), Some("lighthouse"));
+        let marker: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("icon.json")).unwrap()).unwrap();
+        assert_eq!(marker["source"], "user");
+        set_icon_in(&dir, "agent").unwrap();
+        assert!(!dir.join("icon.json").exists(), "reset removes the marker");
+        set_icon_in(&dir, "agent").unwrap();
         assert!(set_icon("s-2", "spaceship").is_err(), "the verb only takes set names");
+    }
+
+    #[test]
+    fn an_automatic_marker_from_the_first_release_reads_as_the_agent_and_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("s-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = br#"{"icon":"rocket","updated_at":1}"#;
+        std::fs::write(dir.join("icon.json"), old).unwrap();
+        assert_eq!(user_icon_in(&dir), None);
+        assert_eq!(std::fs::read(dir.join("icon.json")).unwrap(), old, "never rewritten");
     }
 }

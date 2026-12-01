@@ -1819,7 +1819,7 @@ struct ProjectNodeView: View {
                 : nil,
             sessionIcon: store.pendingSessionIcons[session.id],
             onChangeIcon: store.canChangeSessionIcon(session.id)
-                ? { icon in store.setSessionIcon(session.id, icon: icon) }
+                ? { choice in store.setSessionIcon(session.id, choice: choice) }
                 : nil,
             onSelect: {
                 store.selectedSessionID = session.id
@@ -3177,10 +3177,10 @@ struct SessionRowView: View {
     var onShowSeparately: (() -> Void)? = nil
     /// Creator with moved-out children: "Nest Sub-agents" brings them back.
     var onNestSubagents: (() -> Void)? = nil
-    /// Session icon override (a pending pick); nil draws the entry's own.
-    var sessionIcon: UnpeelSessionIcon? = nil
+    /// Session icon override (a pending choice); nil draws the entry's own.
+    var sessionIcon: SessionIconChoice? = nil
     /// Change the icon through the Host; nil where the scope can't.
-    var onChangeIcon: ((UnpeelSessionIcon) -> Void)? = nil
+    var onChangeIcon: ((SessionIconChoice) -> Void)? = nil
     @State private var showsIconPicker = false
     let onSelect: () -> Void
     /// Focus one member of the pane group represented by this collapsed row.
@@ -3358,13 +3358,15 @@ struct SessionRowView: View {
                     .frame(width: 24, alignment: .trailing)
                 }
 
-                SessionCommandIconPresentation(
-                    appID: session.activeApp?.id,
-                    command: session.presentationCommand,
-                    items: paneItems,
-                    onFocus: onFocusPane
-                )
-                .padding(.leading, 3)
+                if showsTrailingAgentGlyph {
+                    SessionCommandIconPresentation(
+                        appID: session.activeApp?.id,
+                        command: session.presentationCommand,
+                        items: paneItems,
+                        onFocus: onFocusPane
+                    )
+                    .padding(.leading, 3)
+                }
             }
         }
         // Title ↔ editor is a discrete swap. Inherited list animations
@@ -3433,7 +3435,7 @@ struct SessionRowView: View {
             onBeginEdit()
         }
         if onChangeIcon != nil {
-            Button("Change Icon…", appIcon: resolvedSessionIcon.appIcon) {
+            Button("Change Icon…", appIcon: .sessionPalette) {
                 showsIconPicker = true
             }
         }
@@ -3653,22 +3655,43 @@ struct SessionRowView: View {
     @ViewBuilder
     private var leadingSlot: some View {
         SessionIconStatusSlot(
-            icon: resolvedSessionIcon,
+            artwork: leadingArtwork,
             badge: leadingBadge,
             isSelected: isSelected
         )
         .animation(.easeInOut(duration: 0.12), value: session.status)
         .animation(.easeInOut(duration: 0.12), value: isUnread)
         .popover(isPresented: $showsIconPicker, arrowEdge: .trailing) {
-            SessionIconPicker(current: resolvedSessionIcon) { icon in
+            SessionIconPicker(
+                current: resolvedIconChoice,
+                agentAppID: session.activeApp?.id,
+                agentCommand: session.presentationCommand
+            ) { choice in
                 showsIconPicker = false
-                onChangeIcon?(icon)
+                onChangeIcon?(choice)
             }
         }
     }
 
-    var resolvedSessionIcon: UnpeelSessionIcon {
-        sessionIcon ?? session.sessionIcon
+    /// A pending choice, else the user's pick, else the agent's icon.
+    var resolvedIconChoice: SessionIconChoice {
+        sessionIcon ?? session.iconChoice
+    }
+
+    /// The status slot's artwork: the user's pick, or the live occupant's
+    /// mark exactly as the right-side glyph draws it (runtime, App, shell).
+    var leadingArtwork: SessionIconArtwork {
+        switch resolvedIconChoice {
+        case .custom(let icon): return .custom(icon)
+        case .agent: return .agent(appID: session.activeApp?.id, command: session.presentationCommand)
+        }
+    }
+
+    /// The right-side agent glyph repeats the status slot in agent mode, so
+    /// it hides there; a custom icon keeps it so the agent stays legible. A
+    /// pane group always keeps its stack: it names several Sessions.
+    var showsTrailingAgentGlyph: Bool {
+        !paneItems.isEmpty || resolvedIconChoice != .agent
     }
 
     /// The activity signal drawn on top of the session icon. Same states

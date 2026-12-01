@@ -2,13 +2,20 @@
   "schemaVersion": 1,
   "protocol": {
     "major": 1,
-    "minor": 29,
+    "minor": 30,
     "compatibility": {
       "major": "must-match",
       "minor": "additive",
       "unknownCapabilities": "ignore"
     },
     "history": [
+      {
+        "minor": 30,
+        "summary": "Agent icon by default. A Session without a user pick shows its agent's icon: Hosts no longer pick one at create, and summaries carry `icon` with `iconSource: \"user\"` only for a pick. session-organization accepts `icon: \"agent\"` to clear the pick.",
+        "capabilities": [
+          "session.icon.reset"
+        ]
+      },
       {
         "minor": 29,
         "summary": "Session icons. Session summaries carry `icon`, one name from the Host's curated set: picked at random on create, else a stable id-derived fallback. session-organization accepts `icon` (a name from the set) to change it.",
@@ -312,6 +319,13 @@
       "id": "session.mark_unread",
       "method": "POST",
       "path": "/mobile/mark-unread",
+      "native": true,
+      "tui": true
+    },
+    {
+      "id": "session.icon.reset",
+      "method": "POST",
+      "path": "/mobile/session-organization#icon=agent",
       "native": true,
       "tui": true
     },

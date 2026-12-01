@@ -61,6 +61,7 @@ const TITLE_SET_CAPABILITY: &str = "session.title.set";
 const PIN_SET_CAPABILITY: &str = "session.pin.set";
 const NOTIFY_WHEN_DONE_CAPABILITY: &str = "session.notify_when_done.set";
 const ICON_SET_CAPABILITY: &str = "session.icon.set";
+const ICON_RESET_CAPABILITY: &str = "session.icon.reset";
 const PROJECT_SET_CAPABILITY: &str = "session.project.set";
 const STOP_CAPABILITY: &str = "session.stop";
 const REMOVE_CAPABILITY: &str = "session.remove";
@@ -400,12 +401,14 @@ pub struct RemoteSessionSummary {
     /// subagents). Display-only; never Sessions. Additive.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background_agents: Vec<RemoteBackgroundAgent>,
-    /// Session icon name from the Host's curated set (`session_icon`).
-    /// Additive; older Hosts omit it and Controllers use the id fallback.
-    /// Kept verbatim (even an unknown name) so a newer Host's icon survives
-    /// this hop; Controllers resolve it.
+    /// The user's icon pick (`session_icon`), kept verbatim so a newer
+    /// Host's name survives this hop. Only meaningful with
+    /// `icon_source == Some("user")`; otherwise Controllers draw the agent's
+    /// icon (a SESSION-ICONS-1 Host sent random automatic names here).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_source: Option<String>,
 }
 
 /// One in-process child agent of a Session (see `background_agents`).
@@ -2065,9 +2068,10 @@ impl RemoteSessionBackend {
         )
     }
 
-    /// Change a Session's icon on its Host (`session.icon.set`). The name
-    /// must be in the curated set; it is checked here before any effect so a
-    /// bad name never reaches the wire.
+    /// Change a Session's icon on its Host (`session.icon.set`), or reset it
+    /// to the agent's icon with `"agent"` (`session.icon.reset`, which an
+    /// older Host would refuse). The value is checked here before any effect
+    /// so a bad name never reaches the wire.
     pub fn set_session_icon(
         &self,
         session_id: &str,
@@ -2077,7 +2081,7 @@ impl RemoteSessionBackend {
         let effect_turn = self.inner.begin_effect();
         effect_preflight(OPERATION, || {
             validate_session_id(session_id)?;
-            if crate::session_icon::is_session_icon(icon) {
+            if crate::session_icon::is_icon_choice(icon) {
                 Ok(())
             } else {
                 Err(RemoteSessionBackendError::InvalidEffectInput {
@@ -2090,7 +2094,11 @@ impl RemoteSessionBackend {
         self.inner.perform_effect(
             &effect_turn,
             OPERATION,
-            ICON_SET_CAPABILITY,
+            if icon == crate::session_icon::AGENT_ICON {
+                ICON_RESET_CAPABILITY
+            } else {
+                ICON_SET_CAPABILITY
+            },
             SESSION_ORGANIZATION_PATH,
             body,
         )
@@ -5028,13 +5036,17 @@ mod tests {
         );
         // A name this build may not know must still reach Swift verbatim.
         body["sessions"][0]["icon"] = "spaceship".into();
+        body["sessions"][0]["iconSource"] = "user".into();
         add_bootstrap(&connection, generation, body);
         let snapshot = RemoteSessionBackend::new(connection)
             .bootstrap()
             .expect("bootstrap decodes");
         let session = &snapshot.snapshot.sessions[0];
         assert_eq!(session.icon.as_deref(), Some("spaceship"));
-        assert_eq!(serde_json::to_value(session).unwrap()["icon"], "spaceship");
+        assert_eq!(session.icon_source.as_deref(), Some("user"));
+        let wire = serde_json::to_value(session).unwrap();
+        assert_eq!(wire["icon"], "spaceship");
+        assert_eq!(wire["iconSource"], "user");
     }
 
     #[test]

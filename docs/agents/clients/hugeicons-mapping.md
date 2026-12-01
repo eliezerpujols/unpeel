@@ -228,10 +228,10 @@ and the Window menu's window list.
 
 ## Session icons
 
-Every session has one of these icons in its sidebar status slot (see
-[session icons](session-icons.md)). The wire name is the part after
-`SessionIcon.`; the Host picks one at random on create. They are friendly
-objects, chosen so none reads as a status, agent or chrome glyph.
+A session shows its agent's icon in the sidebar status slot unless the user
+picks one of these (see [session icons](session-icons.md)). The wire name is
+the part after `SessionIcon.`. They are friendly objects, chosen so none
+reads as a status, agent or chrome glyph.
 
 | Original | AppIcon | Hugeicons export | Treatment | Reason |
 | --- | --- | --- | --- | --- |

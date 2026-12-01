@@ -1,14 +1,16 @@
-//! Session icons: every Session carries one friendly icon, drawn in the
-//! sidebar's status slot with the activity dot on top.
+//! Session icons: the icon a Session shows in the sidebar's status slot,
+//! with the activity dot on top.
 //!
-//! The Host picks one at random when a Session is created and stores it in
-//! the `icon.json` marker beside the manifest (the same shared-contract shape
-//! as `title.json`); a user's choice overwrites that marker. Sessions created
-//! before icons existed have no marker and resolve to a stable icon derived
-//! from their id, so they never change between launches and their manifests
-//! are never rewritten. Controllers receive the resolved name as the additive
-//! `icon` summary field and apply the same id fallback against older Hosts
-//! (`SessionIcon.swift` mirrors [`fallback_icon`] byte for byte).
+//! By default a Session shows its **agent's** icon (Claude, Codex, a
+//! terminal, an App), which Controllers derive from the live occupant exactly
+//! like the row's right-side glyph; the Host stores nothing for that. Only a
+//! user's pick is stored: the `icon.json` marker beside `title.json`,
+//! `{"icon": "<name>", "source": "user", "updated_at": ms}`. A marker without
+//! `"source": "user"` (SESSION-ICONS-1 wrote random ones at create) is
+//! automatic and reads as the agent icon; scans never rewrite it.
+//!
+//! Wire: summaries carry `icon` + `iconSource: "user"` only for a user pick.
+//! Choosing [`AGENT_ICON`] through the organization verb clears the pick.
 
 /// The curated set, in picker order. Wire names are stable: renaming or
 /// removing one would change existing Sessions' icons, so only append.
@@ -51,50 +53,37 @@ pub const SESSION_ICONS: &[&str] = &[
     "balloon",
 ];
 
+/// Organization-verb value that resets a Session to its agent's icon.
+pub const AGENT_ICON: &str = "agent";
+
+/// `icon.json` `source` for a pick the user made.
+pub const USER_SOURCE: &str = "user";
+
 /// Whether `name` is a member of the curated set.
 pub fn is_session_icon(name: &str) -> bool {
     SESSION_ICONS.contains(&name)
 }
 
-/// Stable icon for a Session without a stored one: FNV-1a (32-bit) over the
-/// id's UTF-8 bytes, modulo the set size.
-pub fn fallback_icon(session_id: &str) -> &'static str {
-    let mut hash: u32 = 0x811c_9dc5;
-    for byte in session_id.as_bytes() {
-        hash ^= u32::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0193);
+/// Whether the organization verb accepts `name`: a set member or the reset.
+pub fn is_icon_choice(name: &str) -> bool {
+    name == AGENT_ICON || is_session_icon(name)
+}
+
+/// The user's pick from a decoded `icon.json`, if it is one: the marker must
+/// say `"source": "user"` and name a member of this build's set. Anything
+/// else (an automatic SESSION-ICONS-1 marker, a future name) is the agent.
+pub fn user_icon(marker: &serde_json::Value) -> Option<&'static str> {
+    if marker.get("source").and_then(serde_json::Value::as_str) != Some(USER_SOURCE) {
+        return None;
     }
-    SESSION_ICONS[(hash as usize) % SESSION_ICONS.len()]
-}
-
-/// The icon to show: a stored name when it is in the set, otherwise the id
-/// fallback (an unknown or future name never leaves a row without an icon).
-pub fn resolve_icon(session_id: &str, stored: Option<&str>) -> &'static str {
-    stored
-        .and_then(|name| SESSION_ICONS.iter().copied().find(|icon| *icon == name))
-        .unwrap_or_else(|| fallback_icon(session_id))
-}
-
-/// A random icon for a new Session. `RandomState` is seeded from the OS per
-/// process; mixing in the id and the clock keeps successive picks
-/// independent without a new dependency. Host-only: the portable core's
-/// wasm target has no clock, and only a Host creates Sessions.
-#[cfg(feature = "native-host")]
-pub fn random_icon(session_id: &str) -> &'static str {
-    use std::hash::{BuildHasher, Hash, Hasher};
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    session_id.hash(&mut hasher);
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or_default()
-        .hash(&mut hasher);
-    SESSION_ICONS[(hasher.finish() as usize) % SESSION_ICONS.len()]
+    let name = marker.get("icon").and_then(serde_json::Value::as_str)?;
+    SESSION_ICONS.iter().copied().find(|icon| *icon == name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_set_is_curated_unique_and_sized_for_the_picker() {
@@ -103,19 +92,8 @@ mod tests {
         for name in SESSION_ICONS {
             assert!(seen.insert(*name), "duplicate {name}");
             assert!(name.chars().all(|c| c.is_ascii_lowercase()), "{name}");
+            assert_ne!(*name, AGENT_ICON, "the reset value is not an icon");
         }
-    }
-
-    /// Known-answer vectors shared with Swift
-    /// (`SessionIconCatalogTests.testFallbackMatchesTheHost`): both sides
-    /// must derive the same icon for the same id.
-    #[test]
-    fn the_id_fallback_is_stable_and_pinned_for_swift() {
-        assert_eq!(fallback_icon(""), "bicycle");
-        assert_eq!(fallback_icon("s-1"), "crown");
-        assert_eq!(fallback_icon("7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13"), "umbrella");
-        assert_eq!(fallback_icon("ünïcode"), "pizza");
-        assert_eq!(fallback_icon("s-1"), fallback_icon("s-1"));
     }
 
     /// The mapping doc is the generator's input for the client artwork;
@@ -132,19 +110,13 @@ mod tests {
     }
 
     #[test]
-    fn unknown_names_fall_back_to_the_id_icon() {
-        assert_eq!(resolve_icon("abc", Some("rocket")), "rocket");
-        assert_eq!(resolve_icon("abc", Some("not-an-icon")), fallback_icon("abc"));
-        assert_eq!(resolve_icon("abc", Some("")), fallback_icon("abc"));
-        assert_eq!(resolve_icon("abc", None), fallback_icon("abc"));
-    }
-
-    #[cfg(feature = "native-host")]
-    #[test]
-    fn random_picks_come_from_the_set_and_vary() {
-        let picks: std::collections::HashSet<_> =
-            (0..200).map(|n| random_icon(&format!("s-{n}"))).collect();
-        assert!(picks.iter().all(|name| is_session_icon(name)));
-        assert!(picks.len() > 10, "random picks should spread: {picks:?}");
+    fn only_a_user_marker_with_a_known_name_is_a_pick() {
+        assert_eq!(user_icon(&json!({"icon": "rocket", "source": "user"})), Some("rocket"));
+        // SESSION-ICONS-1's automatic create-time markers carry no source.
+        assert_eq!(user_icon(&json!({"icon": "rocket", "updated_at": 1})), None);
+        assert_eq!(user_icon(&json!({"icon": "rocket", "source": "host"})), None);
+        assert_eq!(user_icon(&json!({"icon": "spaceship", "source": "user"})), None);
+        assert_eq!(user_icon(&json!({"source": "user"})), None);
+        assert!(is_icon_choice("agent") && is_icon_choice("leaf") && !is_icon_choice("x"));
     }
 }

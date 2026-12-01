@@ -789,14 +789,16 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
     /// subagents): read-only nested rows, never Sessions. Additive; empty
     /// on older Hosts.
     public let backgroundAgents: [RemoteBackgroundAgent]
-    /// Session icon name from the Host's curated set, verbatim (an unknown
-    /// name round-trips). Draw `resolvedIcon`. Additive; nil on older Hosts.
+    /// The user's icon pick, verbatim (an unknown name round-trips). Only a
+    /// pick when `iconSource == "user"`; a SESSION-ICONS-1 Host sent random
+    /// automatic names here without a source. Draw `userIcon`.
     public let icon: String?
+    /// `"user"` for a user's pick. Additive; nil on older Hosts.
+    public let iconSource: String?
 
-    /// The icon to draw: the published one when this build knows it, else the
-    /// Host's stable id fallback.
-    public var resolvedIcon: UnpeelSessionIcon {
-        UnpeelSessionIcon.resolve(icon, sessionID: id)
+    /// The user's icon pick, or nil to draw the agent's icon.
+    public var userIcon: UnpeelSessionIcon? {
+        UnpeelSessionIcon.userPick(icon, source: iconSource)
     }
 
     public init(
@@ -839,7 +841,8 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         cwd: String? = nil,
         spawnedBy: String? = nil,
         backgroundAgents: [RemoteBackgroundAgent] = [],
-        icon: String? = nil
+        icon: String? = nil,
+        iconSource: String? = nil
     ) {
         self.id = id
         self.projectID = projectID
@@ -881,6 +884,7 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         self.spawnedBy = spawnedBy
         self.backgroundAgents = backgroundAgents
         self.icon = icon
+        self.iconSource = iconSource
     }
 
     // Custom decode so the newer fields are optional on the wire — a Mac that
@@ -901,7 +905,7 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         case cwd
         case activitySource
         case spawnedBy, backgroundAgents
-        case icon
+        case icon, iconSource
     }
 
     public init(from decoder: Decoder) throws {
@@ -953,8 +957,9 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         backgroundAgents = (try? c.decodeIfPresent(
             [RemoteBackgroundAgent].self, forKey: .backgroundAgents
         )) ?? []
-        // Presentation only: a non-string icon degrades to the fallback.
+        // Presentation only: a malformed icon degrades to the agent's icon.
         icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        iconSource = try? c.decodeIfPresent(String.self, forKey: .iconSource)
     }
 }
 

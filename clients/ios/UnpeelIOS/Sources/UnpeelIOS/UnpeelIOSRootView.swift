@@ -2292,15 +2292,14 @@ private struct MacStyleSessionRow: View {
 
                 // Agent-CLI mark right of the date, matching the desktop
                 // sidebar's SessionCommandIcon (12pt in a fixed 14×14 slot).
-                SharedToolIconView(
-                    appID: session.activeAppID,
-                    providerID: session.presentationProviderID,
-                    command: session.command,
-                    size: 12
-                )
-                    .opacity(0.82)
-                    .frame(width: 14, height: 14)
-                    .padding(.leading, 1)
+                // Only beside a user-picked icon: in agent mode the leading
+                // slot already shows this mark (SESSION-ICONS-2).
+                if session.userIcon != nil {
+                    agentMark(size: 12)
+                        .opacity(0.82)
+                        .frame(width: 14, height: 14)
+                        .padding(.leading, 1)
+                }
             }
         }
         .opacity(session.status == .exited ? 0.82 : 1)
@@ -2318,6 +2317,27 @@ private struct MacStyleSessionRow: View {
         .selectedRowBackground(selected, tintHue: tintHue)
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
+    }
+
+    private func agentMark(size: CGFloat) -> some View {
+        SharedToolIconView(
+            appID: session.activeAppID,
+            providerID: session.presentationProviderID,
+            command: session.command,
+            size: size
+        )
+    }
+
+    /// The leading column: the user's pick, else the agent's own mark.
+    @ViewBuilder
+    private var leadingArtwork: some View {
+        if let icon = session.userIcon {
+            SharedSessionIconView(icon: icon, size: 15)
+                .foregroundStyle(IOSSidebarTheme.foreground.opacity(selected ? 0.92 : 0.66))
+        } else {
+            agentMark(size: 14)
+                .opacity(selected ? 0.92 : 0.82)
+        }
     }
 
     // The session's icon fills the leading column; every status indicator
@@ -2342,8 +2362,7 @@ private struct MacStyleSessionRow: View {
 
     private var leadingSlot: some View {
         ZStack(alignment: .topLeading) {
-            SharedSessionIconView(icon: session.resolvedIcon, size: 15)
-                .foregroundStyle(IOSSidebarTheme.foreground.opacity(selected ? 0.92 : 0.66))
+            leadingArtwork
                 .frame(width: 18, height: 18)
                 .mask {
                     ZStack(alignment: .topLeading) {

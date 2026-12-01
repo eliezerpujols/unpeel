@@ -3506,6 +3506,7 @@ extension RemoteHostRuntime {
         static let write = "session.input.write"
         static let titleSet = "session.title.set"
         static let iconSet = "session.icon.set"
+        static let iconReset = "session.icon.reset"
         static let pinSet = "session.pin.set"
         static let stop = "session.stop"
         static let attentionClear = "session.attention.clear"
@@ -3636,7 +3637,8 @@ extension RemoteHostRuntime {
 
     func setSessionIcon(_ sessionID: String, icon: String) async throws {
         try await performOrganizationVerb(
-            capability: HostOperation.iconSet,
+            capability: icon == UnpeelSessionIcon.agentResetValue
+                ? HostOperation.iconReset : HostOperation.iconSet,
             operation: "change icon"
         ) { backend in
             _ = try await backend.setSessionIcon(sessionID: sessionID, icon: icon)

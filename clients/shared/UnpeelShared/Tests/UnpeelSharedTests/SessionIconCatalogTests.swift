@@ -2,20 +2,14 @@ import XCTest
 @testable import UnpeelShared
 
 final class SessionIconCatalogTests: XCTestCase {
-    /// Same vectors as unpeel-core `the_id_fallback_is_stable_and_pinned_for_swift`.
-    func testFallbackMatchesTheHost() {
-        XCTAssertEqual(UnpeelSessionIcon.fallback(for: ""), .bicycle)
-        XCTAssertEqual(UnpeelSessionIcon.fallback(for: "s-1"), .crown)
-        XCTAssertEqual(
-            UnpeelSessionIcon.fallback(for: "7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13"), .umbrella
-        )
-        XCTAssertEqual(UnpeelSessionIcon.fallback(for: "ünïcode"), .pizza)
-    }
-
-    func testResolveAcceptsOnlyKnownNames() {
-        XCTAssertEqual(UnpeelSessionIcon.resolve("leaf", sessionID: "s-1"), .leaf)
-        XCTAssertEqual(UnpeelSessionIcon.resolve("Leaf", sessionID: "s-1"), .crown)
-        XCTAssertEqual(UnpeelSessionIcon.resolve(nil, sessionID: "s-1"), .crown)
+    func testOnlyAUserSourcedKnownNameIsAPick() {
+        XCTAssertEqual(UnpeelSessionIcon.userPick("leaf", source: "user"), .leaf)
+        XCTAssertNil(UnpeelSessionIcon.userPick("leaf", source: nil), "automatic SESSION-ICONS-1 name")
+        XCTAssertNil(UnpeelSessionIcon.userPick("leaf", source: "host"))
+        XCTAssertNil(UnpeelSessionIcon.userPick("Leaf", source: "user"))
+        XCTAssertNil(UnpeelSessionIcon.userPick(nil, source: "user"))
+        XCTAssertNil(UnpeelSessionIcon(rawValue: UnpeelSessionIcon.agentResetValue),
+                     "the reset value is never an icon")
     }
 
     func testEverySessionIconHasTemplateArtwork() {

@@ -1359,8 +1359,10 @@ final class UnpeelStore: ObservableObject {
     private var projectOverrideCache: [String: (stamp: FileStamp, id: String?)] = [:]
 
     /// icon.json decode cache, same (mtime, size) gating as the title marker.
-    /// The disk scan reads it so the startup seed already shows each
-    /// Session's real icon (no fallback-then-swap flash on connect).
+    /// The disk scan reads it so the startup seed already shows a user's
+    /// pick (no agent-then-swap flash on connect). Only a marker with
+    /// `"source": "user"` is a pick; SESSION-ICONS-1's automatic markers read
+    /// as the agent's icon and are never rewritten.
     private var iconMarkerCache: [String: (stamp: FileStamp, icon: String?)] = [:]
 
     private func iconMarkerValue(sessionID: String, dirPath: String) -> String? {
@@ -1374,7 +1376,11 @@ final class UnpeelStore: ObservableObject {
         }
         let icon = FileManager.default.contents(atPath: path)
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-            .flatMap { $0["icon"] as? String }
+            .flatMap { marker in
+                UnpeelSessionIcon.userPick(
+                    marker["icon"] as? String, source: marker["source"] as? String
+                )?.rawValue
+            }
         iconMarkerCache[sessionID] = (stamp, icon)
         return icon
     }
@@ -9285,60 +9291,73 @@ final class UnpeelStore: ObservableObject {
         rescan()
     }
 
-    // MARK: - Session icons (SESSION-ICONS-1)
+    // MARK: - Session icons (SESSION-ICONS-2)
 
-    /// Icons the user just picked, shown until the Host's snapshot (or the
+    /// Choices the user just made, shown until the Host's snapshot (or the
     /// local rescan) publishes them, so a pick never flashes the old icon.
-    @Published private(set) var pendingSessionIcons: [String: UnpeelSessionIcon] = [:]
+    @Published private(set) var pendingSessionIcons: [String: SessionIconChoice] = [:]
 
-    /// The icon a row draws: a pending pick, else the published/stored one,
-    /// else the stable id fallback.
-    func displayedSessionIcon(for session: SessionEntry) -> UnpeelSessionIcon {
-        pendingSessionIcons[session.id] ?? session.sessionIcon
+    /// What a row's status slot shows: a pending choice, else the user's
+    /// published/stored pick, else the agent's icon.
+    func displayedSessionIcon(for session: SessionEntry) -> SessionIconChoice {
+        pendingSessionIcons[session.id] ?? session.iconChoice
     }
 
-    /// Whether this scope can change the Session's icon: every Host that
-    /// advertises `session.icon.set`, and the local shared-marker path.
+    /// Whether this scope can change the Session's icon: the local
+    /// shared-marker path, and Hosts that advertise `session.icon.reset`
+    /// (SESSION-ICONS-2). An older Host stores picks without `source`, which
+    /// every current Controller reads as the agent's icon, so its picker
+    /// would appear to do nothing.
     func canChangeSessionIcon(_ sessionID: String) -> Bool {
         guard routesSessionVerbThroughHost(sessionID) else { return true }
-        return remoteHostRuntime.supportsHostOperation(RemoteHostRuntime.HostOperation.iconSet)
+        return remoteHostRuntime.supportsHostOperation(RemoteHostRuntime.HostOperation.iconReset)
+            && remoteHostRuntime.supportsHostOperation(RemoteHostRuntime.HostOperation.iconSet)
     }
 
     /// Change a Session's icon for every Controller: through the Host verb
     /// when the scope is Host-served, else the shared `icon.json` marker the
-    /// Host reads (same contract as `title.json`).
-    func setSessionIcon(_ sessionID: String, icon: UnpeelSessionIcon) {
+    /// Host reads (same contract as `title.json`). `.agent` removes the pick.
+    func setSessionIcon(_ sessionID: String, choice: SessionIconChoice) {
         let previous = pendingSessionIcons[sessionID]
-        pendingSessionIcons[sessionID] = icon
+        pendingSessionIcons[sessionID] = choice
         SessionIconLog.log.info(
-            "change icon \(sessionID, privacy: .public) → \(icon.rawValue, privacy: .public)"
+            "change icon \(sessionID, privacy: .public) → \(choice.wireValue, privacy: .public)"
         )
         if routesSessionVerbThroughHost(sessionID) {
             performRemoteVerb("Couldn't change the session icon", onFailure: { [weak self] in
                 self?.pendingSessionIcons[sessionID] = previous
             }) { runtime in
-                try await runtime.setSessionIcon(sessionID, icon: icon.rawValue)
+                try await runtime.setSessionIcon(sessionID, icon: choice.wireValue)
             }
             return
         }
-        let wrote = Self.writeSharedMarker(
-            sessionID,
-            .icon,
-            ["icon": icon.rawValue, "updated_at": UInt64(Date().timeIntervalSince1970 * 1000)]
-        )
-        guard wrote else {
-            pendingSessionIcons[sessionID] = previous
-            return
+        switch choice {
+        case .agent:
+            Self.removeSharedMarker(sessionID, .icon)
+        case .custom(let icon):
+            let wrote = Self.writeSharedMarker(
+                sessionID,
+                .icon,
+                [
+                    "icon": icon.rawValue,
+                    "source": UnpeelSessionIcon.userSource,
+                    "updated_at": UInt64(Date().timeIntervalSince1970 * 1000),
+                ]
+            )
+            guard wrote else {
+                pendingSessionIcons[sessionID] = previous
+                return
+            }
         }
         announceStateChange("session-markers")
         rescan()
     }
 
-    /// Drop pending picks the published state has caught up with.
+    /// Drop pending choices the published state has caught up with.
     func settlePendingSessionIcons(with sessions: [String: SessionEntry]) {
         guard !pendingSessionIcons.isEmpty else { return }
-        let settled = pendingSessionIcons.filter { id, icon in
-            sessions[id].map { $0.icon == icon.rawValue } ?? true
+        let settled = pendingSessionIcons.filter { id, choice in
+            sessions[id].map { $0.iconChoice == choice } ?? true
         }
         guard !settled.isEmpty else { return }
         for id in settled.keys { pendingSessionIcons.removeValue(forKey: id) }
@@ -17388,7 +17407,7 @@ extension UnpeelStore {
         entry.worktreeBranch = summary.worktreeBranch
         entry.cwd = summary.cwd
         entry.spawnedBy = summary.spawnedBy
-        entry.icon = summary.icon
+        entry.icon = summary.userIcon?.rawValue
         entry.backgroundAgents = summary.backgroundAgents.isEmpty ? nil : summary.backgroundAgents
         return entry
     }

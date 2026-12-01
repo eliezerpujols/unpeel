@@ -1668,11 +1668,12 @@ fn handle_with_effects(
                 }
                 Some(_) => return (400, error_body("title must be a string")),
             };
-            // `session.icon.set`: one name from the curated set, validated before
-            // any other effect so a bad icon never half-applies a patch.
+            // `session.icon.set` / `session.icon.reset`: a name from the
+            // curated set or "agent", validated before any other effect so a
+            // bad icon never half-applies a patch.
             let icon = match body.get("icon") {
                 None | Some(serde_json::Value::Null) => None,
-                Some(serde_json::Value::String(value)) if unpeel_core::session_icon::is_session_icon(value.trim()) => {
+                Some(serde_json::Value::String(value)) if unpeel_core::session_icon::is_icon_choice(value.trim()) => {
                     Some(value.trim().to_owned())
                 }
                 Some(_) => return (400, error_body("icon must be a session icon name")),

@@ -173,8 +173,8 @@ pub struct SessionRow {
     /// In-process child agents still reporting work (Claude Task-tool
     /// subagents, from `background-hooks/<generation>/`). Display-only.
     pub background_agents: Vec<crate::activity::BackgroundAgentSummary>,
-    /// Stored `icon.json` name, verbatim. The summary resolves it against the
-    /// curated set (unknown or absent → the stable id fallback).
+    /// The user's icon pick (`icon.json` with `"source": "user"`); `None`
+    /// shows the agent's icon.
     pub icon: Option<String>,
 }
 
@@ -826,7 +826,7 @@ pub fn scan_sidebar(
                 id: manifest.session.id.clone(),
                 host_started_at: manifest.pid_started_at,
                 spawned_by: manifest.session.spawned_by.clone(),
-                icon: unpeel_core::session_ops::icon_marker(&manifest.session.id),
+                icon: unpeel_core::session_ops::user_icon(&manifest.session.id).map(str::to_owned),
                 background_agents: if running {
                     engine.background_agents(&manifest.session.id)
                 } else {
@@ -1348,7 +1348,7 @@ pub fn model_from_bridge(
             rows.push(SessionRow {
                 host_started_at: None,
                 spawned_by: None,
-                icon: unpeel_core::session_ops::icon_marker(&id),
+                icon: unpeel_core::session_ops::user_icon(&id).map(str::to_owned),
                 background_agents: Vec::new(),
                 id: id.clone(),
                 project_id: project_id.to_string(),
@@ -1915,12 +1915,16 @@ pub fn mobile_snapshot(
             // `backgroundAgents` lists the in-process children still
             // reporting work. Both are additive and omitted when empty;
             // Controllers nest rows with them and never derive access.
-            // Session icon: always present from this Host, one name from
-            // the curated set (`unpeel_core::session_icon`).
-            obj.insert(
-                "icon".into(),
-                unpeel_core::session_icon::resolve_icon(&row.id, row.icon.as_deref()).into(),
-            );
+            // Session icon: only a user's pick is published (`icon` +
+            // `iconSource: "user"`); without one Controllers draw the
+            // agent's icon (`unpeel_core::session_icon`).
+            if let Some(icon) = row.icon.as_deref() {
+                obj.insert("icon".into(), icon.into());
+                obj.insert(
+                    "iconSource".into(),
+                    unpeel_core::session_icon::USER_SOURCE.into(),
+                );
+            }
             if let Some(creator) = row.spawned_by.as_deref() {
                 obj.insert("spawnedBy".into(), creator.into());
             }
@@ -3041,19 +3045,15 @@ mod tests {
     /// the typed bridge summary keeps it.
     #[test]
     fn session_icon_survives_the_worker_summary_and_the_typed_bridge_hop() {
-        // Exact ids: the fallback hashes them (vectors shared with Swift).
         let row = |id: &str, icon: Option<&str>, at: u64| {
             let mut row = recent_test_row(id, Status::Idle, true, at, false);
             row.id = id.into();
             row.icon = icon.map(str::to_owned);
             row
         };
-        let chosen = row("s-chosen", Some("lighthouse"), 3);
-        let unknown = row("s-1", Some("spaceship"), 2);
-        let legacy = row("7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13", None, 1);
         let model = SidebarModel {
-            rows: vec![chosen, unknown, legacy],
-            items: vec![SidebarItem::Session(0), SidebarItem::Session(1), SidebarItem::Session(2)],
+            rows: vec![row("s-chosen", Some("lighthouse"), 2), row("s-agent", None, 1)],
+            items: vec![SidebarItem::Session(0), SidebarItem::Session(1)],
             expired: Vec::new(),
         };
         let snapshot = mobile_snapshot(&model, None, &std::collections::HashSet::new(), None);
@@ -3066,18 +3066,19 @@ mod tests {
                 .cloned()
                 .unwrap_or_else(|| panic!("{id} published"))
         };
-        assert_eq!(by_id("s-chosen")["icon"], "lighthouse");
-        assert_eq!(by_id("s-1")["icon"], "crown", "unknown name → id fallback");
-        assert_eq!(
-            by_id("7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13")["icon"],
-            "umbrella",
-            "no marker → id fallback"
-        );
+        let chosen = by_id("s-chosen");
+        assert_eq!(chosen["icon"], "lighthouse");
+        assert_eq!(chosen["iconSource"], "user");
+        let agent = by_id("s-agent");
+        assert!(agent.get("icon").is_none(), "no pick: the agent icon, field absent");
+        assert!(agent.get("iconSource").is_none());
 
         let typed: unpeel_core::remote_session_backend::RemoteSessionSummary =
-            serde_json::from_value(by_id("s-chosen")).expect("typed summary decodes");
+            serde_json::from_value(chosen).expect("typed summary decodes");
         assert_eq!(typed.icon.as_deref(), Some("lighthouse"));
-        assert_eq!(serde_json::to_value(&typed).unwrap()["icon"], "lighthouse");
+        assert_eq!(typed.icon_source.as_deref(), Some("user"));
+        let wire = serde_json::to_value(&typed).unwrap();
+        assert_eq!((wire["icon"].as_str(), wire["iconSource"].as_str()), (Some("lighthouse"), Some("user")));
     }
 
     #[test]

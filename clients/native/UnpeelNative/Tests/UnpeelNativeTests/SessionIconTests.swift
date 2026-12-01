@@ -4,8 +4,9 @@ import UnpeelShared
 import XCTest
 @testable import UnpeelNative
 
-/// SESSION-ICONS-1: every session row draws its icon in the status slot,
-/// with the activity dot on top.
+/// SESSION-ICONS-1/-2: every session row draws an icon in the status slot
+/// (the agent's own by default, or the user's pick), with the activity dot
+/// on top.
 @MainActor
 final class SessionIconTests: XCTestCase {
     // MARK: Model
@@ -19,23 +20,46 @@ final class SessionIconTests: XCTestCase {
         }
     }
 
-    func testUnknownOrMissingIconsFallBackToTheStableIdIcon() {
-        var entry = SessionEntry(id: "s-1", projectID: "p", label: "x", command: "", createdAt: 0, status: .idle)
-        XCTAssertEqual(entry.sessionIcon, .crown, "matches the Host's id fallback")
+    func testNoPickOrAnUnknownNameShowsTheAgentIcon() {
+        var entry = SessionEntry(id: "s-1", projectID: "p", label: "x", command: "claude", createdAt: 0, status: .idle)
+        XCTAssertEqual(entry.iconChoice, .agent)
         entry.icon = "spaceship"
-        XCTAssertEqual(entry.sessionIcon, .crown)
+        XCTAssertEqual(entry.iconChoice, .agent)
         entry.icon = "leaf"
-        XCTAssertEqual(entry.sessionIcon, .leaf)
+        XCTAssertEqual(entry.iconChoice, .custom(.leaf))
     }
 
-    func testRemoteSummaryCarriesTheIconIntoTheSidebarEntry() {
-        let summary = RemoteSessionSummary(
-            id: "s", projectID: "p", title: "t", command: "claude",
-            createdAtUnixMs: 1, status: .running, activity: .idle, icon: "lighthouse"
-        )
-        let entry = UnpeelStore.sessionEntry(fromRemote: summary)
-        XCTAssertEqual(entry.icon, "lighthouse")
-        XCTAssertEqual(entry.sessionIcon, .lighthouse)
+    func testRemoteSummaryCarriesOnlyAUserPickIntoTheSidebarEntry() {
+        func entry(icon: String?, source: String?) -> SessionEntry {
+            UnpeelStore.sessionEntry(fromRemote: RemoteSessionSummary(
+                id: "s", projectID: "p", title: "t", command: "claude",
+                createdAtUnixMs: 1, status: .running, activity: .idle,
+                icon: icon, iconSource: source
+            ))
+        }
+        XCTAssertEqual(entry(icon: "lighthouse", source: "user").iconChoice, .custom(.lighthouse))
+        XCTAssertEqual(entry(icon: "lighthouse", source: nil).iconChoice, .agent,
+                       "a SESSION-ICONS-1 Host's automatic icon is the agent's")
+        XCTAssertNil(entry(icon: "lighthouse", source: nil).icon)
+        XCTAssertEqual(entry(icon: nil, source: nil).iconChoice, .agent)
+    }
+
+    // MARK: Right-side agent glyph
+
+    func testTheRightGlyphHidesOnlyWhileTheSlotShowsTheAgent() {
+        func row(_ icon: String?, pending: SessionIconChoice? = nil) -> SessionRowView {
+            var session = SessionEntry(id: "s", projectID: "p", label: "x", command: "codex", createdAt: 0, status: .idle)
+            session.icon = icon
+            var row = SessionRowView(session: session, depth: 1, isSelected: false, onSelect: {})
+            row.sessionIcon = pending
+            return row
+        }
+        XCTAssertEqual(row(nil).leadingArtwork, .agent(appID: nil, command: "codex"))
+        XCTAssertFalse(row(nil).showsTrailingAgentGlyph, "agent mode: shown once, on the left")
+        XCTAssertEqual(row("rocket").leadingArtwork, .custom(.rocket))
+        XCTAssertTrue(row("rocket").showsTrailingAgentGlyph, "custom icon: the agent stays legible")
+        XCTAssertFalse(row("rocket", pending: .agent).showsTrailingAgentGlyph, "a pending reset")
+        XCTAssertTrue(row(nil, pending: .custom(.leaf)).showsTrailingAgentGlyph, "a pending pick")
     }
 
     // MARK: Row badge
@@ -67,7 +91,14 @@ final class SessionIconTests: XCTestCase {
     func testTheDotRendersOnTopOfTheIcon() throws {
         _ = NSApplication.shared
         let center = SessionIconStatusSlot.badgeCenter
-        let withDot = try render(SessionIconStatusSlot(icon: .rocket, badge: .attention))
+        let agentDot = try render(SessionIconStatusSlot(
+            artwork: .agent(appID: nil, command: "claude"), badge: .unread
+        ))
+        let blue = try XCTUnwrap(agentDot.colorAt(
+            x: Int(center.x * 4), y: Int(center.y * 4)
+        )?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(blue.blueComponent, blue.redComponent, "the unread dot sits on the agent mark")
+        let withDot = try render(SessionIconStatusSlot(artwork: .custom(.rocket), badge: .attention))
         let pixel = try XCTUnwrap(withDot.colorAt(
             x: Int(center.x * 4), y: Int(center.y * 4)
         )?.usingColorSpace(.sRGB))
@@ -79,7 +110,7 @@ final class SessionIconTests: XCTestCase {
         XCTAssertEqual(pixel.blueComponent, 0x0B / 255.0, accuracy: 0.08)
 
         // The icon itself still draws everywhere outside the badge.
-        let plain = try render(SessionIconStatusSlot(icon: .rocket, badge: nil))
+        let plain = try render(SessionIconStatusSlot(artwork: .custom(.rocket), badge: nil))
         XCTAssertGreaterThan(opaquePixels(plain), 0)
         XCTAssertLessThanOrEqual(
             opaquePixels(withDot, excludingBadge: true),
@@ -90,7 +121,7 @@ final class SessionIconTests: XCTestCase {
 
     // MARK: Change through the shared marker (local scope)
 
-    func testChangingTheIconWritesTheSharedMarkerTheHostReads() throws {
+    func testPickingAndResettingTheIconUseTheSharedMarkerTheHostReads() throws {
         let env = ProcessInfo.processInfo.environment
         guard let home = env["UNPEEL_HOME"], !home.isEmpty,
               !home.hasPrefix(NSHomeDirectory() + "/.unpeel") else {
@@ -100,20 +131,26 @@ final class SessionIconTests: XCTestCase {
         XCTAssertTrue(Keychain.current is InMemoryKeychainBackend)
         let id = "icon-test-\(UUID().uuidString.prefix(8))"
         let dir = URL(fileURLWithPath: home).appendingPathComponent("app-sessions/\(id)")
+        let markerURL = dir.appendingPathComponent("icon.json")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = UnpeelStore(deferInitialScan: true)
-        store.setSessionIcon(id, icon: .cactus)
-        XCTAssertEqual(store.pendingSessionIcons[id], .cactus, "the pick shows immediately")
-        let marker = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: dir.appendingPathComponent("icon.json"))
-        ) as? [String: Any]
-        XCTAssertEqual(marker?["icon"] as? String, "cactus")
 
+        store.setSessionIcon(id, choice: .custom(.cactus))
+        XCTAssertEqual(store.pendingSessionIcons[id], .custom(.cactus), "the pick shows immediately")
+        let marker = try JSONSerialization.jsonObject(with: Data(contentsOf: markerURL)) as? [String: Any]
+        XCTAssertEqual(marker?["icon"] as? String, "cactus")
+        XCTAssertEqual(marker?["source"] as? String, "user")
         var published = SessionEntry(id: id, projectID: "p", label: "x", command: "", createdAt: 0, status: .idle)
         published.icon = "cactus"
         store.settlePendingSessionIcons(with: [id: published])
         XCTAssertNil(store.pendingSessionIcons[id], "settles once the state catches up")
+
+        store.setSessionIcon(id, choice: .agent)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: markerURL.path), "reset removes the pick")
+        published.icon = nil
+        store.settlePendingSessionIcons(with: [id: published])
+        XCTAssertNil(store.pendingSessionIcons[id])
     }
 
     // MARK: Helpers

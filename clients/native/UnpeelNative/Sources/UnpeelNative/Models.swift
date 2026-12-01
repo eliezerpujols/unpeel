@@ -1235,8 +1235,9 @@ struct SessionEntry: Codable, Identifiable, Hashable, Sendable {
     var worktreePath: String?
     var worktreeBranch: String?
     var spawnedBy: String? = nil
-    /// Session icon name as published by the Host (`icon`) or stored in the
-    /// shared `icon.json` marker; verbatim. Draw `sessionIcon`.
+    /// The user's icon pick (a Host-published `icon` with
+    /// `iconSource: "user"`, or a user `icon.json` marker); nil = the agent's
+    /// icon. Draw `userIcon`.
     var icon: String? = nil
     var role: String? = nil
     var task: String? = nil
@@ -1269,10 +1270,15 @@ struct SessionEntry: Codable, Identifiable, Hashable, Sendable {
     var isLive: Bool { status != .exited }
 
     /// Running in-process children (empty once the Session stopped).
-    /// The icon drawn in the row's status slot: the stored one when known,
-    /// else the Host's stable id fallback (SESSION-ICONS-1).
-    var sessionIcon: UnpeelSessionIcon {
-        UnpeelSessionIcon.resolve(icon, sessionID: id)
+    /// The user's icon pick when this build knows it; nil draws the agent's
+    /// own icon in the status slot (SESSION-ICONS-2).
+    var userIcon: UnpeelSessionIcon? {
+        icon.flatMap(UnpeelSessionIcon.init(rawValue:))
+    }
+
+    /// What the row's status slot shows when nothing is pending.
+    var iconChoice: SessionIconChoice {
+        userIcon.map(SessionIconChoice.custom) ?? .agent
     }
 
     var inProcessAgents: [RemoteBackgroundAgent] {

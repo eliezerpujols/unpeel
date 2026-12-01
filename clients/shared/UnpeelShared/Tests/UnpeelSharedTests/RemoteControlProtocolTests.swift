@@ -1099,18 +1099,20 @@ final class RemoteControlProtocolTests: XCTestCase {
              "status":"running","activity":"idle"\(extra)}
             """.utf8))
         }
-        let rocket = try decode(#","icon":"rocket""#)
-        XCTAssertEqual(rocket.icon, "rocket")
-        XCTAssertEqual(rocket.resolvedIcon, .rocket)
+        let picked = try decode(#","icon":"rocket","iconSource":"user""#)
+        XCTAssertEqual(picked.userIcon, .rocket)
         let again = try JSONDecoder().decode(
-            RemoteSessionSummary.self, from: JSONEncoder().encode(rocket)
+            RemoteSessionSummary.self, from: JSONEncoder().encode(picked)
         )
         XCTAssertEqual(again.icon, "rocket")
+        XCTAssertEqual(again.iconSource, "user")
 
-        let future = try decode(#","icon":"spaceship""#)
+        let future = try decode(#","icon":"spaceship","iconSource":"user""#)
         XCTAssertEqual(future.icon, "spaceship", "kept verbatim for re-encoding")
-        XCTAssertEqual(future.resolvedIcon, .crown, "unknown → id fallback")
-        XCTAssertEqual(try decode("").resolvedIcon, .crown, "older Host → id fallback")
-        XCTAssertEqual(try decode(#","icon":7"#).resolvedIcon, .crown, "malformed → fallback")
+        XCTAssertNil(future.userIcon, "unknown → the agent's icon")
+        XCTAssertNil(try decode(#","icon":"rocket""#).userIcon,
+                     "a SESSION-ICONS-1 Host's automatic icon → the agent's icon")
+        XCTAssertNil(try decode("").userIcon, "no pick → the agent's icon")
+        XCTAssertNil(try decode(#","icon":7,"iconSource":"user""#).userIcon, "malformed → agent")
     }
 }

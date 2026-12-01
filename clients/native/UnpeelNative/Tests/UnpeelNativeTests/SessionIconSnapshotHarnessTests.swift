@@ -35,25 +35,27 @@ final class SessionIconSnapshotHarnessTests: XCTestCase {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         func session(
             _ id: String, _ label: String, _ command: String, _ status: SessionStatus,
-            icon: UnpeelSessionIcon, minutesAgo: Int64,
+            icon: UnpeelSessionIcon? = nil, minutesAgo: Int64,
             spawnedBy: String? = nil, agents: [RemoteBackgroundAgent]? = nil
         ) -> SessionEntry {
             var entry = SessionEntry(
                 id: id, projectID: "p1", label: label, command: command,
                 createdAt: now - minutesAgo * 60_000, status: status
             )
-            entry.icon = icon.rawValue
+            entry.icon = icon?.rawValue
             entry.spawnedBy = spawnedBy
             entry.backgroundAgents = agents
             return entry
         }
+        // Agent icons by default; "Research pricing pages" has a user pick
+        // (custom icon on the left, the agent glyph stays on the right).
         let mixed = [
-            session("refactor", "Refactor the auth flow", "claude", .busy, icon: .rocket, minutesAgo: 70),
-            session("blocked", "Approve the migration", "codex", .attention, icon: .lighthouse, minutesAgo: 50),
-            session("done", "Release notes for 0.9", "claude", .idle, icon: .leaf, minutesAgo: 40),
+            session("refactor", "Refactor the auth flow", "claude", .busy, minutesAgo: 70),
+            session("blocked", "Approve the migration", "codex", .attention, minutesAgo: 50),
+            session("done", "Release notes for 0.9", "claude", .idle, minutesAgo: 40),
             session("research", "Research pricing pages", "codex", .idle, icon: .telescope, minutesAgo: 30),
-            session("shell", "Terminal", "", .idle, icon: .coffee, minutesAgo: 20),
-            session("tests", "Flaky test hunt", "claude", .idle, icon: .cactus, minutesAgo: 10),
+            session("shell", "Terminal", "", .idle, minutesAgo: 20),
+            session("tests", "Flaky test hunt", "codex", .busy, minutesAgo: 10),
         ]
         let quiet = mixed.map { entry -> SessionEntry in
             var entry = entry
@@ -62,12 +64,12 @@ final class SessionIconSnapshotHarnessTests: XCTestCase {
         }
         let explore = RemoteBackgroundAgent(id: "agent-explore", agentType: "Explore", startedAtUnixMs: now - 2 * 60_000)
         let nested = [
-            session("parent", "Refactor the auth flow", "claude", .busy, icon: .rocket, minutesAgo: 60, agents: [explore]),
-            session("helper-tests", "Write migration tests", "codex", .busy, icon: .flower,
+            session("parent", "Refactor the auth flow", "claude", .busy, minutesAgo: 60, agents: [explore]),
+            session("helper-tests", "Write migration tests", "codex", .busy,
                     minutesAgo: 30, spawnedBy: "parent"),
             session("helper-docs", "Review the API docs", "claude", .attention, icon: .feather,
                     minutesAgo: 20, spawnedBy: "parent"),
-            session("release", "Release notes for 0.9", "codex", .idle, icon: .leaf, minutesAgo: 90),
+            session("release", "Release notes for 0.9", "codex", .idle, minutesAgo: 90),
         ]
 
         store.expandedProjectIDs.insert("p1")
@@ -75,8 +77,7 @@ final class SessionIconSnapshotHarnessTests: XCTestCase {
         let scenes: [(name: String, sessions: [SessionEntry], unread: Set<String>, width: CGFloat, height: CGFloat)] = [
             ("sidebar", mixed, ["done"], 280, 330),
             ("no-activity", quiet, [], 280, 330),
-            ("subagents", nested, [], 280, 290),
-            ("narrow", mixed, ["done"], 196, 330),
+            ("subagents", nested, ["release"], 280, 290),
         ]
         for (mode, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let appearance = NSAppearance(named: name)
@@ -101,12 +102,14 @@ final class SessionIconSnapshotHarnessTests: XCTestCase {
                 }
             }
             // The picker as its popover shows it.
-            let pickerSize = NSSize(width: 236, height: 248)
-            let picker = SessionIconPicker(current: .lighthouse) { _ in }
-                .frame(width: pickerSize.width, height: pickerSize.height)
-                .background(Color(nsColor: .windowBackgroundColor))
-            try render(picker, size: pickerSize, appearance: appearance,
-                       to: "\(outDir)/session-icons-picker-\(mode).png")
+            for (variant, current) in [("agent", SessionIconChoice.agent), ("custom", .custom(.lighthouse))] {
+                let pickerSize = NSSize(width: 236, height: 286)
+                let picker = SessionIconPicker(current: current, agentCommand: "claude") { _ in }
+                    .frame(width: pickerSize.width, height: pickerSize.height)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                try render(picker, size: pickerSize, appearance: appearance,
+                           to: "\(outDir)/session-icons-picker-\(variant)-\(mode).png")
+            }
         }
         store.setSessionsForTesting(projects: [], sessions: [], selectedSessionID: nil, unreadSessionIDs: [])
     }
