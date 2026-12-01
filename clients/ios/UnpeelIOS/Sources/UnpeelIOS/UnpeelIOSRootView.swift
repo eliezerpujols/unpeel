@@ -2047,7 +2047,10 @@ private struct MacStyleProjectRow: View {
                     .foregroundStyle(folderTint)
                 }
             }
-                .frame(width: isChildFolder ? 12 : 22, height: 22)
+                // A child folder's chevron fills the session icon column;
+                // its 1pt over the 18pt slot evens out the row's 7pt gap
+                // against the session row's 8pt.
+                .frame(width: isChildFolder ? IOSSidebarIndent.slot + 1 : 22, height: 22)
                 .overlay(alignment: .topTrailing) {
                     // Attention only — the green "busy" dot was an old
                     // design; the desktop has no busy marker on project rows.
@@ -2116,10 +2119,10 @@ private struct MacStyleProjectRow: View {
         .padding(EdgeInsets(
             top: 2,
             leading: isChildFolder
-                // 18 + chevron 12 + spacing 7 = the 37pt text column used
-                // by a normal session under this parent project.
-                ? 18 + CGFloat(max(0, depth - 1)) * 14
-                : 7 + CGFloat(depth) * 14,
+                // Sits like a session of its parent: chevron in the icon
+                // column, name on the session label column.
+                ? IOSSidebarIndent.leading(depth: depth)
+                : 7 + CGFloat(depth) * IOSSidebarIndent.step,
             bottom: 2,
             trailing: 7
         ))
@@ -2190,7 +2193,7 @@ private struct IOSSubagentActivityRow: View {
             .foregroundStyle(.secondary)
             .padding(EdgeInsets(
                 top: 6,
-                leading: 11 + CGFloat(max(depth - 1, 0)) * 14,
+                leading: IOSSidebarIndent.leading(depth: depth),
                 bottom: 6,
                 trailing: 12
             ))
@@ -2303,13 +2306,12 @@ private struct MacStyleSessionRow: View {
             }
         }
         .opacity(session.status == .exited ? 0.82 : 1)
-        // Align the session LABEL with the parent project/folder NAME: indent
-        // at the parent's depth (depth-1) and offset by (projectLeading 7 +
-        // folderIconFrame 22 − sessionSlotFrame 18) = 11, so the text columns
-        // line up rather than the session sitting one level deeper.
+        // The session's ICON starts at its parent's label x: the folder's
+        // name, or the creator's label for a sub-agent (IOSSidebarIndent,
+        // the desktop's SidebarIndent rule).
         .padding(EdgeInsets(
             top: 2,
-            leading: 11 + CGFloat(max(depth - 1, 0)) * 14,
+            leading: IOSSidebarIndent.leading(depth: depth),
             bottom: 2,
             trailing: 9
         ))
@@ -2406,6 +2408,23 @@ private struct MacStyleSessionRow: View {
     }
 }
 
+
+/// The phone sidebar's column rule (desktop parity): a row's leading icon
+/// starts at its parent's label x, so every level steps in by one icon slot
+/// plus its gap. Rows count `depth` from the project (its sessions are 1).
+enum IOSSidebarIndent {
+    /// Session status slot width.
+    static let slot: CGFloat = 18
+    /// One level: slot + the session row's 8pt gap.
+    static let step: CGFloat = slot + 8
+    /// A top-level project's name x: 7pt lead + 22pt folder mark + 7pt gap.
+    static let column: CGFloat = 7 + 22 + 7
+
+    /// Leading padding of a row at `depth` (1 = directly under a project).
+    static func leading(depth: Int) -> CGFloat {
+        column + CGFloat(max(depth - 1, 0)) * step
+    }
+}
 
 enum RelativeAge {
     static func shortString(fromUnixMs unixMs: Int64, at date: Date = Date()) -> String {

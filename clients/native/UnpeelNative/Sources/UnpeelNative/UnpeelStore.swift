@@ -16785,6 +16785,13 @@ extension UnpeelStore {
         availablePresets = PluginPresetFilter().visiblePresets(presets)
     }
 
+    /// Tests and offscreen previews only: pin these Sessions in the sidebar
+    /// without touching the shared pins file.
+    func setPinnedSessionsForTesting(_ pins: [PinnedSidebarSession]) {
+        pinnedByProject = Dictionary(grouping: pins, by: \.projectID)
+        invalidateSidebarLists()
+    }
+
     /// Tests and offscreen previews only: show these projects and Sessions
     /// (as if a scan found them) and select one. Pins them against rescans.
     func setSessionsForTesting(

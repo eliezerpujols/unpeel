@@ -1963,7 +1963,6 @@ private struct SidebarPooledListBody: View {
             SessionRowView(
                 session: row.entry,
                 depth: row.depth,
-                indentBase: 9,
                 isSelected: row.isSelected,
                 isUnread: row.isUnread,
                 isPinned: row.isPinned,

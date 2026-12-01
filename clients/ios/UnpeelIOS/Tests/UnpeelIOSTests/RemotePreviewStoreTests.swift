@@ -1222,6 +1222,23 @@ final class RemotePreviewStoreTests: XCTestCase {
         XCTAssertFalse(tree.rendersUnderAnotherRow(orphan), "a stopped creator promotes its helpers")
     }
 
+    /// SIDEBAR-ALIGN-1 (desktop parity): a row's icon starts at its
+    /// parent's label x at every depth. Folder name x = lead + mark + gap;
+    /// session label x = leading + slot + 8.
+    func testSidebarRowIconsStartAtTheirParentsLabel() {
+        let projectName: CGFloat = 7 + 22 + 7
+        XCTAssertEqual(IOSSidebarIndent.leading(depth: 1), projectName, "sessions under a project")
+        for depth in 1...4 {
+            let label = IOSSidebarIndent.leading(depth: depth) + IOSSidebarIndent.slot + 8
+            XCTAssertEqual(IOSSidebarIndent.leading(depth: depth + 1), label,
+                           "a sub-agent (or a child folder's session) at depth \(depth + 1)")
+            // A child folder at `depth`: chevron (slot + 1) + 7pt gap puts
+            // its name on the same column as a session label.
+            let childFolderName = IOSSidebarIndent.leading(depth: depth) + IOSSidebarIndent.slot + 1 + 7
+            XCTAssertEqual(childFolderName, label, "child folder name at depth \(depth)")
+        }
+    }
+
     /// SESSION-ICONS-2, last hop: the phone's sidebar tree carries the
     /// Host's user pick (`icon` + `iconSource: "user"`); everything else,
     /// including a SESSION-ICONS-1 Host's automatic icon, draws the agent's.

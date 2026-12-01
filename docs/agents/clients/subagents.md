@@ -2,7 +2,8 @@
 
 When an agent splits work across helpers, the helpers render **inside** its
 row in the sidebar. They appear as an indented, collapsible group under a
-thin vertical guide line, and the creator's row gets a hierarchy chip. This
+thin vertical guide line, each helper's icon starting at its creator's label
+x (the sidebar's [column rule](worktrees.md)), and the creator's row gets a hierarchy chip. This
 is presentation only. It never grants, revokes or narrows any access (see
 [Sessions MCP](../sessions-mcp.md)).
 

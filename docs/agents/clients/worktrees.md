@@ -38,13 +38,18 @@ Worktree children render as **inline collapsible folder rows** directly under
 the parent project's header, above the parent's own sessions — in the Mac app
 and phone sidebar (previously also the TUI, removed 2026-09-03). There is no
 drill-in navigation (the app's slide-in "Worktrees" panel and the TUI's
-scoped view + back row — the latter moot now — are gone). Folder rows
-lead with a disclosure chevron in the session-mark gutter, align their names
-with the parent's normal session labels, render those names at full foreground
-contrast (top-level project names remain muted), default collapsed, show a
-`+` badge on hover, and surface busy shimmer / attention from folded sessions.
-Sessions inside a folder use one standard indentation step beneath
-its label, without an additional child-folder offset. (The now-removed TUI's
+scoped view + back row — the latter moot now — are gone). The sidebar follows one column rule on the Mac and the phone: **a row's
+leading icon starts at its parent's label x** (`SidebarIndent`,
+`IOSSidebarIndent`). A project's sessions start their icons under the
+project name. A child folder sits like a session of its parent, with its
+disclosure chevron in the session icon column and its name on the session
+label column, so the sessions inside it start under that name. Sub-agents
+follow the same rule under their creator ([sub-agents](subagents.md)). Every
+level steps in by one icon slot plus its gap: 23pt on the Mac, 26pt on the
+phone. `SidebarAlignmentTests` measures the rendered rows at every depth.
+Folder rows render their names at full foreground contrast (top-level
+project names remain muted), default collapsed, show a `+` badge on hover,
+and surface busy shimmer / attention from folded sessions. (The now-removed TUI's
 child-folder chevrons occupied the left gutter so plain group names aligned
 with normal session labels.) Project-chevron backgrounds appear only when that project has an
 explicit folder color.

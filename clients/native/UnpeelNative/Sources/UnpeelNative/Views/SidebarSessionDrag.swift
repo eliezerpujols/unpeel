@@ -3434,7 +3434,6 @@ private struct SidebarSessionDragCardView: View {
                 SessionRowView(
                     session: session,
                     depth: card.depth,
-                    indentBase: 9,
                     isSelected: card.isSelected,
                     isUnread: card.isUnread,
                     onSelect: {}
@@ -3461,7 +3460,7 @@ private struct SidebarSessionDragCardView: View {
                     ChevronGlyph(glyph: "›", size: 17)
                         .foregroundStyle(Theme.mutedForeground)
                         .opacity(0.6)
-                        .frame(width: 11, height: 18)
+                        .frame(width: SidebarIndent.slot, height: 18)
                     Text(card.folderName ?? "")
                         .font(Theme.sessionLabelFont)
                         .foregroundStyle(Theme.foreground)
@@ -3470,7 +3469,7 @@ private struct SidebarSessionDragCardView: View {
                 }
                 .padding(EdgeInsets(
                     top: 2,
-                    leading: 9 + CGFloat(max(0, card.depth - 1)) * 14,
+                    leading: SidebarIndent.leading(depth: max(0, card.depth - 1)),
                     bottom: 2,
                     trailing: 9
                 ))

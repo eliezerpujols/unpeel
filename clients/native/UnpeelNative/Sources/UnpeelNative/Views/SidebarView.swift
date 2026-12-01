@@ -1667,7 +1667,6 @@ struct ProjectNodeView: View {
                 EmptySessionsPlaceholderRow(
                     label: node.sessions.isEmpty ? "No sessions yet." : "No active sessions.",
                     depth: depth,
-                    indentBase: 28,
                     menuPresets: store.displayAvailablePresets,
                     onLaunch: { preset in
                         store.launchSession(
@@ -1765,9 +1764,8 @@ struct ProjectNodeView: View {
         let row = SessionRowView(
             session: session,
             depth: rowDepth,
-            // Depth alone supplies the standard 14pt nesting step beneath a
-            // child folder; no extra child-folder offset is needed.
-            indentBase: 9,
+            // Depth alone supplies the nesting step (SidebarIndent): the
+            // icon lands on the parent folder's or creator's label.
             isSelected: false,
             selectionState: store.sessionSelection.rowState(for: session.id),
             shortcutHint: shortcutHint,
@@ -1994,9 +1992,8 @@ struct ProjectNodeView: View {
 /// as the project row's "+" (blank terminal + presets + Manage presets).
 struct EmptySessionsPlaceholderRow: View {
     var label = "No sessions yet."
+    /// Its text starts on the folder's label column (SidebarIndent).
     let depth: Int
-    /// 28 aligns with session labels; depth supplies nested indentation.
-    var indentBase: CGFloat = 28
     let menuPresets: [Preset]
     let onLaunch: (Preset) -> Void
     var onManagePresets: () -> Void = {}
@@ -2038,7 +2035,9 @@ struct EmptySessionsPlaceholderRow: View {
         }
         .padding(EdgeInsets(
             top: 4,
-            leading: 28 + CGFloat(depth) * 14,
+            // Text starts on the folder's label column (6pt is the pill's
+            // own inset).
+            leading: SidebarIndent.leading(depth: depth) - 6,
             bottom: 4,
             trailing: 0
         ))
@@ -2080,7 +2079,9 @@ struct SidebarShowMoreRow: View {
         }
         .padding(EdgeInsets(
             top: 4,
-            leading: 28 + CGFloat(depth) * 14,
+            // Text starts on the folder's label column (6pt is the pill's
+            // own inset).
+            leading: SidebarIndent.leading(depth: depth) - 6,
             bottom: 4,
             trailing: 0
         ))
@@ -2235,14 +2236,15 @@ struct ProjectRowView: View {
     /// level indent); branch-specific bits stay keyed on `isWorktreeChild`.
     private var isChildFolder: Bool { node.project.parentProjectID != nil }
 
-    /// Inline child-folder NAMES share the parent project's normal session
-    /// text column. Their disclosure chevron occupies the session mark gutter
-    /// to the left, while sessions inside the folder still step in another
-    /// level. Plain project headers keep the 7pt base.
+    /// Inline child folders sit like a session of their parent: the
+    /// disclosure chevron in the session icon column (the parent's label x)
+    /// and the name on the session label column, so the sessions inside
+    /// step in one more level under that name (SidebarIndent). Plain
+    /// project headers keep the 7pt base.
     private var rowLeading: CGFloat {
         isChildFolder
-            ? 10 + CGFloat(max(0, depth - 1)) * 14
-            : 7 + CGFloat(depth) * 14
+            ? SidebarIndent.leading(depth: max(0, depth - 1))
+            : 7 + CGFloat(depth) * SidebarIndent.step
     }
 
     @State private var hovering = false
@@ -2335,7 +2337,7 @@ struct ProjectRowView: View {
         }
         // The chevron is a narrow glyph — a full 18pt slot reads as a gap
         // between it and the name, so child folder rows tighten the mark.
-        .frame(width: isChildFolder ? 11 : 18, height: 18)
+        .frame(width: isChildFolder ? SidebarIndent.slot : 18, height: 18)
         .overlay(alignment: .topTrailing) {
             // .project-state-dot (ProjectItem.svelte:1929-1946):
             // 6px, top/right 1px; attention #eab308 w/ 4px 20% halo.
@@ -2359,25 +2361,27 @@ struct ProjectRowView: View {
                 // Keep the disclosure glyph in its current gutter, but move
                 // the child-folder name onto the same text column as normal
                 // session labels beneath the parent project.
-                .padding(.trailing, isChildFolder ? 4 : 0)
 
             // .project-name: fg at 0.6; while shimmering the CSS sets
             // opacity 1 and sweeps a 80%→100%→80% currentColor gradient
             // across the glyphs (ProjectItem.svelte:2083-2102).
-            if showsBusyShimmer {
-                ShimmerLabel(
-                    text: node.project.name,
-                    color: NSColor(Theme.foreground)
-                )
-            } else {
-                Text(node.project.name)
-                    .font(Theme.rowLabelFont)
-                    .foregroundStyle(
-                        isChildFolder ? Theme.foreground : Theme.foreground.opacity(0.6)
+            Group {
+                if showsBusyShimmer {
+                    ShimmerLabel(
+                        text: node.project.name,
+                        color: NSColor(Theme.foreground)
                     )
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                } else {
+                    Text(node.project.name)
+                        .font(Theme.rowLabelFont)
+                        .foregroundStyle(
+                            isChildFolder ? Theme.foreground : Theme.foreground.opacity(0.6)
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
+            .sidebarAlignmentAnchor(.folderLabel(node.id))
 
             if isPinned {
                 SidebarPinnedIndicator()
@@ -3102,8 +3106,8 @@ struct SessionRowRenameField: View {
 struct SessionRowView: View {
     let session: SessionEntry
     let depth: Int
-    /// Leading padding base; depth supplies one standard 14pt nesting step.
-    var indentBase: CGFloat = 9
+    /// Leading padding base; depth supplies one nesting step per level.
+    var indentBase: CGFloat = SidebarIndent.column
     /// Snapshot rows and detached drag cards supply a fixed selection value.
     /// Live sidebar rows leave that false and hand selection to the tiny
     /// observed background leaf below, so changing tabs does not rebuild the
@@ -3257,6 +3261,7 @@ struct SessionRowView: View {
     private var normalRow: some View {
         HStack(spacing: 7) {
             leadingSlot
+                .sidebarAlignmentAnchor(.sessionSlot(session.id))
 
             if isEditing {
                 SessionRowRenameField(
@@ -3275,6 +3280,7 @@ struct SessionRowView: View {
                         session.label,
                         isHovering: isHovering
                     )
+                        .sidebarAlignmentAnchor(.sessionLabel(session.id))
                         // Double-click the label → inline rename
                         // (ondblclick → startEditing, ProjectItem.svelte:1503).
                         // simultaneousGesture so the row's single-tap select is
@@ -3383,7 +3389,7 @@ struct SessionRowView: View {
                 ? 0.5
                 : (session.isLive ? 1 : (isHovering ? 0.9 : 0.55))
         )
-        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * 14, bottom: 2, trailing: 9))
+        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * SidebarIndent.step, bottom: 2, trailing: 9))
         .frame(minHeight: Theme.sessionRowHeight)
         .overlay(alignment: .leading) {
             if nestingLevel > 0 {
@@ -3613,7 +3619,7 @@ struct SessionRowView: View {
             ConfirmPillButton(label: "Cancel", destructive: false, action: onCancelRemove)
             ConfirmPillButton(label: "Remove", destructive: true, action: onConfirmRemove)
         }
-        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * 14, bottom: 2, trailing: 5))
+        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * SidebarIndent.step, bottom: 2, trailing: 5))
         .frame(minHeight: Theme.sessionRowHeight)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -3638,7 +3644,7 @@ struct SessionRowView: View {
             ConfirmPillButton(label: "Cancel", destructive: false, action: onCancelStop)
             ConfirmPillButton(label: "Stop", destructive: true, action: onConfirmStop)
         }
-        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * 14, bottom: 2, trailing: 5))
+        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * SidebarIndent.step, bottom: 2, trailing: 5))
         .frame(minHeight: Theme.sessionRowHeight)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -3806,6 +3812,75 @@ struct SubagentDisclosureChip: View {
     }
 }
 
+// MARK: - Indentation
+
+/// The sidebar's one column rule: a row's leading icon starts at its
+/// parent's label x. Sessions line up under their folder's name, child
+/// folders' chevrons too, and sub-agents under their creator's label, so
+/// every level steps in by exactly one icon slot plus its gap.
+enum SidebarIndent {
+    /// Leading icon slot width (session status slot, child-folder chevron).
+    static let slot: CGFloat = 16
+    /// Gap between a row's leading slot and its label.
+    static let gap: CGFloat = 7
+    /// One nesting level: slot + gap.
+    static let step: CGFloat = slot + gap
+    /// A top-level project's label x within its row (7pt lead + 18pt
+    /// folder mark + gap), which is where its sessions' icons start.
+    static let column: CGFloat = 7 + 18 + gap
+
+    /// Leading padding of a row whose icon sits `depth` levels in.
+    static func leading(depth: Int) -> CGFloat {
+        column + CGFloat(depth) * step
+    }
+}
+
+// MARK: - Alignment probe (layout tests)
+
+/// Where a sidebar row's leading pieces land, so layout tests can check the
+/// column rule: a row's leading icon starts at its parent's label x
+/// (sessions under a folder's name, sub-agents under their creator's
+/// label). Off unless a test turns it on, so normal rows add no geometry
+/// readers.
+enum SidebarAlignmentAnchor: Hashable {
+    case folderLabel(String)
+    case sessionSlot(String)
+    case sessionLabel(String)
+}
+
+struct SidebarAlignmentKey: PreferenceKey {
+    static let defaultValue: [SidebarAlignmentAnchor: CGFloat] = [:]
+    static func reduce(
+        value: inout [SidebarAlignmentAnchor: CGFloat],
+        nextValue: () -> [SidebarAlignmentAnchor: CGFloat]
+    ) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+enum SidebarAlignmentProbe {
+    /// Set by layout tests before the sidebar is built.
+    nonisolated(unsafe) static var isEnabled = false
+}
+
+extension View {
+    /// Report this view's leading x (global) under `anchor` while the probe
+    /// is on; a no-op otherwise.
+    @ViewBuilder
+    func sidebarAlignmentAnchor(_ anchor: SidebarAlignmentAnchor) -> some View {
+        if SidebarAlignmentProbe.isEnabled {
+            background(GeometryReader { proxy in
+                Color.clear.preference(
+                    key: SidebarAlignmentKey.self,
+                    value: [anchor: proxy.frame(in: .global).minX]
+                )
+            })
+        } else {
+            self
+        }
+    }
+}
+
 /// Thin vertical guides through each ancestor's leading status slot, so a
 /// run of nested rows reads as one indented group (rows abut, so the
 /// segments join into a continuous line).
@@ -3820,7 +3895,7 @@ struct SubagentNestingGuides: View {
                 Rectangle()
                     .fill(Theme.foreground.opacity(0.14))
                     .frame(width: 1)
-                    .offset(x: indentBase + CGFloat(depth - level) * 14 + 7.5)
+                    .offset(x: indentBase + CGFloat(depth - level) * SidebarIndent.step + 7.5)
             }
         }
         .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -3836,7 +3911,7 @@ struct SubagentActivityRow: View {
     let agent: RemoteBackgroundAgent
     let parentCommand: String
     let depth: Int
-    var indentBase: CGFloat = 9
+    var indentBase: CGFloat = SidebarIndent.column
     var nestingLevel = 1
     let onSelect: () -> Void
     @State private var hovering = false
@@ -3845,6 +3920,7 @@ struct SubagentActivityRow: View {
         HStack(spacing: 7) {
             BrailleSpinner(color: Theme.toolSpinnerColor(forCommand: parentCommand))
                 .frame(width: 16, height: 16)
+                .sidebarAlignmentAnchor(.sessionSlot(agent.id))
             Text(agent.displayName)
                 .font(Theme.sessionLabelFont)
                 .lineLimit(1)
@@ -3860,7 +3936,7 @@ struct SubagentActivityRow: View {
             Color.clear.frame(width: 16, height: 16).padding(.leading, 3)
         }
         .foregroundStyle(Theme.mutedForeground)
-        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * 14, bottom: 2, trailing: 9))
+        .padding(EdgeInsets(top: 2, leading: indentBase + CGFloat(depth) * SidebarIndent.step, bottom: 2, trailing: 9))
         .frame(minHeight: Theme.sessionRowHeight)
         .overlay(alignment: .leading) {
             SubagentNestingGuides(levels: nestingLevel, depth: depth, indentBase: indentBase)
