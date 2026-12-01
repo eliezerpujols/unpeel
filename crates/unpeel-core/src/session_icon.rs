@@ -51,6 +51,7 @@ pub const SESSION_ICONS: &[&str] = &[
     "rainbow",
     "mushroom",
     "balloon",
+    "dialog",
 ];
 
 /// Organization-verb value that resets a Session to its agent's icon.

@@ -40,6 +40,7 @@ public enum UnpeelSessionIcon: String, CaseIterable, Sendable {
     case rainbow
     case mushroom
     case balloon
+    case dialog
 
     /// White template artwork on a 24-point grid.
     public var svgSource: String {
@@ -116,6 +117,8 @@ public enum UnpeelSessionIcon: String, CaseIterable, Sendable {
             return ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#FFFFFF" stroke-width="1.5"><path d="M10.2762 13C12 16 8.67845 17.3826 9.02566 19.2747C9.43204 21.4891 11.7394 22.6415 13.4795 21.6298C15.9467 20.1953 14.8948 14.8029 13.9117 13.0196" stroke-linecap="round"/><path d="M12.0153 2C7.3429 2 3.53836 4.64819 3.01988 9.03138C2.29466 15.1623 21.6547 13.4713 20.9829 8.81893C20.3684 4.56276 16.6118 2 12.0153 2Z"/><path d="M16 6C17 6 18 7 18 8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
         case .balloon:
             return ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#FFFFFF" stroke-width="1.5"><path d="M18 8C18 12.5 14 17 12 17C10 17 6 12.5 6 8C6 4.68629 8.68629 2 12 2C15.3137 2 18 4.68629 18 8Z" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 6C13.1046 6 14 6.89543 14 8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 17V17.3229C12 17.749 12 17.9621 11.9611 18.1564C11.867 18.6269 11.6068 19.0479 11.228 19.3425C11.0716 19.4642 10.8811 19.5595 10.5 19.75L10.3416 19.8292C10.1137 19.9431 9.99973 20.0001 9.90086 20.0652C9.40808 20.3893 9.08351 20.9145 9.01396 21.5002C9 21.6177 9 21.7452 9 22" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+        case .dialog:
+            return ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#FFFFFF" stroke-width="1.5"><path d="M16 22C12.6863 22 10 19.3137 10 16C10 12.6863 12.6863 10 16 10C19.3137 10 22 12.6863 22 16C22 16.8449 21.8966 17.6171 21.6091 18.3339C21.1679 19.4341 21.2535 20.3731 22 21.3684C21.1401 21.7881 19.8728 21.7739 19.1579 21.0984C18.2401 21.6683 17.1598 22 16 22Z" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 19.5C7.38818 19.2825 6.80668 18.9851 6.26316 18.6476C5.19084 19.6608 3.28981 19.6821 2 19.0526C3.11974 17.5596 3.24821 16.1512 2.58633 14.5009C2.1551 13.4257 2 12.2673 2 11C2 6.02944 6.02944 2 11 2C14.7292 2 18.1345 4.26806 19.5 7.5" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
         }
     }
 }

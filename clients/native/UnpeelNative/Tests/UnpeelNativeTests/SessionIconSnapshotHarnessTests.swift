@@ -103,7 +103,7 @@ final class SessionIconSnapshotHarnessTests: XCTestCase {
             }
             // The picker as its popover shows it.
             for (variant, current) in [("agent", SessionIconChoice.agent), ("custom", .custom(.lighthouse))] {
-                let pickerSize = NSSize(width: 236, height: 286)
+                let pickerSize = NSSize(width: 236, height: 320)
                 let picker = SessionIconPicker(current: current, agentCommand: "claude") { _ in }
                     .frame(width: pickerSize.width, height: pickerSize.height)
                     .background(Color(nsColor: .windowBackgroundColor))

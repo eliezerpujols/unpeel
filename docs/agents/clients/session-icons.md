@@ -114,7 +114,7 @@ Tests pin each hop:
 
 ## The set
 
-There are 36 Hugeicons, listed under **Session icons** in the
+There are 37 Hugeicons, listed under **Session icons** in the
 [icon mapping](hugeicons-mapping.md). They are friendly objects, chosen so
 none reads as a status, agent or chrome glyph. The doc is the generator's
 input. `scripts/generate-hugeicons.mjs` writes the Mac's `AppIcon.session*`

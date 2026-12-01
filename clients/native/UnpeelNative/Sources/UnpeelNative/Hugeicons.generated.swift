@@ -131,6 +131,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case sessionCoffee
     case sessionCompass
     case sessionCrown
+    case sessionDialog
     case sessionDiamond
     case sessionFeather
     case sessionFish
@@ -568,6 +569,8 @@ enum AppIcon: String, CaseIterable, Sendable {
             return .init(strokes: HugeiconsGlyph.mushroom)
         case .sessionBalloon:
             return .init(strokes: HugeiconsGlyph.balloon)
+        case .sessionDialog:
+            return .init(strokes: HugeiconsGlyph.chatting01)
         }
     }
 }
@@ -764,6 +767,11 @@ private enum HugeiconsGlyph {
     <path d="M6 17L2.5 18" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M3.28125 11C3.34566 10.7775 3.42057 10.5588 3.50547 10.3443C3.71942 9.8037 3.82639 9.53341 3.83453 9.36834C3.84266 9.20326 3.75537 8.89775 3.58077 8.28671C3.23955 7.09254 3.19717 5.63145 3.52602 4.5068C3.65296 4.07268 3.71643 3.85562 4.38389 3.58155C5.05136 3.30749 5.39987 3.5011 6.09689 3.88833L8.99774 5.4999C8.99774 5.4999 9.99774 4.9999 11.9977 4.9999C13.9977 4.9999 14.9977 5.4999 14.9977 5.4999L17.8986 3.88833C18.5956 3.5011 18.9441 3.30749 19.6116 3.58155C20.2791 3.85562 20.3425 4.07268 20.4695 4.5068C20.7983 5.63145 20.7559 7.09254 20.4147 8.28671C20.2401 8.89775 20.1528 9.20326 20.161 9.36834C20.1691 9.53341 20.2761 9.8037 20.49 10.3443C20.5749 10.5588 20.6498 10.7775 20.7142 11" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M17 19.6528C15.5699 20.5037 13.8501 21 12 21C10.1499 21 8.4301 20.5037 7 19.6528" stroke-linecap="round" stroke-linejoin="round"/>
+    """##
+
+    static let chatting01 = ##"""
+    <path d="M16 22C12.6863 22 10 19.3137 10 16C10 12.6863 12.6863 10 16 10C19.3137 10 22 12.6863 22 16C22 16.8449 21.8966 17.6171 21.6091 18.3339C21.1679 19.4341 21.2535 20.3731 22 21.3684C21.1401 21.7881 19.8728 21.7739 19.1579 21.0984C18.2401 21.6683 17.1598 22 16 22Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8 19.5C7.38818 19.2825 6.80668 18.9851 6.26316 18.6476C5.19084 19.6608 3.28981 19.6821 2 19.0526C3.11974 17.5596 3.24821 16.1512 2.58633 14.5009C2.1551 13.4257 2 12.2673 2 11C2 6.02944 6.02944 2 11 2C14.7292 2 18.1345 4.26806 19.5 7.5" stroke-linecap="round" stroke-linejoin="round"/>
     """##
 
     static let checkmarkBadge01 = ##"""

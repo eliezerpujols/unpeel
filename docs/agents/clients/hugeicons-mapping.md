@@ -271,6 +271,7 @@ reads as a status, agent or chrome glyph.
 | `SessionIcon.rainbow` | `sessionRainbow` | `RainbowIcon` | `line` | Session icon "rainbow". |
 | `SessionIcon.mushroom` | `sessionMushroom` | `MushroomIcon` | `line` | Session icon "mushroom". |
 | `SessionIcon.balloon` | `sessionBalloon` | `BalloonIcon` | `line` | Session icon "balloon". |
+| `SessionIcon.dialog` | `sessionDialog` | `Chatting01Icon` | `line` | Session icon "dialog": two bubbles, distinct from the side-chat bubble with a plus. |
 
 ## Native controls
 
