@@ -1222,6 +1222,32 @@ final class RemotePreviewStoreTests: XCTestCase {
         XCTAssertFalse(tree.rendersUnderAnotherRow(orphan), "a stopped creator promotes its helpers")
     }
 
+    /// SESSION-ICONS-1, last hop: the phone's sidebar tree carries the
+    /// Host's `icon` and resolves unknown or missing names to the same id
+    /// fallback as every other Controller.
+    func testSidebarRowsCarryTheHostSessionIcon() throws {
+        let json = Data("""
+        [{"id":"chosen","projectID":"project-unpeel","providerID":"claude","title":"a",
+          "command":"claude","createdAtUnixMs":1,"status":"running","activity":"idle",
+          "icon":"lighthouse"},
+         {"id":"s-1","projectID":"project-unpeel","providerID":"claude","title":"b",
+          "command":"claude","createdAtUnixMs":2,"status":"running","activity":"idle",
+          "icon":"spaceship"},
+         {"id":"7f3c2a90-1d2e-4b5f-9a61-0c8e2f4d6b13","projectID":"project-unpeel",
+          "providerID":"claude","title":"c","command":"claude","createdAtUnixMs":3,
+          "status":"running","activity":"idle"}]
+        """.utf8)
+        let project = RemoteProjectSummary(id: "project-unpeel", name: "Unpeel", path: "/tmp/u")
+        let snapshot = RemoteBootstrapSnapshot(
+            folders: [], projects: [project], presets: [],
+            sessions: try JSONDecoder().decode([RemoteSessionSummary].self, from: json),
+            capturedAtUnixMs: 1
+        )
+        let rows = IOSSidebarProjectTree(snapshot: snapshot).sessions(for: project)
+        XCTAssertEqual(rows.map(\.resolvedIcon), [.lighthouse, .crown, .umbrella])
+        XCTAssertEqual(rows.first?.icon, "lighthouse")
+    }
+
     func testSidebarPaneProjectionAttachesOrderedMembersToRepresentative() throws {
         let mainProject = RemoteProjectSummary(
             id: "project-main",

@@ -326,6 +326,15 @@ int32_t unpeel_native_bridge_remote_session_title_set(
     uint8_t **out_pointer,
     size_t *out_length
 );
+int32_t unpeel_native_bridge_remote_session_icon_set(
+    unpeel_native_bridge_remote_handle_t handle,
+    const uint8_t *session_id_pointer,
+    size_t session_id_length,
+    const uint8_t *icon_pointer,
+    size_t icon_length,
+    uint8_t **out_pointer,
+    size_t *out_length
+);
 
 /*
  * File a remote Session under another project/group (session.project.set)

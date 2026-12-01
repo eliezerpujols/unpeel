@@ -4923,6 +4923,10 @@ pub fn reap_orphan_session_hosts() -> Vec<ReapedHost> {
 }
 
 pub fn write_launch_file(launch: &SessionHostLaunch) -> Result<PathBuf, String> {
+    // Every launch (sidebar, tab, side chat, MCP `sessions create`, CLI,
+    // phone) lands here, so a brand-new Session gets its random icon on the
+    // Host and every Controller shows the same one. Restarts keep theirs.
+    crate::session_ops::assign_new_session_icon(&session_dir(&launch.session.id), &launch.session.id);
     ensure_session_dir(&launch.session.id)?;
     let path = launch_path(&launch.session.id);
     write_json_file(&path, launch)?;

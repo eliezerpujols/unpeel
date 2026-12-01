@@ -182,6 +182,10 @@ final class SubagentSidebarPreferences: ObservableObject {
     }
 }
 
+enum SessionIconLog {
+    static let log = Logger(subsystem: "com.unpeel", category: "session-icons")
+}
+
 enum SubagentLog {
     static let log = Logger(subsystem: "com.unpeel", category: "subagents")
 }

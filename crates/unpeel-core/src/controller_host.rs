@@ -2244,6 +2244,7 @@ fn session_summary_with_menu_attention(
     }
     // Sub-agent nesting, display only (same shape as the worker's summary):
     // the creating agent Session and the in-process children still running.
+    value["icon"] = crate::session_ops::session_icon(&manifest.session.id).into();
     if let Some(creator) = manifest.session.spawned_by.as_deref() {
         value["spawnedBy"] = creator.into();
     }
@@ -2712,6 +2713,15 @@ fn organization(request: &ControllerRequest) -> (u16, Value) {
         }
         Some(_) => return (400, json!({ "error": "title must be a string" })),
     };
+    // `session.icon.set`: one name from the curated set, validated before
+    // any other effect so a bad icon never half-applies a patch.
+    let icon = match request.body.get("icon") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if crate::session_icon::is_session_icon(value.trim()) => {
+            Some(value.trim().to_owned())
+        }
+        Some(_) => return (400, json!({ "error": "icon must be a session icon name" })),
+    };
     let pinned = match request.body.get("pinned") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(value)) => Some(*value),
@@ -2774,6 +2784,11 @@ fn organization(request: &ControllerRequest) -> (u16, Value) {
     }
     if let Some(value) = title {
         if let Err(message) = crate::session_ops::set_title(session_id, value) {
+            return (500, json!({ "error": message }));
+        }
+    }
+    if let Some(value) = icon.as_deref() {
+        if let Err(message) = crate::session_ops::set_icon(session_id, value) {
             return (500, json!({ "error": message }));
         }
     }

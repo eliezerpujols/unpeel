@@ -241,6 +241,15 @@ trait RegisteredRemoteBackend: Send + Sync {
         session_id: &str,
         pinned: bool,
     ) -> Result<u64, NativeRemoteEffectError>;
+    fn set_session_icon(&self, _session_id: &str, _icon: &str) -> Result<u64, NativeRemoteEffectError> {
+        Err(NativeRemoteEffectError {
+            result: ERROR_REMOTE,
+            kind: "notApplied",
+            code: "session_icon_unavailable",
+            operation: "session icon",
+            message: "Changing the session icon is unavailable on this backend".into(),
+        })
+    }
     fn set_session_notify_when_done(
         &self,
         _session_id: &str,
@@ -610,6 +619,13 @@ impl RegisteredRemoteBackend for RegisteredCoreBackend {
     ) -> Result<u64, NativeRemoteEffectError> {
         self.backend
             .set_session_pinned(session_id, pinned)
+            .map(|receipt| receipt.request_id())
+            .map_err(native_remote_effect_error)
+    }
+
+    fn set_session_icon(&self, session_id: &str, icon: &str) -> Result<u64, NativeRemoteEffectError> {
+        self.backend
+            .set_session_icon(session_id, icon)
             .map(|receipt| receipt.request_id())
             .map_err(native_remote_effect_error)
     }
@@ -1987,6 +2003,17 @@ fn set_remote_session_pinned(
         .map_err(native_not_applied_effect_error("session pin"))?
         .set_session_pinned(session_id, pinned)?;
     encode_effect_receipt("session pin", request_id)
+}
+
+fn set_remote_session_icon(
+    handle: RemoteHandle,
+    session_id: &str,
+    icon: &str,
+) -> Result<Vec<u8>, NativeRemoteEffectError> {
+    let request_id = remote_backend(handle)
+        .map_err(native_not_applied_effect_error("session icon"))?
+        .set_session_icon(session_id, icon)?;
+    encode_effect_receipt("session icon", request_id)
 }
 
 fn set_remote_session_notify_when_done(
@@ -4067,6 +4094,44 @@ pub unsafe extern "C" fn unpeel_native_bridge_remote_session_title_set(
     )
 }
 
+/// Change a remote Session's icon (`session.icon.set`). `icon` is a name
+/// from the Host's curated set; anything else is refused before the wire.
+///
+/// # Safety
+///
+/// Non-empty inputs must point to readable UTF-8 bytes. Both output pointers
+/// must be non-null and writable.
+#[no_mangle]
+pub unsafe extern "C" fn unpeel_native_bridge_remote_session_icon_set(
+    handle: RemoteHandle,
+    session_id_pointer: *const u8,
+    session_id_length: usize,
+    icon_pointer: *const u8,
+    icon_length: usize,
+    out_pointer: *mut *mut u8,
+    out_length: *mut usize,
+) -> i32 {
+    remote_session_effect_ffi(
+        handle,
+        session_id_pointer,
+        session_id_length,
+        "session icon",
+        out_pointer,
+        out_length,
+        |session_id| {
+            let icon = remote_utf8_input(
+                icon_pointer,
+                icon_length,
+                "invalid_icon_buffer",
+                "invalid_icon_utf8",
+                "Session icon",
+            )
+            .map_err(native_not_applied_effect_error("session icon"))?;
+            set_remote_session_icon(handle, session_id, icon)
+        },
+    )
+}
+
 /// Pin or unpin a remote Session in the Host sidebar (`session.pin.set`).
 /// `pinned` is non-zero to pin, zero to unpin.
 ///
@@ -5758,6 +5823,18 @@ mod tests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .push(format!("pin:{session_id}:{pinned}"));
             Ok(46)
+        }
+
+        fn set_session_icon(
+            &self,
+            session_id: &str,
+            icon: &str,
+        ) -> Result<u64, NativeRemoteEffectError> {
+            self.effects
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(format!("icon:{session_id}:{icon}"));
+            Ok(53)
         }
 
         fn set_session_notify_when_done(

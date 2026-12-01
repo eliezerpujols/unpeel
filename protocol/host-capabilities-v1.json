@@ -2,13 +2,20 @@
   "schemaVersion": 1,
   "protocol": {
     "major": 1,
-    "minor": 28,
+    "minor": 29,
     "compatibility": {
       "major": "must-match",
       "minor": "additive",
       "unknownCapabilities": "ignore"
     },
     "history": [
+      {
+        "minor": 29,
+        "summary": "Session icons. Session summaries carry `icon`, one name from the Host's curated set: picked at random on create, else a stable id-derived fallback. session-organization accepts `icon` (a name from the set) to change it.",
+        "capabilities": [
+          "session.icon.set"
+        ]
+      },
       {
         "minor": 28,
         "summary": "Per-folder session sorting. Project rows and project.organization.set accept sessionSortMode (manual, updated, created). The dateSorted flag remains compatible with older Controllers.",
@@ -305,6 +312,13 @@
       "id": "session.mark_unread",
       "method": "POST",
       "path": "/mobile/mark-unread",
+      "native": true,
+      "tui": true
+    },
+    {
+      "id": "session.icon.set",
+      "method": "POST",
+      "path": "/mobile/session-organization#icon",
       "native": true,
       "tui": true
     },

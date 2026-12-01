@@ -226,6 +226,52 @@ color keeps its swatches. Menu bar headings, separators, and section headers
 follow native conventions. macOS supplies entries such as individual Services
 and the Window menu's window list.
 
+## Session icons
+
+Every session has one of these icons in its sidebar status slot (see
+[session icons](session-icons.md)). The wire name is the part after
+`SessionIcon.`; the Host picks one at random on create. They are friendly
+objects, chosen so none reads as a status, agent or chrome glyph.
+
+| Original | AppIcon | Hugeicons export | Treatment | Reason |
+| --- | --- | --- | --- | --- |
+| `SessionIcon.rocket` | `sessionRocket` | `Rocket01Icon` | `line` | Session icon "rocket". |
+| `SessionIcon.leaf` | `sessionLeaf` | `Leaf01Icon` | `line` | Session icon "leaf". |
+| `SessionIcon.telescope` | `sessionTelescope` | `Telescope01Icon` | `line` | Session icon "telescope". |
+| `SessionIcon.atom` | `sessionAtom` | `Atom01Icon` | `line` | Session icon "atom". |
+| `SessionIcon.music` | `sessionMusic` | `MusicNote01Icon` | `line` | Session icon "music". |
+| `SessionIcon.coffee` | `sessionCoffee` | `Coffee02Icon` | `line` | Session icon "coffee". |
+| `SessionIcon.puzzle` | `sessionPuzzle` | `PuzzleIcon` | `line` | Session icon "puzzle". |
+| `SessionIcon.moon` | `sessionMoon` | `Moon02Icon` | `line` | Session icon "moon". |
+| `SessionIcon.sun` | `sessionSun` | `Sun03Icon` | `line` | Session icon "sun". |
+| `SessionIcon.flower` | `sessionFlower` | `FlowerIcon` | `line` | Session icon "flower". |
+| `SessionIcon.tree` | `sessionTree` | `Tree01Icon` | `line` | Session icon "tree". |
+| `SessionIcon.diamond` | `sessionDiamond` | `DiamondIcon` | `line` | Session icon "diamond". |
+| `SessionIcon.crown` | `sessionCrown` | `CrownIcon` | `line` | Session icon "crown". |
+| `SessionIcon.anchor` | `sessionAnchor` | `AnchorIcon` | `line` | Session icon "anchor". |
+| `SessionIcon.compass` | `sessionCompass` | `CompassIcon` | `line` | Session icon "compass". |
+| `SessionIcon.heart` | `sessionHeart` | `FavouriteIcon` | `line` | Session icon "heart". |
+| `SessionIcon.umbrella` | `sessionUmbrella` | `UmbrellaIcon` | `line` | Session icon "umbrella". |
+| `SessionIcon.gift` | `sessionGift` | `GiftIcon` | `line` | Session icon "gift". |
+| `SessionIcon.palette` | `sessionPalette` | `PaletteIcon` | `line` | Session icon "palette". |
+| `SessionIcon.pizza` | `sessionPizza` | `Pizza01Icon` | `line` | Session icon "pizza". |
+| `SessionIcon.cat` | `sessionCat` | `CatIcon` | `line` | Session icon "cat". |
+| `SessionIcon.fish` | `sessionFish` | `FishIcon` | `line` | Session icon "fish". |
+| `SessionIcon.bird` | `sessionBird` | `BirdIcon` | `line` | Session icon "bird". |
+| `SessionIcon.mountain` | `sessionMountain` | `MountainIcon` | `line` | Session icon "mountain". |
+| `SessionIcon.sailboat` | `sessionSailboat` | `SailboatIcon` | `line` | Session icon "sailboat". |
+| `SessionIcon.bicycle` | `sessionBicycle` | `BicycleIcon` | `line` | Session icon "bicycle". |
+| `SessionIcon.trophy` | `sessionTrophy` | `Award01Icon` | `line` | Session icon "trophy". |
+| `SessionIcon.lightbulb` | `sessionLightbulb` | `BulbIcon` | `line` | Session icon "lightbulb". |
+| `SessionIcon.ghost` | `sessionGhost` | `GhostIcon` | `line` | Session icon "ghost". |
+| `SessionIcon.cherry` | `sessionCherry` | `CherryIcon` | `line` | Session icon "cherry". |
+| `SessionIcon.feather` | `sessionFeather` | `FeatherIcon` | `line` | Session icon "feather". |
+| `SessionIcon.cactus` | `sessionCactus` | `CactusIcon` | `line` | Session icon "cactus". |
+| `SessionIcon.lighthouse` | `sessionLighthouse` | `LighthouseIcon` | `line` | Session icon "lighthouse". |
+| `SessionIcon.rainbow` | `sessionRainbow` | `RainbowIcon` | `line` | Session icon "rainbow". |
+| `SessionIcon.mushroom` | `sessionMushroom` | `MushroomIcon` | `line` | Session icon "mushroom". |
+| `SessionIcon.balloon` | `sessionBalloon` | `BalloonIcon` | `line` | Session icon "balloon". |
+
 ## Native controls
 
 The macOS source has no SF Symbol exceptions.

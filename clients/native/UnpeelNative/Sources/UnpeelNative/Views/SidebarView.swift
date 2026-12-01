@@ -1144,6 +1144,8 @@ extension SessionRowView: @MainActor Equatable {
             && lhs.ageTimestampMs == rhs.ageTimestampMs
             && lhs.subagent == rhs.subagent
             && lhs.nestingLevel == rhs.nestingLevel
+            && lhs.sessionIcon == rhs.sessionIcon
+            && (lhs.onChangeIcon == nil) == (rhs.onChangeIcon == nil)
             && (lhs.onShowSeparately == nil) == (rhs.onShowSeparately == nil)
             && (lhs.onNestSubagents == nil) == (rhs.onNestSubagents == nil)
             && lhs.moveTargets == rhs.moveTargets
@@ -1814,6 +1816,10 @@ struct ProjectNodeView: View {
                         store.renestSubagents(of: session.id)
                     }
                 }
+                : nil,
+            sessionIcon: store.pendingSessionIcons[session.id],
+            onChangeIcon: store.canChangeSessionIcon(session.id)
+                ? { icon in store.setSessionIcon(session.id, icon: icon) }
                 : nil,
             onSelect: {
                 store.selectedSessionID = session.id
@@ -3175,6 +3181,11 @@ struct SessionRowView: View {
     var onShowSeparately: (() -> Void)? = nil
     /// Creator with moved-out children: "Nest Sub-agents" brings them back.
     var onNestSubagents: (() -> Void)? = nil
+    /// Session icon override (a pending pick); nil draws the entry's own.
+    var sessionIcon: UnpeelSessionIcon? = nil
+    /// Change the icon through the Host; nil where the scope can't.
+    var onChangeIcon: ((UnpeelSessionIcon) -> Void)? = nil
+    @State private var showsIconPicker = false
     let onSelect: () -> Void
     /// Focus one member of the pane group represented by this collapsed row.
     var onFocusPane: (String) -> Void = { _ in }
@@ -3425,6 +3436,11 @@ struct SessionRowView: View {
         Button("Rename", appIcon: .edit) {
             onBeginEdit()
         }
+        if onChangeIcon != nil {
+            Button("Change Icon…", appIcon: resolvedSessionIcon.appIcon) {
+                showsIconPicker = true
+            }
+        }
         if let subagent {
             Button(
                 subagent.isCollapsed ? "Expand Sub-agents" : "Collapse Sub-agents",
@@ -3640,6 +3656,31 @@ struct SessionRowView: View {
     /// cross-fade in place so the label never shifts.
     @ViewBuilder
     private var leadingSlot: some View {
+        SessionIconStatusSlot(
+            icon: resolvedSessionIcon,
+            badge: leadingBadge,
+            isSelected: isSelected
+        )
+        .animation(.easeInOut(duration: 0.12), value: session.status)
+        .animation(.easeInOut(duration: 0.12), value: isUnread)
+        .popover(isPresented: $showsIconPicker, arrowEdge: .trailing) {
+            SessionIconPicker(current: resolvedSessionIcon) { icon in
+                showsIconPicker = false
+                onChangeIcon?(icon)
+            }
+        }
+    }
+
+    var resolvedSessionIcon: UnpeelSessionIcon {
+        sessionIcon ?? session.sessionIcon
+    }
+
+    /// The activity signal drawn on top of the session icon. Same states
+    /// and precedence the status slot always had: any busy pane (or a
+    /// restarting representative) → spinner; else attention (a collapsed
+    /// child that needs the user bubbles up here too); else unread.
+    /// Exited rows show no badge: the hard dim is signal enough.
+    var leadingBadge: SessionIconBadge? {
         let activitySpinnerCommand = sessionRowActivitySpinnerCommand(
             session: session,
             paneItems: paneItems
@@ -3647,34 +3688,12 @@ struct SessionRowView: View {
         let spinnerCommand = isRestarting || isResumingAgent
             ? session.presentationCommand
             : activitySpinnerCommand
-        let slot = ZStack {
-            // Any busy pane (or a restarting representative) → spinner;
-            // otherwise attention shows the 6px #f59e0b dot. Dragging never
-            // replaces status with a grip, so the leading signal stays stable
-            // while mousing over the row.
-            if let spinnerCommand {
-                BrailleSpinner(color: Theme.toolSpinnerColor(forCommand: spinnerCommand))
-            } else if session.status == .attention
-                        || subagent?.childNeedsAttention == true {
-                // A collapsed child that needs the user bubbles up here, so
-                // folding the group never hides a blocked helper.
-                AttentionDot(color: Theme.attention)
-            } else if isUnread {
-                // Done-and-not-looked-at: the blue dot takes the spinner's
-                // slot, so "working" hands off to "done" in place (and the
-                // iOS sidebar's leading column matches).
-                Circle()
-                    .fill(Theme.unread)
-                    .frame(width: 7, height: 7)
-            }
-            // Exited rows show no marker: the hard dim is signal enough.
+        if let spinnerCommand { return .spinner(command: spinnerCommand) }
+        if session.status == .attention || subagent?.childNeedsAttention == true {
+            return .attention
         }
-        .frame(width: 16, height: 16)
-        .animation(.easeInOut(duration: 0.12), value: session.status)
-        .animation(.easeInOut(duration: 0.12), value: activitySpinnerCommand)
-        .animation(.easeInOut(duration: 0.12), value: isUnread)
-
-        slot
+        if isUnread { return .unread }
+        return nil
     }
 
     /// Every actually resumable state gets an inline hover action: a managed

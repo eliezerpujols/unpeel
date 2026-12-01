@@ -1668,6 +1668,15 @@ fn handle_with_effects(
                 }
                 Some(_) => return (400, error_body("title must be a string")),
             };
+            // `session.icon.set`: one name from the curated set, validated before
+            // any other effect so a bad icon never half-applies a patch.
+            let icon = match body.get("icon") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(serde_json::Value::String(value)) if unpeel_core::session_icon::is_session_icon(value.trim()) => {
+                    Some(value.trim().to_owned())
+                }
+                Some(_) => return (400, error_body("icon must be a session icon name")),
+            };
             let pinned = match body.get("pinned") {
                 None | Some(serde_json::Value::Null) => None,
                 Some(serde_json::Value::Bool(value)) => Some(*value),
@@ -1738,6 +1747,7 @@ fn handle_with_effects(
                 }
             }
             if title.is_none()
+                && icon.is_none()
                 && pinned.is_none()
                 && !legacy_stop
                 && project_id.is_none()
@@ -1781,6 +1791,16 @@ fn handle_with_effects(
             }
             if let Some(title) = title {
                 if let Err(e) = unpeel_core::session_ops::set_title(&session_id, &title) {
+                    return (
+                        500,
+                        error_body(&format!(
+                            "organization update effect unknown; refresh Host state: {e}"
+                        )),
+                    );
+                }
+            }
+            if let Some(icon) = icon.as_deref() {
+                if let Err(e) = unpeel_core::session_ops::set_icon(&session_id, icon) {
                     return (
                         500,
                         error_body(&format!(

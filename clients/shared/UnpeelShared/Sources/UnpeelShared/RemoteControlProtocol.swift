@@ -789,6 +789,15 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
     /// subagents): read-only nested rows, never Sessions. Additive; empty
     /// on older Hosts.
     public let backgroundAgents: [RemoteBackgroundAgent]
+    /// Session icon name from the Host's curated set, verbatim (an unknown
+    /// name round-trips). Draw `resolvedIcon`. Additive; nil on older Hosts.
+    public let icon: String?
+
+    /// The icon to draw: the published one when this build knows it, else the
+    /// Host's stable id fallback.
+    public var resolvedIcon: UnpeelSessionIcon {
+        UnpeelSessionIcon.resolve(icon, sessionID: id)
+    }
 
     public init(
         id: String,
@@ -829,7 +838,8 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         latestAlertAtUnixMs: Int64? = nil,
         cwd: String? = nil,
         spawnedBy: String? = nil,
-        backgroundAgents: [RemoteBackgroundAgent] = []
+        backgroundAgents: [RemoteBackgroundAgent] = [],
+        icon: String? = nil
     ) {
         self.id = id
         self.projectID = projectID
@@ -870,6 +880,7 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         self.cwd = cwd
         self.spawnedBy = spawnedBy
         self.backgroundAgents = backgroundAgents
+        self.icon = icon
     }
 
     // Custom decode so the newer fields are optional on the wire — a Mac that
@@ -890,6 +901,7 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         case cwd
         case activitySource
         case spawnedBy, backgroundAgents
+        case icon
     }
 
     public init(from decoder: Decoder) throws {
@@ -941,6 +953,8 @@ public struct RemoteSessionSummary: Codable, Equatable, Identifiable, Sendable {
         backgroundAgents = (try? c.decodeIfPresent(
             [RemoteBackgroundAgent].self, forKey: .backgroundAgents
         )) ?? []
+        // Presentation only: a non-string icon degrades to the fallback.
+        icon = try? c.decodeIfPresent(String.self, forKey: .icon)
     }
 }
 
