@@ -41,6 +41,8 @@ It deliberately exposes an allowlist, not arbitrary JSON paths:
 | `experimental_features.browser_mcp` | nested boolean | `true`, `false` | `true` |
 | `browser_default_access` | string | `on`, `ask`, `off` | absent `on`; malformed `off` |
 | `mcp_nonchild_write_access` | string | `ask`, `allow`, `deny` | `ask` |
+| `mcp_default_access` | string | `read`, `send`, `manage` (the role of every session without its own Agent access; stored as `{ role, reach }`) | `read` |
+| `agents_full_permissions` | bool | `true`, `false` ([launch agents with full permissions](sessions-mcp.md#launch-agents-with-full-permissions)) | `false` |
 | `theme` | string | `system`, `light`, `dark` | `system` |
 
 Browser access reads use `BrowserAccess::from_state_str` semantics and fail

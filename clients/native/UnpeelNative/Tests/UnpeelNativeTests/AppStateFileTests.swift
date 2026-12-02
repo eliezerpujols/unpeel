@@ -184,6 +184,18 @@ final class AppStateFileTests: XCTestCase {
         XCTAssertEqual(fallback.mcpDefaultAccess.role, .read)
     }
 
+    func testDecodesFullPermissionsOnlyFromAnExplicitTrue() throws {
+        func decode(_ value: String?) throws -> Bool {
+            let field = value.map { #", "agents_full_permissions": \#($0)"# } ?? ""
+            let raw = Data(#"{ "projects": [], "presets": []\#(field) }"#.utf8)
+            return try JSONDecoder().decode(AppStateFile.self, from: raw).agentsFullPermissions
+        }
+        XCTAssertTrue(try decode("true"))
+        XCTAssertFalse(try decode(nil), "a fresh install is off")
+        XCTAssertFalse(try decode("false"))
+        XCTAssertFalse(try decode(#""true""#), "junk never turns it on")
+    }
+
     func testDecodesBrowserDefaultAccessWithFallback() throws {
         let raw = Data("""
         {

@@ -33,6 +33,28 @@ struct SessionsAccessSections: View {
     private var sessionsSection: some View {
         Section {
             SettingsRow(
+                "New sessions get",
+                subtitle: Self.defaultAccessDetail(store.mcpDefaultAccess)
+            ) {
+                Picker(
+                    "New sessions get",
+                    selection: Binding(
+                        get: { store.mcpDefaultAccess },
+                        set: { store.setMcpDefaultAccess($0) }
+                    )
+                ) {
+                    ForEach(McpRole.allCases) { role in
+                        Text(role.label).tag(role)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+            .help("Applies to every session, including the ones agents start. "
+                + "Right-click a session ▸ Agent access to change just that one.")
+
+            SettingsRow(
                 "Typing into other sessions",
                 subtitle: store.mcpNonChildWriteAccess.detail
             ) {
@@ -52,8 +74,8 @@ struct SessionsAccessSections: View {
                 .fixedSize()
             }
             .help("Agents can always read your other sessions. Starting or closing "
-                + "sessions stays with you unless you right-click a session and set its "
-                + "Agent access to Create & remove.")
+                + "sessions needs Create & remove, from New sessions get or a "
+                + "session's own Agent access.")
 
             if UnpeelFeatureFlags.isEnabled(.worktrees) {
                 SettingsToggleRow(
@@ -79,6 +101,18 @@ struct SessionsAccessSections: View {
             .help("Screenshots you ask for from your phone are always added.")
         } header: {
             SettingsSectionHeader(title: "Sessions")
+        }
+    }
+
+    /// Subtitle for the default-access picker: what every new session can do.
+    static func defaultAccessDetail(_ role: McpRole) -> String {
+        switch role {
+        case .read:
+            return "Read any session. Typing into one follows the rule below."
+        case .write:
+            return "Read and type into any session without asking."
+        case .manage:
+            return "Also start sessions and remove the ones it started."
         }
     }
 

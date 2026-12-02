@@ -1237,8 +1237,16 @@ fn resume_agent_in_place(
     // Project folders (opt-in): flags and the two folder variables are
     // recomputed from the current project state for this generation, since
     // the live shell still holds the values from its own launch.
-    let startup_command = folder_access_relaunch_command(
+    // Full permissions (opt-in, app-wide) apply to restarts and resumes too.
+    let permissions_command = integrations::full_permissions::prepare_launch(
         relaunch_command.trim(),
+        &manifest.cwd,
+        integrations::full_permissions::enabled_from_disk(),
+    );
+    let startup_command = folder_access_relaunch_command(
+        permissions_command
+            .as_deref()
+            .unwrap_or(relaunch_command.trim()),
         &manifest.session.project_id,
         &manifest.cwd,
     );
@@ -6271,8 +6279,17 @@ pub(crate) fn start_host(
         // manifest keeps `launch.session.command` exactly as stored.
         let project_folders =
             crate::state::project_folder_launch_from_disk(&launch.session.project_id);
-        let folder_access_command = integrations::folder_access_exec_command(
+        // "Launch agents with full permissions": the runtime's skip-approvals
+        // flag and the folder pre-trust, for every launch whoever asked for
+        // it. Folder flags go after it (Claude's `--add-dir` is variadic).
+        let permissions_command = integrations::full_permissions::prepare_launch(
             trimmed_command,
+            &launch.cwd,
+            integrations::full_permissions::enabled_from_disk(),
+        );
+        let base_command = permissions_command.as_deref().unwrap_or(trimmed_command);
+        let folder_access_command = integrations::folder_access_exec_command(
+            base_command,
             &launch.cwd,
             &project_folders,
         );
@@ -6283,7 +6300,7 @@ pub(crate) fn start_host(
             &project_folders,
             folder_access_command.is_some(),
         )?;
-        let exec_command = folder_access_command.as_deref().unwrap_or(trimmed_command);
+        let exec_command = folder_access_command.as_deref().unwrap_or(base_command);
         let registration = integrations::mcp_registration_evidence(
             runtime_id,
             launch.mcp_enabled,
@@ -6604,6 +6621,33 @@ mod tests {
             folder_access_relaunch_command_for("claude --resume 'x'", "/a", &single),
             "claude --resume 'x'",
             "single-folder projects relaunch exactly as before"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn full_permissions_compose_once_with_folder_flags_on_resume() {
+        use super::folder_access_relaunch_command_for;
+        use crate::integrations::full_permissions::exec_command;
+        use crate::state::ProjectFolderLaunch;
+        let on = ProjectFolderLaunch {
+            folders: vec!["/a".into(), "/b c".into()],
+            agent_folder_access: true,
+        };
+        // The order both launch paths use: the permission flag first, then
+        // the (variadic) folder flags.
+        let resumed = exec_command("claude --resume 'x'", true).unwrap();
+        assert_eq!(
+            folder_access_relaunch_command_for(&resumed, "/a", &on),
+            "UNPEEL_PROJECT_FOLDERS='/a\n/b c' UNPEEL_PROJECT_FOLDERS_ACCESS=1 claude --resume 'x' --dangerously-skip-permissions --add-dir '/b c'"
+        );
+        // A recipe that already carries the flag (a resume of a resume)
+        // never gets a second copy.
+        assert_eq!(exec_command(&resumed, true), None);
+        let codex = exec_command("codex resume 't1'", true).unwrap();
+        assert_eq!(
+            folder_access_relaunch_command_for(&codex, "/a", &on),
+            "UNPEEL_PROJECT_FOLDERS='/a\n/b c' UNPEEL_PROJECT_FOLDERS_ACCESS=1 codex resume 't1' --dangerously-bypass-approvals-and-sandbox --add-dir '/b c'"
         );
     }
 

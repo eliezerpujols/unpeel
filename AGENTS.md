@@ -114,12 +114,16 @@ makes sense for coding, it does not belong here.
   (`unpeel integrations install`, the `integrations.install` Host verb) into
   the provider's own global config, pointing at the stable shim
   `~/.unpeel/bin/unpeel-mcp`; the Host only refreshes what the user
-  installed after an upgrade. The single exception: a project's opt-in
-  `agent_folder_access` (multi-folder projects) appends the runtime-owned
-  workspace-dir flags (`runtimes/<slug>/adapter/folders.rs`, e.g.
-  `--add-dir`) at exec time. They are never stored in the Session command,
-  manifest, or resume recipe, and nothing else is ever appended
-  (`docs/agents/clients/project-folders.md`).
+  installed after an upgrade. Two opt-in exceptions append runtime-owned
+  flags at exec time only, never stored in the Session command, manifest,
+  or resume recipe: a project's `agent_folder_access` (multi-folder
+  projects) adds the workspace-dir flags (`runtimes/<slug>/adapter/folders.rs`,
+  e.g. `--add-dir`; `docs/agents/clients/project-folders.md`), and the
+  app-wide `agents_full_permissions` adds the runtime's skip-approvals flag
+  and pre-trusts the launch folder in Claude's and Codex's own config
+  (`runtimes/<slug>/adapter/permissions.rs`;
+  `docs/agents/sessions-mcp.md#launch-agents-with-full-permissions`).
+  Nothing else is ever appended.
 
 ## Working in this repository
 

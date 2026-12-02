@@ -30,22 +30,40 @@ struct AgentAccessSettingsPanel: View {
                         + "Unpeel's tools. They are not a sandbox.")
                 }
 
+                launchingSection
                 if UnpeelFeatureFlags.isEnabled(.sessionsMcp) {
                     SessionsAccessSections(store: store)
                 }
                 if UnpeelFeatureFlags.isEnabled(.browserMcp) {
                     BrowserAccessSections(store: store)
                 }
-                if !UnpeelFeatureFlags.isEnabled(.sessionsMcp), !UnpeelFeatureFlags.isEnabled(.browserMcp) {
-                    Section {
-                        SettingsRowLabel(
-                            "Nothing to set yet",
-                            subtitle: "Turn on Sessions use or Browser use in Features."
-                        )
-                    }
-                }
             }
             .settingsForm()
+        }
+    }
+
+    /// "Launch agents with full permissions": each agent's own
+    /// skip-approvals flag at every launch, and its folder pre-trusted.
+    private var launchingSection: some View {
+        Section {
+            SettingsToggleRow(
+                "Launch agents with full permissions",
+                subtitle: "Agents run commands and change files without asking, and "
+                    + "their folders are marked trusted. Only turn this on if you trust "
+                    + "every agent you start.",
+                isOn: Binding(
+                    get: { store.agentsFullPermissions },
+                    set: { store.setAgentsFullPermissions($0) }
+                )
+            )
+            .help("Adds each agent's own skip-approvals flag (Claude "
+                + "--dangerously-skip-permissions, Codex "
+                + "--dangerously-bypass-approvals-and-sandbox, Gemini --yolo…) when it "
+                + "starts, restarts or resumes, unless its command already sets a "
+                + "permission mode, and trusts the folder for Claude and Codex. Your "
+                + "saved commands don't change.")
+        } header: {
+            SettingsSectionHeader(title: "Launching agents")
         }
     }
 }

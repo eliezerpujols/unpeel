@@ -96,7 +96,11 @@ the `skills` MCP tool (`{"action":"get","id":"unpeel/subagents"}`) or
 3. `agents wait` for idle, then `read_transcript`;
 4. `close`.
 
-It also tells the agent the user must grant **Create & remove**. No new MCP
+It also tells the agent the user must grant **Create & remove**, either for
+one session (sidebar ▸ Agent access) or for every new session (Settings ▸
+Permissions ▸ New sessions get, `mcp_default_access`), and that with
+[full permissions](../sessions-mcp.md#launch-agents-with-full-permissions)
+on, helpers start without permission or trust prompts. No new MCP
 verb or field was needed, because `sessions create` already takes `label`.
 
 To see nesting:

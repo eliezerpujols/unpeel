@@ -536,6 +536,10 @@ struct AppStateFile: Decodable {
     /// `mcp_worktree_access` (state.rs) — whether sessions may create
     /// Unpeel-managed worktrees. Absent ⇒ false.
     let mcpWorktreeAccess: Bool
+    /// `agents_full_permissions` — "Launch agents with full permissions".
+    /// The Host appends each runtime's skip-approvals flag at exec time and
+    /// pre-trusts the folder for Claude and Codex. Absent ⇒ off.
+    let agentsFullPermissions: Bool
     /// `mcp_auto_add_browser_screenshots` (state.rs) — whether Browser MCP
     /// screenshots go straight into the Session gallery. Absent ⇒ true.
     let mcpAutoAddBrowserScreenshots: Bool
@@ -598,6 +602,7 @@ struct AppStateFile: Decodable {
         case computerUnrestricted = "computer_unrestricted"
         case browserApprovals = "browser_approvals"
         case mcpWorktreeAccess = "mcp_worktree_access"
+        case agentsFullPermissions = "agents_full_permissions"
         case mcpAutoAddBrowserScreenshots = "mcp_auto_add_browser_screenshots"
         case nativePresetOverlayMigrated = "native_preset_overlay_migrated"
         case sessionSortModes = "session_sort_modes"
@@ -667,6 +672,10 @@ struct AppStateFile: Decodable {
         )) ?? nil) ?? []
         mcpWorktreeAccess = ((try? container.decodeIfPresent(
             Bool.self, forKey: .mcpWorktreeAccess
+        )) ?? nil) ?? false
+        // Only an explicit `true` turns it on, matching the Host.
+        agentsFullPermissions = ((try? container.decodeIfPresent(
+            Bool.self, forKey: .agentsFullPermissions
         )) ?? nil) ?? false
         mcpAutoAddBrowserScreenshots = ((try? container.decodeIfPresent(
             Bool.self, forKey: .mcpAutoAddBrowserScreenshots

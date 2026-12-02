@@ -37,6 +37,14 @@ final class SettingsSnapshotHarnessTests: XCTestCase {
         )))
         let store = UnpeelStore()
         store.openSettings(tab: .agents)
+        // Optional: render Permissions as a fully open setup (Create & remove
+        // for new sessions, full permissions on), through the real setters
+        // into the private home's app-state.json.
+        if env["UNPEEL_SETTINGS_SNAPSHOT_FULL_ACCESS"] == "1" {
+            store.setMcpDefaultAccess(.manage)
+            store.setAgentsFullPermissions(true)
+            store.setMcpNonChildWriteAccess(.allow)
+        }
         let keychainRefusals = SystemKeychainBackend.refusedTestProcessCalls
         defer {
             XCTAssertEqual(SystemKeychainBackend.refusedTestProcessCalls, keychainRefusals)

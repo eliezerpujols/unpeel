@@ -1161,6 +1161,16 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
                 include("folders.rs")
             ));
         }
+        let permissions_source = std::fs::read_to_string(adapter_dir.join("permissions.rs"));
+        let has_trust_folder = permissions_source
+            .as_deref()
+            .is_ok_and(|source| source.contains("pub(super) fn trust_folder("));
+        if permissions_source.is_ok() {
+            output.push_str(&format!(
+                "    mod permissions {{ {} }}\n",
+                include("permissions.rs")
+            ));
+        }
         let installer = if has("setup.rs") {
             "Some(setup::install)"
         } else {
@@ -1177,6 +1187,12 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
         }
         if has("folders.rs") {
             output.push_str("\n        .with_extra_dirs(folders::extra_dirs)");
+        }
+        if permissions_source.is_ok() {
+            output.push_str("\n        .with_full_permissions(permissions::full_permissions)");
+        }
+        if has_trust_folder {
+            output.push_str("\n        .with_trust_folder(permissions::trust_folder)");
         }
         output.push_str(";\n");
         if has("tests.rs") {

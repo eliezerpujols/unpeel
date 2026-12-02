@@ -1331,6 +1331,11 @@ fn load_security() -> McpSecurity {
         .ok()
         .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
         .unwrap_or(Value::Null);
+    security_from_state(&value)
+}
+
+/// [`load_security`] over an already-parsed `app-state.json` document.
+fn security_from_state(value: &Value) -> McpSecurity {
     let grants = value
         .get("mcp_orchestrators")
         .and_then(Value::as_object)
@@ -5484,6 +5489,46 @@ mod tests {
 
     fn grant(role: McpRole, reach: McpScope) -> McpGrant {
         McpGrant { role, reach }
+    }
+
+    #[test]
+    fn the_app_wide_default_role_applies_to_agent_created_sessions_and_overrides_win() {
+        // "New sessions get Create & remove" (`mcp_default_access`), plus one
+        // session the user lowered by hand.
+        let security = security_from_state(&json!({
+            "mcp_default_access": { "role": "manage", "reach": "project" },
+            "mcp_orchestrators": { "pinned-read": { "role": "read", "reach": "project" } },
+        }));
+        let creator = test_manifest("creator", "p", Path::new("/tmp/p"), "claude");
+        let mut child = test_manifest("child", "p", Path::new("/tmp/p"), "codex");
+        child.session.spawned_by = Some("creator".into());
+        let mut grandchild = test_manifest("grandchild", "p", Path::new("/tmp/p"), "claude");
+        grandchild.session.spawned_by = Some("child".into());
+        for manifest in [&creator, &child, &grandchild] {
+            assert_eq!(security.effective_role(Some(manifest)), McpRole::Manage);
+            let access = current_session_access_json(&security, manifest);
+            assert_eq!(access["can_create_sessions"], true);
+            assert_eq!(access["can_close_sessions"], true);
+            // Write without asking, even under the Ask policy.
+            assert_eq!(access["write_policy"], "allow");
+        }
+        let pinned = test_manifest("pinned-read", "p", Path::new("/tmp/p"), "claude");
+        assert_eq!(security.effective_role(Some(&pinned)), McpRole::Read);
+        assert_eq!(
+            current_session_access_json(&security, &pinned)["can_create_sessions"],
+            false
+        );
+
+        // Write (`send`) as the default: writes, no create.
+        let writers = security_from_state(&json!({
+            "mcp_default_access": { "role": "send", "reach": "project" },
+        }));
+        assert_eq!(writers.effective_role(Some(&child)), McpRole::Write);
+        assert_eq!(current_session_access_json(&writers, &child)["can_create_sessions"], false);
+
+        // A fresh install (no key) keeps Read.
+        let fresh = security_from_state(&json!({}));
+        assert_eq!(fresh.effective_role(Some(&child)), McpRole::Read);
     }
 
     #[test]

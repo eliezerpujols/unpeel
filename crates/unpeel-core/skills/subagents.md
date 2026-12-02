@@ -15,13 +15,26 @@ helper, or when the helper should use a different agent CLI.
 
 ## 0. You need the Create & remove role
 
-`sessions create` and `sessions close` refuse unless the **user** granted your
-session the role. Only the user can grant it: in the Unpeel sidebar,
-right-click your session, choose **Agent access**, then **Create & remove**. If
-`create` answers that creation is disabled, stop and ask the user to do that.
-Never try to work around the refusal. The role also lets you write to other
-sessions without an approval prompt, and you can close only the sessions
-you created.
+`sessions create` and `sessions close` refuse unless your session has the
+role. Only the user grants it, in one of two places:
+
+- **Every new session:** Settings ▸ Permissions ▸ **New sessions get** ▸
+  **Create & remove** (`unpeel settings set mcp_default_access manage`). The
+  helpers you create get it too, so they can start helpers of their own.
+- **One session:** right-click it in the sidebar ▸ **Agent access** ▸
+  **Create & remove**. A session's own choice always wins over the default.
+
+`sessions current` shows your role. If `create` answers that creation is
+disabled, stop and ask the user to grant it. Never try to work around the
+refusal. The role also lets you write to other sessions without an approval
+prompt, and you can close only the sessions you created.
+
+If the user turned on Settings ▸ Permissions ▸ **Launch agents with full
+permissions** (`agents_full_permissions`), every helper starts with its own
+skip-approvals flag (Claude `--dangerously-skip-permissions`, Codex
+`--dangerously-bypass-approvals-and-sandbox`, Gemini `--yolo`…) and its
+folder already trusted, so it won't stop at a permission or trust prompt.
+Don't add those flags to `command` yourself.
 
 ## 1. Pick what to launch
 
@@ -96,5 +109,6 @@ can never close your own session or sessions you did not create.
 - Nesting in the sidebar is display only: it never changes what any session
   may read or write.
 - One task per helper. Do not ask helpers to create helpers of their own
-  unless the user asked for that, because each needs its own grant.
+  unless the user asked for that. They can only when the user's default
+  role is Create & remove.
 - Report back to the user with what each helper did, naming them by label.

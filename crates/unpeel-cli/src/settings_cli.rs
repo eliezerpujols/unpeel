@@ -7,7 +7,7 @@
 
 use serde_json::{Map, Value};
 
-use unpeel_core::state::{BrowserAccess, ComputerAccess, McpNonChildWriteAccess};
+use unpeel_core::state::{BrowserAccess, ComputerAccess, McpNonChildWriteAccess, McpRole};
 
 const SETTINGS_USAGE: &str = "usage: unpeel settings list|get <key>|set <key> <value> [--json]";
 
@@ -22,6 +22,8 @@ Script this workspace's allowlisted settings:
   experimental_features.browser_mcp    true | false
   browser_default_access               on | ask | off
   mcp_nonchild_write_access            ask | allow | deny
+  mcp_default_access                   read | send | manage (new sessions' Agent access)
+  agents_full_permissions              true | false (launch agents with full permissions)
   mcp_worktree_access                  true | false
   mcp_auto_add_browser_screenshots     true | false
   auto_stop_archive_minutes            0 | 30 | 60 | 120 | 240 | 480 | 1440
@@ -38,6 +40,8 @@ enum SettingKey {
     ComputerUse,
     BrowserDefaultAccess,
     McpNonchildWriteAccess,
+    McpDefaultAccess,
+    AgentsFullPermissions,
     ComputerAccess,
     McpWorktreeAccess,
     McpAutoAddBrowserScreenshots,
@@ -52,11 +56,13 @@ const AUTO_STOP_MINUTE_OPTIONS: [u64; 7] = [0, 30, 60, 120, 240, 480, 1440];
 const SIDEBAR_LIMIT_OPTIONS: [u64; 6] = [0, 3, 5, 10, 15, 25];
 
 impl SettingKey {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::SessionsMcp,
         Self::BrowserMcp,
         Self::BrowserDefaultAccess,
         Self::McpNonchildWriteAccess,
+        Self::McpDefaultAccess,
+        Self::AgentsFullPermissions,
         Self::McpWorktreeAccess,
         Self::McpAutoAddBrowserScreenshots,
         Self::AutoStopArchiveMinutes,
@@ -72,6 +78,8 @@ impl SettingKey {
             "experimental_features.computer_use" | "computer_use" => Ok(Self::ComputerUse),
             "browser_default_access" => Ok(Self::BrowserDefaultAccess),
             "mcp_nonchild_write_access" => Ok(Self::McpNonchildWriteAccess),
+            "mcp_default_access" => Ok(Self::McpDefaultAccess),
+            "agents_full_permissions" => Ok(Self::AgentsFullPermissions),
             "computer_access" => Ok(Self::ComputerAccess),
             "mcp_worktree_access" => Ok(Self::McpWorktreeAccess),
             "mcp_auto_add_browser_screenshots" => Ok(Self::McpAutoAddBrowserScreenshots),
@@ -96,6 +104,8 @@ impl SettingKey {
             Self::ComputerUse => "experimental_features.computer_use",
             Self::BrowserDefaultAccess => "browser_default_access",
             Self::McpNonchildWriteAccess => "mcp_nonchild_write_access",
+            Self::McpDefaultAccess => "mcp_default_access",
+            Self::AgentsFullPermissions => "agents_full_permissions",
             Self::ComputerAccess => "computer_access",
             Self::McpWorktreeAccess => "mcp_worktree_access",
             Self::McpAutoAddBrowserScreenshots => "mcp_auto_add_browser_screenshots",
@@ -110,6 +120,8 @@ impl SettingKey {
             Self::SessionsMcp | Self::BrowserMcp | Self::ComputerUse => "true or false",
             Self::BrowserDefaultAccess => "on, ask, or off",
             Self::McpNonchildWriteAccess => "ask, allow, or deny",
+            Self::McpDefaultAccess => "read, send, or manage",
+            Self::AgentsFullPermissions => "true or false",
             Self::ComputerAccess => "ask, allow, or off",
             Self::McpWorktreeAccess | Self::McpAutoAddBrowserScreenshots => "true or false",
             Self::AutoStopArchiveMinutes => "0, 30, 60, 120, 240, 480, or 1440 (0 = off)",
@@ -138,7 +150,13 @@ impl SettingKey {
                 "ask" | "allow" | "off" => Value::String(normalized),
                 _ => return self.invalid_value(raw),
             },
-            Self::McpWorktreeAccess | Self::McpAutoAddBrowserScreenshots => {
+            Self::McpDefaultAccess => match normalized.as_str() {
+                "read" | "send" | "manage" => Value::String(normalized),
+                _ => return self.invalid_value(raw),
+            },
+            Self::McpWorktreeAccess
+            | Self::McpAutoAddBrowserScreenshots
+            | Self::AgentsFullPermissions => {
                 match normalized.as_str() {
                     "true" => Value::Bool(true),
                     "false" => Value::Bool(false),
@@ -196,6 +214,21 @@ impl SettingKey {
                     .unwrap_or_default();
                 Value::String(access.as_state_str().into())
             }
+            Self::McpDefaultAccess => {
+                // The Host's lenient reader: anything unknown is Read.
+                let role = state
+                    .get("mcp_default_access")
+                    .and_then(|grant| grant.get("role"))
+                    .and_then(Value::as_str)
+                    .map(McpRole::from_state_str)
+                    .unwrap_or_default();
+                Value::String(role.as_state_str().into())
+            }
+            Self::AgentsFullPermissions => Value::Bool(
+                unpeel_core::integrations::full_permissions::enabled_in_state(&Value::Object(
+                    state.clone(),
+                )),
+            ),
             Self::ComputerAccess => {
                 // The Host stores `computer_default_access`; the short-lived
                 // minor-13 `computer_access` spelling is a read fallback only.
@@ -270,6 +303,25 @@ impl SettingKey {
             }
             Self::McpNonchildWriteAccess => {
                 state.insert("mcp_nonchild_write_access".into(), value);
+            }
+            Self::McpDefaultAccess => {
+                // Keep any reach (and future fields) the grant already has.
+                let mut grant = state
+                    .get("mcp_default_access")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                grant.insert("role".into(), value);
+                grant
+                    .entry("reach")
+                    .or_insert_with(|| Value::String("project".into()));
+                state.insert("mcp_default_access".into(), Value::Object(grant));
+            }
+            Self::AgentsFullPermissions => {
+                state.insert(
+                    unpeel_core::integrations::full_permissions::SETTING_KEY.into(),
+                    value,
+                );
             }
             Self::ComputerAccess => {
                 state.insert("computer_default_access".into(), value);
@@ -461,6 +513,63 @@ mod tests {
         assert_eq!(state["experimental_features"]["future_gate"], "untouched");
         assert_eq!(state["experimental_features"]["browser_mcp"], true);
         assert_eq!(state["experimental_features"]["sessions_mcp"], false);
+    }
+
+    #[test]
+    fn agent_access_defaults_round_trip_and_keep_the_grant_shape() {
+        let mut state = serde_json::json!({
+            "mcp_default_access": { "role": "read", "reach": "global", "future": 1 },
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        assert_eq!(SettingKey::McpDefaultAccess.read(&state), "read");
+        for role in ["send", "manage", "read"] {
+            let SettingsCommand::Set { key, value } = parse_command(&[
+                "set".into(),
+                "mcp_default_access".into(),
+                role.to_ascii_uppercase(),
+            ])
+            .unwrap() else {
+                panic!("not a set")
+            };
+            key.write(&mut state, value).unwrap();
+            assert_eq!(SettingKey::McpDefaultAccess.read(&state), role);
+        }
+        assert_eq!(state["mcp_default_access"]["reach"], "global");
+        assert_eq!(state["mcp_default_access"]["future"], 1);
+
+        // A fresh state reads Read and writes a full grant.
+        let mut fresh = Map::new();
+        assert_eq!(SettingKey::McpDefaultAccess.read(&fresh), "read");
+        SettingKey::McpDefaultAccess
+            .write(&mut fresh, Value::String("manage".into()))
+            .unwrap();
+        assert_eq!(
+            Value::Object(fresh),
+            serde_json::json!({ "mcp_default_access": { "role": "manage", "reach": "project" } })
+        );
+        assert!(parse_command(&["set".into(), "mcp_default_access".into(), "write".into()])
+            .unwrap_err()
+            .contains("expected read, send, or manage"));
+    }
+
+    #[test]
+    fn full_permissions_is_off_until_set_true() {
+        let mut state = Map::new();
+        assert_eq!(SettingKey::AgentsFullPermissions.read(&state), false);
+        let SettingsCommand::Set { key, value } =
+            parse_command(&["set".into(), "agents_full_permissions".into(), "true".into()]).unwrap()
+        else {
+            panic!("not a set")
+        };
+        key.write(&mut state, value).unwrap();
+        assert_eq!(state["agents_full_permissions"], true);
+        assert_eq!(SettingKey::AgentsFullPermissions.read(&state), true);
+        state.insert("agents_full_permissions".into(), Value::String("yes".into()));
+        assert_eq!(SettingKey::AgentsFullPermissions.read(&state), false);
+        assert!(parse_command(&["set".into(), "agents_full_permissions".into(), "on".into()])
+            .is_err());
     }
 
     #[test]

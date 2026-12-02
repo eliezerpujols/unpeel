@@ -100,7 +100,7 @@ A Session whose project has two or more effective folders gets
 newlines, primary first, and is read from `app-state.json` at every launch,
 restart, and resume. Otherwise it is unset.
 
-**Agent folder access (the one exception to plain launches).** When the
+**Agent folder access (an exception to plain launches; the other is [full permissions](../sessions-mcp.md#launch-agents-with-full-permissions), whose flag goes before these).** When the
 project's effective `agent_folder_access` is on, the project has two or more
 effective folders, the command is one simple command (no unquoted
 `; & | < > ( ) $ \``, comment, newline, or `--`), and its head resolves to a

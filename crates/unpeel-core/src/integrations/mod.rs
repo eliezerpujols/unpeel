@@ -1,5 +1,6 @@
 use portable_pty::CommandBuilder;
 
+pub mod full_permissions;
 pub mod install;
 pub mod shared;
 
@@ -59,6 +60,10 @@ pub struct BuiltinPresetDefinition {
     pub quick_launch: bool,
 }
 
+/// Marks a launch folder trusted in a runtime's own config; returns whether
+/// the file changed.
+pub type TrustFolderFn = fn(&std::path::Path) -> Result<bool, String>;
+
 /// A built-in runtime's compiled adapter.
 ///
 /// Launching is provider-neutral: a preset runs its command in the user's
@@ -91,6 +96,16 @@ pub struct Integration {
     /// workspace-dir flags for the project's other folders to the command at
     /// exec time (`adapter/folders.rs`). Never applied to a stored command.
     pub extra_dirs: Option<fn(&str, &[String]) -> String>,
+    /// The second opt-in exception, the app-wide "Launch agents with full
+    /// permissions" setting (`agents_full_permissions`): this runtime's own
+    /// skip-approvals flag, appended at exec time unless the command already
+    /// picks a permission mode (`adapter/permissions.rs`). Never applied to a
+    /// stored command.
+    pub full_permissions: Option<fn(&str) -> String>,
+    /// With full permissions on, mark a launch folder trusted in the
+    /// runtime's own config right before it starts, so its per-folder trust
+    /// prompt never shows. Returns whether the file changed.
+    pub trust_folder: Option<TrustFolderFn>,
 }
 
 impl Integration {
@@ -100,7 +115,22 @@ impl Integration {
             install,
             resume_adapter: None,
             extra_dirs: None,
+            full_permissions: None,
+            trust_folder: None,
         }
+    }
+
+    pub const fn with_full_permissions(mut self, full_permissions: fn(&str) -> String) -> Self {
+        self.full_permissions = Some(full_permissions);
+        self
+    }
+
+    pub const fn with_trust_folder(
+        mut self,
+        trust_folder: TrustFolderFn,
+    ) -> Self {
+        self.trust_folder = Some(trust_folder);
+        self
     }
 
     pub const fn with_escape_cancellation(mut self) -> Self {

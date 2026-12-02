@@ -95,6 +95,9 @@ fn settings_and_preset_verbs_use_locked_unknown_preserving_state() {
     assert_eq!(listed["browser_default_access"], "ask");
     assert_eq!(listed["mcp_nonchild_write_access"], "deny");
     assert_eq!(listed["theme"], "dark");
+    // Fresh-install defaults: new sessions get Read, no full permissions.
+    assert_eq!(listed["mcp_default_access"], "read");
+    assert_eq!(listed["agents_full_permissions"], false);
 
     // app_state::edit announces asynchronously, and the one-shot CLI must
     // flush before exiting so this request is already queued when output()
@@ -159,6 +162,8 @@ fn settings_and_preset_verbs_use_locked_unknown_preserving_state() {
         ("experimental_features.computer_use", "true"),
         ("browser_default_access", "off"),
         ("mcp_nonchild_write_access", "allow"),
+        ("mcp_default_access", "manage"),
+        ("agents_full_permissions", "true"),
         ("computer_access", "off"),
         ("mcp_worktree_access", "true"),
         ("mcp_auto_add_browser_screenshots", "false"),
@@ -177,6 +182,11 @@ fn settings_and_preset_verbs_use_locked_unknown_preserving_state() {
     assert_eq!(state["computer_default_access"], "off");
     assert!(state.get("computer_access").is_none());
     assert_eq!(state["mcp_worktree_access"], true);
+    assert_eq!(
+        state["mcp_default_access"],
+        serde_json::json!({ "role": "manage", "reach": "project" })
+    );
+    assert_eq!(state["agents_full_permissions"], true);
     assert_eq!(state["mcp_auto_add_browser_screenshots"], false);
     assert_eq!(state["auto_stop_archive_minutes"], 60);
     assert_eq!(state["sidebar_stopped_limit"], 10);

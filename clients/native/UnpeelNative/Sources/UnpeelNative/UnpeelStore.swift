@@ -763,6 +763,10 @@ final class UnpeelStore: ObservableObject {
     /// Whether sessions may create Unpeel-managed worktrees
     /// (`mcp_worktree_access`, Settings ▸ Sessions use). Default off.
     @Published private(set) var mcpWorktreeAccess = false
+
+    /// "Launch agents with full permissions" (`agents_full_permissions`).
+    /// The Host reads it at every launch, restart and resume.
+    @Published private(set) var agentsFullPermissions = false
     /// Whether Browser MCP screenshots are added to the Session gallery by
     /// default (`mcp_auto_add_browser_screenshots`). Default on to preserve
     /// the original gallery behavior.
@@ -4772,6 +4776,36 @@ final class UnpeelStore: ObservableObject {
         persistMcpAppOpenApprovals()
     }
 
+    /// The Agent access every new session gets (Settings ▸ Permissions ▸ New
+    /// sessions get): sidebar, ⌘D, MCP `sessions create`, the CLI and the
+    /// phone alike. Per-session overrides still win. The Host re-reads it on
+    /// every tool call, so sessions without an override change at once.
+    func setMcpDefaultAccess(_ role: McpRole) {
+        guard role != mcpDefaultAccess else { return }
+        mcpDefaultAccess = role
+        _ = editPresetStateAnnouncing { root in
+            var grant = root["mcp_default_access"] as? [String: Any] ?? [:]
+            grant["role"] = role.rawValue
+            if grant["reach"] == nil {
+                grant["reach"] = "project"
+            }
+            root["mcp_default_access"] = grant
+        }
+        appStateCache = nil
+    }
+
+    /// "Launch agents with full permissions" (Settings ▸ Permissions). Takes
+    /// effect on the next launch, restart or resume; running agents keep the
+    /// mode they started with.
+    func setAgentsFullPermissions(_ enabled: Bool) {
+        guard enabled != agentsFullPermissions else { return }
+        agentsFullPermissions = enabled
+        _ = editPresetStateAnnouncing { root in
+            root["agents_full_permissions"] = enabled
+        }
+        appStateCache = nil
+    }
+
     /// Set the app-wide inter-session write policy (Settings ▸ Sessions use).
     /// Applied live: the host re-reads it per tool call.
     func setMcpNonChildWriteAccess(_ policy: McpNonChildWriteAccess) {
@@ -6310,6 +6344,10 @@ final class UnpeelStore: ObservableObject {
         let browserApproved = stateFile?.browserApprovals ?? []
         if browserApproved != browserApprovals {
             browserApprovals = browserApproved
+        }
+        let fullPermissions = stateFile?.agentsFullPermissions ?? false
+        if fullPermissions != agentsFullPermissions {
+            agentsFullPermissions = fullPermissions
         }
         let worktreeAccess = stateFile?.mcpWorktreeAccess ?? false
         if worktreeAccess != mcpWorktreeAccess {
