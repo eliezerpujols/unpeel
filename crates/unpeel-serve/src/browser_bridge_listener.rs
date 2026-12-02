@@ -12,6 +12,9 @@ use std::time::Duration;
 use unpeel_core::browser_bridge::{self, BridgeConfig};
 
 const MAX_BODY: usize = browser_bridge::MAX_TEXT_BYTES + 16 * 1024;
+/// One header line plus the image bytes (`/browser-bridge/image`).
+const MAX_IMAGE_BODY: usize =
+    browser_bridge::MAX_IMAGE_BYTES + browser_bridge::MAX_IMAGE_HEADER_BYTES + 1;
 
 /// Bind (reusing the saved port and token so open browsers keep working),
 /// publish `bridge.json`, and serve until `should_stop` returns true.
@@ -69,6 +72,8 @@ fn respond(stream: &mut TcpStream, status: u16, body: &str) {
         405 => "Method Not Allowed",
         409 => "Conflict",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        500 => "Internal Server Error",
         _ => "Error",
     };
     let response = format!(
@@ -88,7 +93,7 @@ fn respond(stream: &mut TcpStream, status: u16, body: &str) {
 
 fn handle_connection(mut stream: TcpStream, config: &BridgeConfig) {
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -126,7 +131,11 @@ fn handle_connection(mut stream: TcpStream, config: &BridgeConfig) {
     if method != "POST" {
         return respond(&mut stream, 405, r#"{"error":"method not allowed"}"#);
     }
-    if content_length > MAX_BODY {
+    if path == browser_bridge::IMAGE_ROUTE {
+        if content_length > MAX_IMAGE_BODY {
+            return respond(&mut stream, 413, r#"{"error":"images can be up to 20 MB"}"#);
+        }
+    } else if content_length > MAX_BODY {
         return respond(&mut stream, 413, r#"{"error":"feedback is too long"}"#);
     }
     let mut body = buffer[header_end..].to_vec();

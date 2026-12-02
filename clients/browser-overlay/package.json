@@ -3,7 +3,8 @@
   "private": true,
   "description": "Agentation on every page of the Unpeel project browser, with Send to session",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "test": "node test/headless.mjs"
   },
   "dependencies": {
     "agentation": "3.1.2",

@@ -240,3 +240,91 @@ own** — Unpeel authors the server and owns the tool schema).
   tree scoping. Site allowlists currently cannot be combined with an attached
   CDP browser, so setting site rules deliberately falls back to the separate
   per-Session browser mode and reports that limitation in `browser_context`.
+
+### Agentation feedback in the project browser
+
+Every top-level page of the project browser gets
+[Agentation](https://www.npmjs.com/package/agentation) (pinned to 3.1.2),
+so the user can comment on a page and send the comments to a Session.
+
+- **Source:** `clients/browser-overlay/src/overlay.jsx` (mount, session
+  picker, Send to session) and `src/images.js` (comment images, the
+  detailed default). `npm run build` there writes
+  `crates/unpeel-core/assets/browser/agentation-overlay.js`, which is
+  committed and embedded by `browser_bridge.rs`.
+- **Bridge:** the machine `unpeel serve` supervisor serves
+  `/browser-bridge/*` on loopback
+  (`crates/unpeel-serve/src/browser_bridge_listener.rs`). The token is
+  baked into the page init script and kept in a closure, never on
+  `window`. Routes:
+  - `/sessions` lists open Sessions;
+  - `/send` pastes the feedback into the chosen one and presses Enter;
+  - `/image` stages one comment image.
+- **Detailed output by default:** on the first load in each page origin
+  the overlay sets Agentation's `outputDetail` to `detailed` in
+  `localStorage["feedback-toolbar-settings"]`, keeping the other saved
+  settings, and writes the marker `unpeel-agentation-defaults-v1`. After
+  that the level the user picks in Agentation's Settings stays.
+
+#### Images in comments
+
+While a comment's text box has focus, pasting an image (⌘V with a
+screenshot, a copied image or a copied image file) or dropping image files
+attaches them, like Claude Code's terminal:
+
+- `[Image #N]` goes in at the cursor, numbered per comment.
+- A thumbnail strip under the text shows each image. Its × removes the
+  image and its token; deleting a token by hand drops its image too.
+- Text pastes are left alone.
+- Editing a comment later shows its images again. The overlay keeps them
+  in the page origin's `localStorage["unpeel-agentation-images-v1"]`
+  (ids, staged paths and 96 px thumbnails), keyed by annotation id.
+
+Where the files go:
+
+1. **On paste,** the image uploads to `/browser-bridge/image`. The body is
+   one JSON line with the token, a newline, then the raw bytes. The Host
+   accepts:
+   - up to 20 MB;
+   - PNG, JPEG, GIF or WebP, decided by magic bytes, never the page's
+     claimed type.
+
+   It stages the file as
+   `~/.unpeel/browser/agentation-images/agentation-<id>.<ext>` (0600).
+   Staged files older than 30 days are pruned on the next upload.
+2. **On send,** the overlay writes a line under each comment that has
+   images, `[Image #N]: {{unpeel-image:<id>}}`, and passes the ids in
+   `images`. The Host then:
+   - copies each image into the chosen Session's gallery
+     (`<workspace home>/app-sessions/<id>/artifacts/uploads/comment-image-<id>.<ext>`),
+     so it is removed with the Session;
+   - replaces each placeholder with the absolute path (quoted when it
+     contains spaces);
+   - writes `(image no longer available)` for an id it can't resolve.
+
+   One closing line tells the agent to read each image file at its path.
+   Claude Code and Codex both read images from a path. The send never
+   writes inside the page's project.
+3. **With the Agentation MCP server running,** the overlay also patches
+   the server's copy of the comment with the same `[Image #N]: <path>`
+   lines, using the staged paths, so an agent reading comments over that
+   MCP sees them too. Those lines are stripped again when the comment is
+   edited or sent.
+
+Agentation has no image API, so `images.js` hooks its DOM inside the
+`<agentation-toolbar>` shadow root with a MutationObserver. It finds
+`[data-annotation-editor] textarea` and attaches listeners once per
+textarea. For the edit card it reads the annotation id from the
+AnnotationEditor's React key. The selectors are pinned to 3.1.2 and
+listed at the top of the file; re-check them when bumping Agentation. If
+they stop matching, the hook does nothing and Agentation works as before.
+
+**Tests:**
+- `cargo test -p unpeel-core browser_bridge` covers the token, size and
+  type checks, staging and pruning, and path resolution into the Session
+  gallery.
+- `npm test` in `clients/browser-overlay` runs the built bundle in
+  headless Chrome with a throwaway profile, a mock bridge and a mock
+  Agentation server, never the real ones. It covers paste, drop, remove,
+  a text paste, editing, send, the synced comment and the detailed
+  default. `OUT=<dir>` also saves screenshots and the captured send.

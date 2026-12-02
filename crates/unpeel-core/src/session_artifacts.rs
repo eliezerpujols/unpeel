@@ -170,6 +170,18 @@ fn publish_local_image_at(
     session_id: &str,
     source: &Path,
 ) -> Result<PublishedSessionImage, String> {
+    publish_local_image_named_at(sessions_root, session_id, source, None)
+}
+
+/// [`publish_local_image`] into an explicit sessions root, optionally naming
+/// the gallery file `<stem>-<id>.<ext>` instead of after the source file.
+#[cfg(unix)]
+pub(crate) fn publish_local_image_named_at(
+    sessions_root: &Path,
+    session_id: &str,
+    source: &Path,
+    stem: Option<&str>,
+) -> Result<PublishedSessionImage, String> {
     use std::io::Read;
 
     if !safe_segment(session_id) {
@@ -234,9 +246,8 @@ fn publish_local_image_at(
     let uploads = secure_fs::open_or_create_dir_at(&artifacts, "uploads")
         .map_err(|error| format!("failed to open gallery uploads: {error}"))?;
 
-    let source_stem = source
-        .file_stem()
-        .and_then(|value| value.to_str())
+    let source_stem = stem
+        .or_else(|| source.file_stem().and_then(|value| value.to_str()))
         .map(gallery_name_stem)
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "image".into());

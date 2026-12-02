@@ -5,6 +5,7 @@
 /* global UNPEEL_BRIDGE */
 import { createRoot } from "react-dom/client";
 import { Agentation } from "agentation";
+import { IMAGE_NOTE, applyDefaultSettings, createCommentImages, stripFooter } from "./images.js";
 
 const bridge = typeof UNPEEL_BRIDGE === "object" && UNPEEL_BRIDGE ? UNPEEL_BRIDGE : null;
 // Captured before any page script runs, so a page can't intercept sends.
@@ -296,7 +297,8 @@ function pickSession(sessions) {
 // comments there; an agent that resolves one (agentation_resolve) makes it
 // disappear from the page, the same as Agentation's own MCP flow.
 
-const AGENTATION_ENDPOINT = "http://localhost:4747";
+// `agentationEndpoint` exists for the overlay's own headless test only.
+const AGENTATION_ENDPOINT = bridge?.agentationEndpoint || "http://localhost:4747";
 let agentationSessionId = null;
 
 async function agentationServerUp() {
@@ -324,12 +326,71 @@ function resolveInstructions(annotations, synced) {
     + ids.join(", ") + ".";
 }
 
+// MARK: - Comment images
+//
+// Pasted or dropped images upload to the Host as soon as they land in a
+// comment (`/browser-bridge/image`: a token line, then the raw bytes); a send
+// names the ids it uses and the Host copies them into the chosen Session's
+// gallery, putting each absolute path where the overlay left a placeholder.
+
+async function uploadImage(file) {
+  if (!bridge) throw new Error("Unpeel bridge unavailable");
+  const header = JSON.stringify({ token: bridge.token }) + "\n";
+  const response = await nativeFetch(`${base}/image`, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: new Blob([header, file]),
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || !json.image) throw new Error(json.error || `Unpeel answered ${response.status}`);
+  return json.image;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Synced comments: put the image paths into the Agentation server's copy of
+ * the comment, so an agent reading it over the Agentation MCP sees them.
+ * Waits for uploads and for Agentation's own sync to land first.
+ */
+async function mirrorPathsToAgentation(annotation, images) {
+  for (let i = 0; i < 40 && images.some((image) => image.uploading); i += 1) await sleep(500);
+  const ready = images.filter((image) => image.path);
+  if (!ready.length) return;
+  const comment = stripFooter(annotation.comment);
+  const text = `${comment}\n\n${ready.map((image) => `[Image #${image.n}]: ${image.path}`).join("\n")}\n${IMAGE_NOTE}`;
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    await sleep(400 * attempt);
+    const sessionId = annotation.sessionId || agentationSessionId;
+    if (!sessionId) continue;
+    try {
+      const session = await (await nativeFetch(`${AGENTATION_ENDPOINT}/sessions/${sessionId}`)).json();
+      const remote = (session.annotations || []).find((a) => a.id === annotation.id)
+        || (session.annotations || []).find((a) => stripFooter(a.comment) === comment);
+      if (!remote) continue;
+      if (remote.comment !== text) {
+        await nativeFetch(`${AGENTATION_ENDPOINT}/annotations/${remote.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ comment: text }),
+        });
+      }
+      return;
+    } catch {
+      // Server went away; the send to the session still carries the paths.
+    }
+  }
+}
+
+let commentImages = null;
+
 async function sendToSession(output, annotations, synced) {
   if (!bridge) throw new Error("Unpeel bridge unavailable");
   const { sessions = [] } = await bridgeCall("/sessions", { projectId: bridge.projectId });
   const session = await pickSession(sessions);
-  const text = output + resolveInstructions(annotations, synced);
-  await bridgeCall("/send", { sessionId: session.id, home: session.home, text });
+  const expanded = commentImages ? commentImages.expand(output, annotations) : { text: output, images: [] };
+  const text = expanded.text + resolveInstructions(annotations, synced);
+  await bridgeCall("/send", { sessionId: session.id, home: session.home, text, images: expanded.images });
 }
 
 // MARK: - Mount (top-level documents only, once)
@@ -337,7 +398,13 @@ async function sendToSession(output, annotations, synced) {
 async function mount() {
   if (window.top !== window || window.__unpeelAgentationMounted) return;
   window.__unpeelAgentationMounted = true;
+  // Before Agentation reads its settings: detailed output, once per origin.
+  applyDefaultSettings();
   const synced = await agentationServerUp();
+  commentImages = createCommentImages({
+    upload: uploadImage,
+    syncToServer: synced ? mirrorPathsToAgentation : null,
+  });
   const container = document.createElement("div");
   container.setAttribute("data-unpeel-agentation", "");
   document.documentElement.appendChild(container);
@@ -346,8 +413,13 @@ async function mount() {
       endpoint={synced ? AGENTATION_ENDPOINT : undefined}
       onSessionCreated={(id) => { agentationSessionId = id; }}
       onSubmit={(output, annotations) => sendToSession(output, annotations, synced)}
+      onAnnotationAdd={commentImages.onAnnotationAdd}
+      onAnnotationUpdate={commentImages.onAnnotationUpdate}
+      onAnnotationDelete={commentImages.onAnnotationDelete}
+      onAnnotationsClear={commentImages.onAnnotationsClear}
     />
   );
+  commentImages.start();
 }
 
 if (document.readyState === "loading") {
