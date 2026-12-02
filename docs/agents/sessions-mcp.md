@@ -150,7 +150,7 @@ other session** (reworked 2026-08-31):
 
     | Runtime | Flag | Left alone when the command has |
     | --- | --- | --- |
-    | claude-code | `--dangerously-skip-permissions` | it, `--permission-mode`, `--allow-dangerously-skip-permissions` |
+    | claude-code | `--dangerously-skip-permissions` | it, `--permission-mode`, `--allow-dangerously-skip-permissions`, or a `permissions.defaultMode` the user set in Claude's own `settings.json` (for example `auto`: Claude starts in that mode; folder trust still applies) |
     | codex | `--dangerously-bypass-approvals-and-sandbox` | it, `--yolo`, `--full-auto`, `-a`/`--ask-for-approval`, `-s`/`--sandbox` |
     | gemini | `--yolo` | it, `-y`, `--approval-mode` |
     | cursor-agent | `--force` | it, `-f` |

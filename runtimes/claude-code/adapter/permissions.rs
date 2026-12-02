@@ -15,11 +15,46 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 pub(super) fn full_permissions(command: &str) -> String {
+    full_permissions_with(command, user_default_mode().as_deref())
+}
+
+/// [`full_permissions`] given the user's own Claude `permissions.defaultMode`.
+/// A mode the user picked in Claude itself (for example `auto`) wins: no flag
+/// is added, and Claude starts in that mode. Folder trust still applies.
+pub(crate) fn full_permissions_with(command: &str, user_default_mode: Option<&str>) -> String {
+    if user_default_mode.is_some_and(|mode| !mode.trim().is_empty() && mode != "default") {
+        return command.to_string();
+    }
     append_flag_unless_present(
         command,
         "--dangerously-skip-permissions",
         &["--permission-mode", "--allow-dangerously-skip-permissions"],
     )
+}
+
+/// `permissions.defaultMode` from the user's Claude settings
+/// (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`).
+/// Tests never read the real file.
+#[cfg(not(test))]
+fn user_default_mode() -> Option<String> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".claude")))?;
+    default_mode_in(&std::fs::read(dir.join("settings.json")).ok()?)
+}
+
+#[cfg(test)]
+fn user_default_mode() -> Option<String> {
+    None
+}
+
+pub(crate) fn default_mode_in(raw: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(raw).ok()?;
+    value
+        .get("permissions")?
+        .get("defaultMode")?
+        .as_str()
+        .map(str::to_string)
 }
 
 pub(crate) fn claude_config_path() -> Option<PathBuf> {
@@ -91,6 +126,29 @@ pub(crate) fn mark_folder_trusted(config: &mut Value, cwd: &str) -> bool {
 #[cfg(test)]
 mod permission_tests {
     use super::*;
+
+    #[test]
+    fn a_default_mode_picked_in_claude_wins_over_the_flag() {
+        assert_eq!(full_permissions_with("claude", Some("auto")), "claude");
+        assert_eq!(
+            full_permissions_with("claude", Some("bypassPermissions")),
+            "claude"
+        );
+        assert_eq!(
+            full_permissions_with("claude", Some("default")),
+            "claude --dangerously-skip-permissions"
+        );
+        assert_eq!(
+            full_permissions_with("claude", None),
+            "claude --dangerously-skip-permissions"
+        );
+        assert_eq!(
+            default_mode_in(br#"{"permissions":{"defaultMode":"auto"}}"#).as_deref(),
+            Some("auto")
+        );
+        assert_eq!(default_mode_in(br#"{"permissions":{}}"#), None);
+        assert_eq!(default_mode_in(b"not json"), None);
+    }
 
     #[test]
     fn trust_merge_keeps_every_other_key_and_is_idempotent() {
