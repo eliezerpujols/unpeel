@@ -71,7 +71,7 @@ const bridgePort = await listen(createServer(async (req, res) => {
   const json = JSON.parse(raw.toString() || "{}");
   if (json.token !== TOKEN) return reply(res, 401, { error: "unauthorized" });
   if (req.url === "/browser-bridge/sessions") {
-    return reply(res, 200, { sessions: [{ id: "s1", title: "Fix the pricing page", project: "Storefront", workspace: "Mac", home: "/h", agent: "claude-code", color: "teal", inThisProject: true }] });
+    return reply(res, 200, { sessions: [{ id: "s1", title: "Fix the pricing page", project: "Storefront", workspace: "Mac", home: "/h", agent: "claude-code", color: "teal", inThisProject: true }, { id: "s2", title: "Other repo agent", project: "Elsewhere", workspace: "Mac", home: "/h", agent: "codex", color: "rose", inThisProject: false }] });
   }
   if (req.url === "/browser-bridge/send") {
     sends.push(json);
@@ -308,6 +308,23 @@ const mirrored = agentation.patches.findLast((p) => p.comment?.includes("[Image 
 assert.ok(mirrored.startsWith(text.trim()));
 for (const upload of uploads.slice(0, 2)) assert.ok(mirrored.includes(upload.path));
 console.log("ok - synced comments carry the image paths on the Agentation server");
+
+// Recent first: the tab remembers where it sent, and that session leads.
+await until("recent remembered", () => b.evaluate(`sessionStorage.getItem("unpeel-send-recent-v1") === JSON.stringify(["/h|s1"])`), 15000);
+await b.evaluate(`sessionStorage.setItem("unpeel-send-recent-v1", JSON.stringify(["/h|s2", "/h|s1"]))`);
+// Agentation keeps Send busy for a moment after a send; retry the click.
+await until("session picker again", async () => {
+  if (await b.evaluate(`!!document.querySelector("[data-unpeel-send] .us-row")`)) return true;
+  await clickButton("Send Annotations").catch(() => {});
+  await sleep(400);
+  return b.evaluate(`!!document.querySelector("[data-unpeel-send] .us-row")`);
+}, 20000);
+const order = JSON.parse(await b.evaluate(`JSON.stringify([...document.querySelectorAll("[data-unpeel-send] .us-section, [data-unpeel-send] .us-name")].map((n) => n.textContent))`));
+assert.deepEqual(order.slice(0, 3), ["Recent in this tab", "Other repo agent", "Fix the pricing page"]);
+await b.key("Escape", "Escape");
+await until("picker closed", async () => !(await b.evaluate(`!!document.querySelector("[data-unpeel-send]")`)));
+assert.equal(sends.length, 1, "dismissing the picker sends nothing");
+console.log("ok - the picker lists this tab's recent sessions first, most recent first");
 
 // MARK: - 4. Light screenshot (fresh comment)
 

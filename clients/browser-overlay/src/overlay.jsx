@@ -248,23 +248,30 @@ function pickSession(sessions) {
       const q = search.value.trim().toLowerCase();
       const match = (s) => !q || [s.title, s.project, s.workspace, s.agent]
         .some((v) => v && v.toLowerCase().includes(q));
-      const here = sessions.filter((s) => s.inThisProject && match(s));
-      const others = sessions.filter((s) => !s.inThisProject && match(s));
-      visible = [...here, ...others];
+      // Sessions this tab sent to come first, most recent first.
+      const order = recentKeys();
+      const rank = (s) => order.indexOf(sessionKey(s));
+      const recent = sessions.filter((s) => rank(s) >= 0 && match(s))
+        .sort((a, b) => rank(a) - rank(b));
+      const rest = sessions.filter((s) => rank(s) < 0);
+      const here = rest.filter((s) => s.inThisProject && match(s));
+      const others = rest.filter((s) => !s.inThisProject && match(s));
+      visible = [...recent, ...here, ...others];
       active = Math.min(active, Math.max(visible.length - 1, 0));
       list.replaceChildren();
       if (!visible.length) {
         list.appendChild(el("div", "us-empty", sessions.length ? "No matching sessions" : "No open sessions"));
         return;
       }
-      if (here.length) {
-        list.appendChild(el("div", "us-section", bridge?.projectName || "This project"));
-        here.forEach((s, i) => list.appendChild(row(s, i)));
-      }
-      if (others.length) {
-        list.appendChild(el("div", "us-section", here.length ? "Other sessions" : "Open sessions"));
-        others.forEach((s, i) => list.appendChild(row(s, here.length + i)));
-      }
+      let index = 0;
+      const section = (title, items) => {
+        if (!items.length) return;
+        list.appendChild(el("div", "us-section", title));
+        items.forEach((s) => list.appendChild(row(s, index++)));
+      };
+      section("Recent in this tab", recent);
+      section(bridge?.projectName || "This project", here);
+      section(recent.length || here.length ? "Other sessions" : "Open sessions", others);
     }
     function mark() {
       const rows = list.querySelectorAll(".us-row");
@@ -384,6 +391,31 @@ async function mirrorPathsToAgentation(annotation, images) {
 
 let commentImages = null;
 
+// MARK: - Recent sessions (per browser tab)
+//
+// sessionStorage is per tab, so each tab remembers the sessions it sent to,
+// most recent first. Storage can throw (blocked or opaque origins): then the
+// picker just keeps its normal order.
+const RECENT_KEY = "unpeel-send-recent-v1";
+const sessionKey = (s) => `${s.home || ""}|${s.id}`;
+function recentKeys() {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((k) => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function rememberRecent(session) {
+  try {
+    const key = sessionKey(session);
+    const next = [key, ...recentKeys().filter((k) => k !== key)].slice(0, 20);
+    sessionStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // Not remembered; ordering falls back to the default.
+  }
+}
+
 async function sendToSession(output, annotations, synced) {
   if (!bridge) throw new Error("Unpeel bridge unavailable");
   const { sessions = [] } = await bridgeCall("/sessions", { projectId: bridge.projectId });
@@ -391,6 +423,7 @@ async function sendToSession(output, annotations, synced) {
   const expanded = commentImages ? commentImages.expand(output, annotations) : { text: output, images: [] };
   const text = expanded.text + resolveInstructions(annotations, synced);
   await bridgeCall("/send", { sessionId: session.id, home: session.home, text, images: expanded.images });
+  rememberRecent(session);
 }
 
 // MARK: - Mount (top-level documents only, once)
