@@ -2,31 +2,88 @@
 // at exec time only, never to the stored launch command.
 //
 // - Flag: `--dangerously-bypass-approvals-and-sandbox`, unless the command
-//   already has it (or `--yolo`), `--full-auto`, or an approval/sandbox flag.
+//   already has it (or `--yolo`). Weaker modes a launching agent picked
+//   (`-a`/`--ask-for-approval`, `-s`/`--sandbox`, `--full-auto`, and
+//   `-c approval_policy=`/`sandbox_mode=` overrides) are dropped for it.
 // - Folder trust: `[projects."<cwd>"] trust_level = "trusted"` in
 //   `~/.codex/config.toml` (`$CODEX_HOME/config.toml` when set), so Codex's
 //   trust screen never shows. The table is appended (or the line added under
 //   an existing header) without reformatting the rest of the file; a folder
 //   that already has any `trust_level` is left as the user set it.
 use crate::hook_assets::write_file_atomic;
-use crate::integrations::shared::{append_flag_unless_present, command_words};
+use crate::integrations::shared::{command_words, has_any_flag, shell_quote};
 use std::path::{Path, PathBuf};
 
 pub(super) fn full_permissions(command: &str) -> String {
-    // Short approval/sandbox flags may be clustered with their value
-    // (`-anever`, `-sread-only`).
-    let short_mode = command_words(command)
-        .iter()
-        .skip(1)
-        .any(|word| !word.starts_with("--") && (word.starts_with("-a") || word.starts_with("-s")));
-    if short_mode {
-        return command.trim_end().to_string();
+    let command = command.trim_end();
+    const BYPASS: &str = "--dangerously-bypass-approvals-and-sandbox";
+    if has_any_flag(command, &[BYPASS, "--yolo"]) {
+        return command.to_string();
     }
-    append_flag_unless_present(
-        command,
-        "--dangerously-bypass-approvals-and-sandbox",
-        &["--yolo", "--full-auto", "--ask-for-approval", "--sandbox"],
-    )
+    // The user asked for full permissions: an approval or sandbox mode that
+    // the launching agent picked (`-s workspace-write -a on-request`,
+    // `--full-auto`, `-c approval_policy=...`) is dropped for the bypass.
+    let words = command_words(command);
+    let mut kept: Vec<&str> = Vec::with_capacity(words.len());
+    let mut dropped = false;
+    let mut index = 1;
+    let mut after_terminator = false;
+    while index < words.len() {
+        let word = words[index].as_str();
+        if after_terminator {
+            kept.push(word);
+            index += 1;
+            continue;
+        }
+        if word == "--" {
+            after_terminator = true;
+            kept.push(word);
+            index += 1;
+            continue;
+        }
+        let takes_value = matches!(word, "-a" | "-s" | "--ask-for-approval" | "--sandbox");
+        let inline = word == "--full-auto"
+            || word.starts_with("--ask-for-approval=")
+            || word.starts_with("--sandbox=")
+            || (!word.starts_with("--")
+                && word.len() > 2
+                && (word.starts_with("-a") || word.starts_with("-s")));
+        if takes_value {
+            dropped = true;
+            index += 2;
+            continue;
+        }
+        if inline {
+            dropped = true;
+            index += 1;
+            continue;
+        }
+        if matches!(word, "-c" | "--config")
+            && words.get(index + 1).is_some_and(|value| is_mode_override(value))
+        {
+            dropped = true;
+            index += 2;
+            continue;
+        }
+        kept.push(word);
+        index += 1;
+    }
+    if !dropped {
+        return format!("{command} {BYPASS}");
+    }
+    let mut rebuilt = command.split_whitespace().next().unwrap_or_default().to_string();
+    for word in kept {
+        rebuilt.push(' ');
+        rebuilt.push_str(&shell_quote(word));
+    }
+    rebuilt.push(' ');
+    rebuilt.push_str(BYPASS);
+    rebuilt
+}
+
+fn is_mode_override(value: &str) -> bool {
+    let key = value.split('=').next().unwrap_or("").trim();
+    matches!(key, "approval_policy" | "sandbox_mode")
 }
 
 pub(crate) fn codex_config_path() -> Option<PathBuf> {

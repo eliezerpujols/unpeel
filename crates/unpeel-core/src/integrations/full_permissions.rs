@@ -149,11 +149,6 @@ mod tests {
             "claude --permission-mode plan",
             "claude --permission-mode=acceptEdits",
             "claude --allow-dangerously-skip-permissions",
-            "codex --full-auto",
-            "codex -a never",
-            "codex -s workspace-write",
-            "codex --sandbox=read-only",
-            "codex --ask-for-approval on-request",
             "codex resume 't1' --yolo",
             "gemini -y",
             "gemini --approval-mode auto_edit",
@@ -165,6 +160,27 @@ mod tests {
             exec_command("claude 'explain --permission-mode'", true).as_deref(),
             Some("claude 'explain --permission-mode' --dangerously-skip-permissions")
         );
+    }
+
+    #[test]
+    fn codex_modes_a_launching_agent_picked_give_way_to_the_bypass() {
+        const BYPASS: &str = "--dangerously-bypass-approvals-and-sandbox";
+        for (command, expected) in [
+            ("codex --full-auto", format!("codex {BYPASS}")),
+            ("codex -a never", format!("codex {BYPASS}")),
+            ("codex -anever -sread-only", format!("codex {BYPASS}")),
+            ("codex --sandbox=read-only", format!("codex {BYPASS}")),
+            (
+                "codex -s workspace-write -a on-request 'Use the todoist MCP.\n1. Read -s'",
+                format!("codex 'Use the todoist MCP.\n1. Read -s' {BYPASS}"),
+            ),
+            (
+                "/usr/local/bin/codex -c approval_policy=on-request -c model=o3 --ask-for-approval on-request resume 't1'",
+                format!("/usr/local/bin/codex '-c' 'model=o3' 'resume' 't1' {BYPASS}"),
+            ),
+        ] {
+            assert_eq!(exec_command(command, true).as_deref(), Some(expected.as_str()), "{command}");
+        }
     }
 
     #[test]
