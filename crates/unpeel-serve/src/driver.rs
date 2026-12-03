@@ -2041,10 +2041,18 @@ fn spawn_integrations_refresh() -> Option<std::thread::JoinHandle<()>> {
             }
             for (runtime, result) in unpeel_core::integrations::install::refresh_installed() {
                 match result {
-                    Ok(()) => crate::tracelog::trace(
-                        "integrations",
-                        &format!("refreshed the {runtime} integration for this build"),
-                    ),
+                    Ok(warnings) => {
+                        crate::tracelog::trace(
+                            "integrations",
+                            &format!("refreshed the {runtime} integration for this build"),
+                        );
+                        for warning in warnings {
+                            crate::tracelog::trace(
+                                "integrations",
+                                &format!("{runtime} skills: {warning}"),
+                            );
+                        }
+                    }
                     Err(error) => crate::tracelog::trace(
                         "integrations",
                         &format!("refresh of the {runtime} integration failed: {error}"),

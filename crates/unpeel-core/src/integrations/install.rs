@@ -163,6 +163,12 @@ pub struct IntegrationStatus {
     /// What the integration provides, from the runtime descriptor.
     pub lifecycle_hooks: bool,
     pub mcp: bool,
+    /// Problems with the runtime's native skills from the install that
+    /// produced this status: a folder with one of Unpeel's skill names that
+    /// the user owns (left alone), or a write that failed. Skills never fail
+    /// the install itself; the hooks and MCP registration are what it is for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_warnings: Vec<String>,
 }
 
 fn status_for(
@@ -194,6 +200,7 @@ fn status_for(
                     | crate::runtime_catalog::RuntimeCapability::McpBrowser
             )
         }),
+        skill_warnings: Vec::new(),
     }
 }
 
@@ -254,6 +261,7 @@ pub fn install_in(home: &Path, tool: &str) -> Result<IntegrationStatus, String> 
         ));
     }
     super::run_integration_installer(&runtime.legacy_slug)?;
+    let skill_warnings = install_native_skills(&runtime.legacy_slug);
     let marker = Marker {
         schema: MARKER_SCHEMA,
         host_build_id: installing_host_build_id(),
@@ -262,7 +270,34 @@ pub fn install_in(home: &Path, tool: &str) -> Result<IntegrationStatus, String> 
         adopted_from: None,
     };
     write_marker(home, &runtime.legacy_slug, &marker)?;
-    Ok(status_for(home, runtime))
+    let mut status = status_for(home, runtime);
+    status.skill_warnings = skill_warnings;
+    Ok(status)
+}
+
+/// Write or refresh Unpeel's native skills in the runtime's own skills
+/// folder (`native_skills`). Returns warnings, never an error.
+fn install_native_skills(legacy_slug: &str) -> Vec<String> {
+    match super::native_skills::install_for(legacy_slug) {
+        Ok(outcome) => outcome
+            .conflicts
+            .iter()
+            .map(|folder| {
+                format!(
+                    "{} is not Unpeel's skill, so Unpeel left it alone; rename or remove it to get Unpeel's",
+                    folder.display()
+                )
+            })
+            .collect(),
+        Err(error) => vec![format!("Unpeel's skills were not written: {error}")],
+    }
+}
+
+/// Remove the native skills Unpeel wrote for `tool`'s runtime, leaving
+/// every skill Unpeel doesn't own. The removal half of an integration's
+/// skills, for the uninstall path.
+pub fn remove_native_skills(tool: &str) -> Result<Vec<String>, String> {
+    super::native_skills::remove_for(tool)
 }
 
 fn now_ms() -> u64 {
@@ -330,17 +365,17 @@ pub fn adopt_legacy_installs_in(home: &Path) -> Vec<String> {
 /// Re-run the installer of every integration the user installed with a
 /// different Host build, so provider configs keep pointing at current
 /// assets after an upgrade. Never installs anything new. Returns one result
-/// per refreshed runtime.
-pub fn refresh_installed() -> Vec<(String, Result<(), String>)> {
+/// per refreshed runtime, carrying its skill warnings on success.
+pub fn refresh_installed() -> Vec<(String, Result<Vec<String>, String>)> {
     refresh_installed_in(&machine_home())
 }
 
-pub fn refresh_installed_in(home: &Path) -> Vec<(String, Result<(), String>)> {
+pub fn refresh_installed_in(home: &Path) -> Vec<(String, Result<Vec<String>, String>)> {
     list_in(home)
         .into_iter()
         .filter(|status| status.installed && !status.current)
         .map(|status| {
-            let result = install_in(home, &status.runtime).map(|_| ());
+            let result = install_in(home, &status.runtime).map(|status| status.skill_warnings);
             (status.runtime, result)
         })
         .collect()

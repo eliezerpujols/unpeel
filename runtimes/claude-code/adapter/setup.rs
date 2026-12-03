@@ -119,6 +119,23 @@ pub(crate) fn ensure_claude_user_mcp_server(shim: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Claude loads user skills from `~/.claude/skills`, or from `skills` under
+/// `$CLAUDE_CONFIG_DIR` when that is set.
+pub fn user_skills_dir(
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    match non_empty_env(env, "CLAUDE_CONFIG_DIR") {
+        Some(config) => Some(config.join("skills")),
+        None => home.map(|home| home.join(".claude").join("skills")),
+    }
+}
+
+/// Treat an unset or empty variable as absent.
+fn non_empty_env(env: &dyn Fn(&str) -> Option<std::ffi::OsString>, key: &str) -> Option<PathBuf> {
+    env(key).filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
 pub(crate) fn claude_hook_script_path() -> PathBuf {
     machine_home().join("hooks").join("claude-hooks.sh")
 }

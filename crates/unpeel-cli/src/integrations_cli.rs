@@ -158,5 +158,8 @@ fn finish(statuses: Vec<install::IntegrationStatus>, json: bool) {
     }
     for status in statuses {
         println!("installed the {} integration", status.label);
+        for warning in &status.skill_warnings {
+            eprintln!("warning: {warning}");
+        }
     }
 }

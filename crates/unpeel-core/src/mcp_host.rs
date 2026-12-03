@@ -564,8 +564,10 @@ fn initialize_result(params: &Value) -> Value {
     sessions report for a structured terminal message. 'workspace' owns presets and \
     worktrees; 'artifacts' publishes review artifacts such as gallery images. \
     'browser' (when present) operates a real browser isolated to this session (own profile and \
-    window, closed with the session). When the user asks to open, show, preview, or check a web \
-    page, site, or localhost URL, use 'browser' open by default. Use 'computer' in the app the user names. \
+    window, closed with the session). For every web page you open, preview, check, test, or \
+    screenshot — a site, a localhost URL, a dev server — use 'browser', never Claude in Chrome, a \
+    built-in browser, Playwright or Puppeteer scripts, `open <url>`, or Codex's browser plugin: \
+    pages opened elsewhere are invisible to the user. Use 'computer' in the app the user names. \
     Use 'computer' in a real browser only when the user asks for that browser and Let agents control any app is on. \
     The Unpeel browser is where the user \
     reviews pages and sends Agentation \
@@ -1892,10 +1894,10 @@ fn artifacts_tool_definition() -> Value {
 fn browser_tool_definition() -> Value {
     json!({
         "name": BROWSER_TOOL,
-        "description": "Operate a real browser isolated to this session. Whenever the user asks \
-    to open, show, preview, or check a web page, site, or localhost URL, use this tool — never \
-    `open`, Safari, another browser app, or your own built-in browser / Chrome / computer-use \
-    tools (they are unavailable inside an Unpeel terminal): this is the window the user reviews and annotates \
+        "description": "This Unpeel session's browser: use it for every web page you open, check, \
+    test, or screenshot, including localhost and dev servers. Never use `open`, Safari, Claude \
+    in Chrome, a built-in browser, Playwright/Puppeteer scripts, or Codex's browser plugin: \
+    the user can't see those. This is the window the user reviews and annotates \
     (its Agentation toolbar sends feedback to a session). Core loop: action \
     'open' a URL, 'snapshot' for element refs like @e1, act by ref ('click'/'fill'), then \
     re-snapshot after navigation — refs go stale. A session can keep several tabs: action 'tab' \
@@ -4803,7 +4805,8 @@ mod tests {
         let initialized = initialize_result(&json!({}));
         let instructions = initialized["instructions"].as_str().unwrap();
         for expected in [
-            "page, site, or localhost URL, use 'browser' open by default",
+            "a site, a localhost URL, a dev server — use 'browser', never Claude in Chrome",
+            "Playwright or Puppeteer scripts, `open <url>`, or Codex's browser plugin",
             "Use 'computer' in the app the user names",
             "only when the user asks for that browser and Let agents control any app is on",
             "'computer' (when present) controls native Mac apps",

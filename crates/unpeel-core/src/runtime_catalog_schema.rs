@@ -1123,7 +1123,8 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
     adapters.sort_by_key(|runtime| runtime.descriptor.legacy_order.unwrap_or(u16::MAX));
 
     // Each package module is generated from what the package ships: an
-    // optional installer (`adapter/setup.rs`, exposing `pub fn install`), an
+    // optional installer (`adapter/setup.rs`, exposing `pub fn install` and,
+    // for runtimes that load user skills, `pub fn user_skills_dir`), an
     // optional resume recipe (`adapter/resume.rs`, exposing `ADAPTER`), and
     // optional package tests (`adapter/tests.rs`). Nothing in a package
     // touches launching; the descriptor carries the only per-runtime flags.
@@ -1171,6 +1172,8 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
                 include("permissions.rs")
             ));
         }
+        let has_skills_dir = std::fs::read_to_string(adapter_dir.join("setup.rs"))
+            .is_ok_and(|source| source.contains("pub fn user_skills_dir("));
         let installer = if has("setup.rs") {
             "Some(setup::install)"
         } else {
@@ -1193,6 +1196,9 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
         }
         if has_trust_folder {
             output.push_str("\n        .with_trust_folder(permissions::trust_folder)");
+        }
+        if has_skills_dir {
+            output.push_str("\n        .with_skills_dir(setup::user_skills_dir)");
         }
         output.push_str(";\n");
         if has("tests.rs") {

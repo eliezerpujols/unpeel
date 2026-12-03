@@ -22,14 +22,24 @@ struct BuiltinSkill {
     body: &'static str,
 }
 
-const BUILTIN_SKILLS: &[BuiltinSkill] = &[BuiltinSkill {
-    id: "unpeel/subagents",
-    title: "Sub-agents as Unpeel sessions",
-    summary: "Spawn helper agents as Unpeel sessions (sessions create), label them, send each its \
+const BUILTIN_SKILLS: &[BuiltinSkill] = &[
+    BuiltinSkill {
+        id: "unpeel/browser",
+        title: "Web pages in the Unpeel browser",
+        summary: "Open, preview, check and screenshot web pages and localhost dev servers with the \
+browser tool (never your own browser, Playwright or `open`), and handle the Agentation \
+comments the user sends back, including attached images.",
+        body: include_str!("../skills/browser.md"),
+    },
+    BuiltinSkill {
+        id: "unpeel/subagents",
+        title: "Sub-agents as Unpeel sessions",
+        summary: "Spawn helper agents as Unpeel sessions (sessions create), label them, send each its \
 task, wait for and read the result, then close them. They nest under the creator in the \
 sidebar. Needs the Create & remove role the user grants.",
-    body: include_str!("../skills/subagents.md"),
-}];
+        body: include_str!("../skills/subagents.md"),
+    },
+];
 
 fn builtin_reference(skill: &BuiltinSkill) -> Value {
     json!({
@@ -331,8 +341,9 @@ mod tests {
     #[test]
     fn builtin_subagent_skill_is_listed_searchable_and_readable() {
         let references = skill_references(&[]);
-        assert_eq!(references[0]["id"], "unpeel/subagents");
-        assert_eq!(references[0]["owner"]["kind"], "unpeel");
+        assert!(references
+            .iter()
+            .any(|skill| skill["id"] == "unpeel/subagents" && skill["owner"]["kind"] == "unpeel"));
         assert!(tool_description_for(&[]).contains("unpeel/subagents"));
         let search: Value =
             serde_json::from_str(&action_search(&json!({ "query": "sub-agent" })).unwrap()).unwrap();
@@ -356,5 +367,23 @@ mod tests {
             assert!(text.contains(needle), "skill text lacks {needle}");
         }
         assert!(action_get(&json!({ "id": "unpeel/missing" })).is_err());
+    }
+
+    /// The browser skill is the same text the integration writes into each
+    /// agent's own skills folder as `unpeel-browser`.
+    #[test]
+    fn builtin_browser_skill_is_listed_and_readable() {
+        assert!(tool_description_for(&[]).contains("unpeel/browser"));
+        let search: Value =
+            serde_json::from_str(&action_search(&json!({ "query": "localhost" })).unwrap()).unwrap();
+        assert!(search["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|skill| skill["id"] == "unpeel/browser"));
+        let text = action_get(&json!({ "id": "unpeel/browser" })).unwrap();
+        for needle in ["\"action\":\"open\"", "\"action\":\"snapshot\"", "Agentation", "[Image #N]"] {
+            assert!(text.contains(needle), "skill text lacks {needle}");
+        }
     }
 }

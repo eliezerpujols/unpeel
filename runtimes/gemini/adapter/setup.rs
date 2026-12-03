@@ -9,6 +9,19 @@ pub(crate) const GEMINI_HOOK_SCRIPT: &str = include_str!(concat!(
     "/../../runtimes/gemini/assets/hooks/lifecycle.sh"
 ));
 
+/// Gemini CLI loads user skills from `~/.gemini/skills`, where `~` is
+/// `$GEMINI_CLI_HOME` when that is set.
+pub fn user_skills_dir(
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    let base = env("GEMINI_CLI_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.map(Path::to_path_buf))?;
+    Some(base.join(".gemini").join("skills"))
+}
+
 pub fn install() -> Result<(), String> {
     let script_path = gemini_hook_script_path();
     write_executable_script(&script_path, GEMINI_HOOK_SCRIPT, "Gemini hook script")?;
