@@ -33,6 +33,23 @@ pub fn install() -> Result<(), String> {
     let shim = crate::integrations::install::write_mcp_shim()?;
     ensure_codex_config_toml(&notify_path, &shim)
 }
+/// Codex loads user skills from `$CODEX_HOME/skills` (`~/.codex/skills`
+/// when `CODEX_HOME` is unset).
+pub fn user_skills_dir(
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    match non_empty_env(env, "CODEX_HOME") {
+        Some(codex_home) => Some(codex_home.join("skills")),
+        None => home.map(|home| home.join(".codex").join("skills")),
+    }
+}
+
+/// Treat an unset or empty variable as absent.
+fn non_empty_env(env: &dyn Fn(&str) -> Option<std::ffi::OsString>, key: &str) -> Option<PathBuf> {
+    env(key).filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
 pub(crate) fn codex_notify_hook_script_path() -> PathBuf {
     machine_home().join("hooks").join("codex-notify-hook.sh")
 }

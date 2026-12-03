@@ -2,6 +2,7 @@ use portable_pty::CommandBuilder;
 
 pub mod full_permissions;
 pub mod install;
+pub mod native_skills;
 pub mod shared;
 
 use crate::session_host::SessionHostLaunch;
@@ -64,6 +65,14 @@ pub struct BuiltinPresetDefinition {
 /// the file changed.
 pub type TrustFolderFn = fn(&std::path::Path) -> Result<bool, String>;
 
+/// Where a runtime loads user skills from (`adapter/setup.rs`'s
+/// `user_skills_dir`), given an environment lookup and the home directory.
+/// Injected so tests never resolve the real home.
+pub type SkillsDirFn = fn(
+    &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    Option<&std::path::Path>,
+) -> Option<std::path::PathBuf>;
+
 /// A built-in runtime's compiled adapter.
 ///
 /// Launching is provider-neutral: a preset runs its command in the user's
@@ -106,6 +115,9 @@ pub struct Integration {
     /// runtime's own config right before it starts, so its per-folder trust
     /// prompt never shows. Returns whether the file changed.
     pub trust_folder: Option<TrustFolderFn>,
+    /// The runtime's own user skills folder, where the integration writes
+    /// Unpeel's native skills (`native_skills`).
+    pub skills_dir: Option<SkillsDirFn>,
 }
 
 impl Integration {
@@ -117,6 +129,7 @@ impl Integration {
             extra_dirs: None,
             full_permissions: None,
             trust_folder: None,
+            skills_dir: None,
         }
     }
 
@@ -130,6 +143,11 @@ impl Integration {
         trust_folder: TrustFolderFn,
     ) -> Self {
         self.trust_folder = Some(trust_folder);
+        self
+    }
+
+    pub const fn with_skills_dir(mut self, skills_dir: SkillsDirFn) -> Self {
+        self.skills_dir = Some(skills_dir);
         self
     }
 
@@ -227,6 +245,11 @@ pub fn uses_hook_port(tool: &str) -> bool {
 /// with an installable Unpeel integration.
 pub fn has_integration_installer(tool: &str) -> bool {
     integration_for_dispatch(tool).is_some_and(|integration| integration.install.is_some())
+}
+
+/// The user skills folder resolver of `tool`'s runtime, if it has one.
+pub(crate) fn integration_skills_dir(tool: &str) -> Option<SkillsDirFn> {
+    integration_for_dispatch(tool).and_then(|integration| integration.skills_dir)
 }
 
 /// Run the runtime's integration installer. Callers are the explicit install

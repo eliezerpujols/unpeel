@@ -33,6 +33,55 @@ gets identity and tint from detection, Resume falls back to the CLI's own
 continue-last, and busy/idle stays neutral — capability honesty, never
 emulation.
 
+### Native skills
+
+The integration also writes Unpeel's skills into the agent's own skills
+folder, so the agent's skill system offers them on its own. Agents tend to
+ignore a line in an MCP server's instructions, but they do match a skill's
+description against the task.
+
+| Skill | What it says |
+| --- | --- |
+| `unpeel-browser` | Inside an Unpeel session, use the `browser` MCP tool for every web page, localhost URL or dev server: never Claude in Chrome, a built-in browser, Playwright, `open` or Codex's browser plugin. Covers the core loop, where screenshots go and how Agentation comments come back. |
+| `unpeel-subagents` | Start helper agents as Unpeel sessions (the same text as `skills get id=unpeel/subagents`). |
+
+Both start by checking `UNPEEL_SESSION_ID` and tell the agent to ignore them
+outside an Unpeel session. The texts live in `crates/unpeel-core/skills/`
+(`browser.md`, `subagents.md`). The `skills` MCP domain serves the same
+files as `unpeel/browser` and `unpeel/subagents`, and
+`integrations::native_skills::NATIVE_SKILLS` adds each one's name and
+description.
+
+Where they go: a runtime opts in by exposing `pub fn user_skills_dir` in its
+`adapter/setup.rs`, which the build wires in as `Integration::skills_dir`.
+
+| Runtime | Folder |
+| --- | --- |
+| Claude Code | `$CLAUDE_CONFIG_DIR/skills`, else `~/.claude/skills` |
+| Codex | `$CODEX_HOME/skills`, else `~/.codex/skills` |
+| Gemini CLI | `$GEMINI_CLI_HOME/.gemini/skills`, else `~/.gemini/skills` |
+
+The variables are read from the environment of the process that installs:
+the `unpeel` CLI, or `unpeel serve` for the Settings button and the
+post-upgrade refresh. Other runtimes get no native skills until their own
+skills folder is confirmed.
+
+How they're kept:
+
+- `integrations install` writes them after the hooks and MCP registration.
+  `refresh_installed` rewrites them after an upgrade, only when the content
+  changed. A skill Unpeel no longer ships is removed.
+- Each folder Unpeel writes holds `.unpeel-skill.json` (`"owner":
+  "unpeel"`). A folder with the same name but no marker, or a symlink, is
+  the user's own: Unpeel never writes to it. The install result reports it
+  in `skill_warnings` (the `integrations.install` Host verb and `--json`),
+  the CLI prints a warning, and the worker's refresh logs it.
+- `integrations::install::remove_native_skills` deletes only folders with
+  the marker, and only the two files Unpeel wrote in them. Unpeel has no
+  integration uninstall verb yet; that verb calls this when it lands.
+- A failed skill write never fails the install: the hooks and MCP
+  registration still count.
+
 Provider processes hosted by Unpeel never inherit an outer Herdr pane
 identity. The generic Host launch chain strips every `HERDR_*` variable before
 the detached Host starts and again before the provider PTY starts as general
