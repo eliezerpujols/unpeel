@@ -311,6 +311,35 @@ A blank terminal (empty launch command) where the user hand-typed an agent resum
 
 Sessions with none of the above (or launched by older builds before an id was captured) fall back to the provider's **continue-last** flag (`codex resume --last`, `gemini --resume latest`, `amp threads continue --last`, `--continue`). Exact for worktree sessions (own cwd); in a shared project root it resumes whichever conversation ran there most recently. Cline is the exception: it has no continue-last flag, so an older id-less session opens `cline history` for an explicit choice.
 
+**The initial prompt is never sent twice.** A launch can carry an initial
+prompt (`codex resume <id> -a never "$(cat brief.md)"`, `claude "fix it"`,
+`gemini -i "…"`). When a relaunch continues a *known* conversation (a
+hook-captured id, or an id the command itself names), `resume::resumed` first
+drops that prompt: the conversation already holds it, and resending it starts
+the task over. Every other token stays as typed and in order. This holds for
+every caller of `relaunch_command`: Reload Terminal and the color banner's
+Restart (`session.reload`), Resume of a stopped Session, Resume Agent, the
+CLI, and the phone. It holds in both written-to branches. A never-typed-into
+launch is still relaunched exactly, unless it carried a prompt and its
+conversation is known. Then it resumes that conversation without the prompt.
+The relaunch commits the prompt-free command, so later restarts stay
+prompt-free.
+
+Prompt knowledge is runtime-owned (`InitialPrompt` on the `ResumeAdapter`):
+each adapter declares its CLI's flags and how many tokens each takes. It also
+fails closed. An unknown flag, bundled short switches, shell syntax the
+tokenizer does not model (unquoted `$(…)`, operators, escapes), an
+environment prefix, a bare word that could be a subcommand, print/headless
+mode, or a variadic flag that would swallow the prompt all keep the command
+unchanged. Codex, Claude Code and Gemini declare a grammar. Other runtimes
+keep their command as typed.
+
+With no conversation id at all, the tiers are unchanged. A never-typed-into
+launch relaunches exactly, so its prompt runs again in a new conversation.
+A typed-into launch continues the last conversation, and the prompt is still
+appended, because Unpeel cannot prove which conversation `--last` resolves
+to.
+
 The rewrite is idempotent (skips when a resume flag is already present;
 replaces a stale id with the freshly-captured one) and shared by native and
 headless lifecycle paths. An in-place relaunch commits the rewritten stable

@@ -180,6 +180,22 @@ final class TerminalColorsPublisherTests: XCTestCase {
         XCTAssertEqual(startupOnly, ["codex"])
     }
 
+    /// RESUME-1: Restart hides the banner until the replacement host is on
+    /// disk; the new manifest has no stamp until the new program asks.
+    func testReloadHoldsTheBannerUntilTheReplacementHostAppears() throws {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let hold = ReloadBannerHold(replacedHost: 1_000, since: t0)
+        // The scan still shows the old host (or has not caught up): hidden.
+        XCTAssertTrue(hold.holds(currentHost: 1_000, now: t0.addingTimeInterval(11)))
+        // The replacement host is on disk: the hold ends, and its fresh
+        // manifest offers nothing until the new program probes.
+        XCTAssertFalse(hold.holds(currentHost: 2_000, now: t0.addingTimeInterval(1)))
+        let fresh = try manifest(runtime: "codex", seen: nil)
+        XCTAssertNil(UnpeelStore.restartRecommendation(for: fresh, colors: colors(dark: true)))
+        // A reload that never lands gives the banner back.
+        XCTAssertFalse(hold.holds(currentHost: 1_000, now: t0.addingTimeInterval(ReloadBannerHold.limit)))
+    }
+
     /// Opt-in offscreen render of the banner (UNPEEL_COLORS_SNAPSHOT_DIR).
     /// The window is never ordered on screen.
     func testRenderCodexRestartBanner() throws {

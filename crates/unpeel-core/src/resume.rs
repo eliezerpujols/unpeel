@@ -23,6 +23,22 @@ pub struct ResumeAdapter {
     /// Recognize Unpeel-managed storage a command already pins (older Pi
     /// launches), so cleanup and relaunch keep honoring it.
     pub managed_session_dir: Option<fn(&str, &str) -> Option<String>>,
+    /// The launch's initial prompt, for a relaunch that continues a known
+    /// conversation (which must never receive it again).
+    pub initial_prompt: Option<InitialPrompt>,
+}
+
+/// Runtime-owned knowledge of a launch's initial prompt.
+#[derive(Clone, Copy)]
+pub struct InitialPrompt {
+    /// The command without its initial prompt, every other token kept as
+    /// typed and in order. `None` when the command has no prompt, or when
+    /// the adapter cannot tell for sure which token is the prompt: the
+    /// caller then keeps the command unchanged.
+    pub without_prompt: fn(&str) -> Option<String>,
+    /// The conversation id the command itself names (`codex resume <id>`,
+    /// `claude --resume <id>`), if any.
+    pub conversation_id: fn(&str) -> Option<String>,
 }
 
 impl ResumeAdapter {
@@ -32,7 +48,13 @@ impl ResumeAdapter {
             fresh,
             resume_failure_markers: None,
             managed_session_dir: None,
+            initial_prompt: None,
         }
+    }
+
+    pub const fn with_initial_prompt(mut self, initial_prompt: InitialPrompt) -> Self {
+        self.initial_prompt = Some(initial_prompt);
+        self
     }
 
     pub const fn with_failure_markers(
@@ -99,10 +121,39 @@ pub fn can_resume_agent(command: &str, active_runtime_id: Option<&str>) -> bool 
 /// Rewrite `command` so its next launch resumes the previous conversation.
 /// A hook-captured provider id is preferred over ids already in the launch;
 /// each runtime adapter owns its exact fallback and idempotency rules.
+///
+/// When the conversation is known (a captured id, or one the command names)
+/// the launch's initial prompt is dropped first: the resumed conversation
+/// already holds it, and resending it starts the task over. Without an id
+/// (continue-last) the command keeps it, as before.
 pub fn resumed(command: &str, provider_session_id: Option<&str>) -> String {
-    adapter(command)
-        .map(|adapter| (adapter.resumed)(command, provider_session_id))
-        .unwrap_or_else(|| command.to_string())
+    let Some(adapter) = adapter(command) else {
+        return command.to_string();
+    };
+    let base = if continues_known_conversation(command, provider_session_id) {
+        without_initial_prompt(command).unwrap_or_else(|| command.to_string())
+    } else {
+        command.to_string()
+    };
+    (adapter.resumed)(&base, provider_session_id)
+}
+
+/// Whether relaunching `command` continues a conversation Unpeel can name:
+/// a hook-captured provider id, or an id the command itself carries.
+pub fn continues_known_conversation(command: &str, provider_session_id: Option<&str>) -> bool {
+    provider_session_id.is_some_and(|id| !id.trim().is_empty())
+        || adapter(command)
+            .and_then(|adapter| adapter.initial_prompt)
+            .and_then(|prompt| (prompt.conversation_id)(command))
+            .is_some()
+}
+
+/// `command` without the launch's initial prompt, when its runtime adapter
+/// is sure which token that is. `None` when there is no prompt, the runtime
+/// declares no prompt grammar, or the command is ambiguous.
+pub fn without_initial_prompt(command: &str) -> Option<String> {
+    let stripped = (adapter(command)?.initial_prompt?.without_prompt)(command)?;
+    (stripped.trim() != command.trim()).then_some(stripped)
 }
 
 /// Strip the runtime's resume markers so the next launch starts fresh.
@@ -348,10 +399,203 @@ pub(crate) fn join(tokens: Vec<String>) -> String {
     tokens.join(" ")
 }
 
+/// How a runtime's CLI reads one flag, for finding a launch's prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arity {
+    /// A switch: never takes a value.
+    Switch,
+    /// Always takes the next token (or `=value`, or an attached short value).
+    One,
+    /// Takes the next token only when it does not start with `-`.
+    Optional,
+    /// Takes every following token up to the next one starting with `-`.
+    Variadic,
+}
+
+/// A command's argv, parsed against a runtime's flag table.
+#[derive(Debug)]
+pub(crate) struct ParsedArgs {
+    pub tokens: Vec<String>,
+    /// Indexes of positional tokens (never the executable).
+    pub positionals: Vec<usize>,
+    /// Index of a `--` separator, if any.
+    pub separator: Option<usize>,
+    /// Flags present, as `(canonical name as written, index of the flag,
+    /// index of a separate value token)`.
+    pub flags: Vec<(String, usize, Option<usize>)>,
+}
+
+impl ParsedArgs {
+    pub fn has_flag(&self, names: &[&str]) -> bool {
+        self.flags.iter().any(|(name, _, _)| names.contains(&name.as_str()))
+    }
+
+    /// The command with the tokens at `remove` dropped, and a `--` that no
+    /// longer separates anything dropped with them.
+    pub fn without(&self, remove: &[usize]) -> String {
+        let mut remove: Vec<usize> = remove.to_vec();
+        if let Some(separator) = self.separator {
+            let left_after = self
+                .positionals
+                .iter()
+                .any(|index| *index > separator && !remove.contains(index));
+            if !left_after {
+                remove.push(separator);
+            }
+        }
+        join(
+            self.tokens
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !remove.contains(index))
+                .map(|(_, token)| token.clone())
+                .collect(),
+        )
+    }
+}
+
+/// Whether `token` has shell syntax outside quotes that the tokenizer does
+/// not model (command substitution, operators, redirection, escapes).
+fn has_unquoted_shell_syntax(token: &str) -> bool {
+    let mut quote: Option<char> = None;
+    for ch in token.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None => match ch {
+                '\'' | '"' => quote = Some(ch),
+                ';' | '|' | '&' | '<' | '>' | '(' | ')' | '`' | '\\' | '#' | '{' | '}' => {
+                    return true
+                }
+                _ => {}
+            },
+        }
+    }
+    quote.is_some()
+}
+
+/// Parse `command` against `flags`. `None` whenever anything is uncertain:
+/// an unknown flag (it might take the next token), bundled short switches,
+/// shell syntax the tokenizer does not model, an environment prefix, or a
+/// value flag missing its value.
+pub(crate) fn parse_args(command: &str, flags: &[(&str, Arity)]) -> Option<ParsedArgs> {
+    let tokens = tokenize(command);
+    let executable = tokens.first()?;
+    if executable.contains('=') || tokens.iter().any(|token| has_unquoted_shell_syntax(token)) {
+        return None;
+    }
+    let arity = |name: &str| flags.iter().find(|(flag, _)| *flag == name).map(|(_, a)| *a);
+    let mut parsed = ParsedArgs {
+        tokens: tokens.clone(),
+        positionals: Vec::new(),
+        separator: None,
+        flags: Vec::new(),
+    };
+    let mut index = 1;
+    while index < tokens.len() {
+        let token = &tokens[index];
+        if parsed.separator.is_some() || token == "-" || !token.starts_with('-') {
+            parsed.positionals.push(index);
+            index += 1;
+            continue;
+        }
+        if token == "--" {
+            parsed.separator = Some(index);
+            index += 1;
+            continue;
+        }
+        let (name, attached) = if token.starts_with("--") {
+            match token.split_once('=') {
+                Some((name, _)) => (name.to_string(), true),
+                None => (token.clone(), false),
+            }
+        } else {
+            (token.chars().take(2).collect::<String>(), token.chars().count() > 2)
+        };
+        let arity = arity(&name)?;
+        if attached && arity == Arity::Switch {
+            // `--switch=value` or bundled short switches (`-hv`).
+            return None;
+        }
+        let flag_index = index;
+        index += 1;
+        let mut value_index = None;
+        if !attached {
+            match arity {
+                Arity::Switch => {}
+                Arity::One => {
+                    tokens.get(index)?;
+                    value_index = Some(index);
+                    index += 1;
+                }
+                Arity::Optional => {
+                    if tokens.get(index).is_some_and(|next| !next.starts_with('-')) {
+                        value_index = Some(index);
+                        index += 1;
+                    }
+                }
+                Arity::Variadic => {
+                    while tokens.get(index).is_some_and(|next| !next.starts_with('-')) {
+                        value_index.get_or_insert(index);
+                        index += 1;
+                    }
+                }
+            }
+        }
+        parsed.flags.push((name, flag_index, value_index));
+    }
+    Some(parsed)
+}
+
+/// Whether a positional token is unmistakably a prompt rather than a
+/// subcommand or keyword: a bare unquoted word (`doctor`, `fix`) could be
+/// either, so it is not.
+pub(crate) fn is_clearly_prompt(token: &str) -> bool {
+    let bare_word = token
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.');
+    !bare_word && !unquote(token).trim().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime_catalog::RuntimeCapability;
+
+    #[test]
+    fn argv_parser_tracks_arity_and_refuses_what_it_cannot_model() {
+        let flags = &[
+            ("-a", Arity::One),
+            ("--yolo", Arity::Switch),
+            ("-r", Arity::Optional),
+            ("--dir", Arity::Variadic),
+        ];
+        let parsed = parse_args("tool -a never 'p' --yolo -r --dir x y -- z", flags).unwrap();
+        let positional: Vec<&str> =
+            parsed.positionals.iter().map(|i| parsed.tokens[*i].as_str()).collect();
+        assert_eq!(positional, ["'p'", "z"]);
+        assert_eq!(parsed.separator, Some(9));
+        assert!(parsed.has_flag(&["-r"]) && parsed.has_flag(&["--dir"]));
+        assert_eq!(parsed.without(&[3]), "tool -a never --yolo -r --dir x y -- z");
+        assert_eq!(parsed.without(&[10]), "tool -a never 'p' --yolo -r --dir x y");
+        for command in [
+            "tool --unknown 'p'",
+            "tool --yolo=1 'p'",
+            "tool -a",
+            "X=1 tool 'p'",
+            "tool 'p' ; rm x",
+            "tool $(cat f)",
+            "tool a\\ b",
+            "tool 'unterminated",
+        ] {
+            assert!(parse_args(command, flags).is_none(), "{command}");
+        }
+        assert!(is_clearly_prompt("'fix it'"));
+        assert!(is_clearly_prompt("\"$(cat f)\""));
+        assert!(is_clearly_prompt("$PROMPT"));
+        assert!(!is_clearly_prompt("doctor"));
+        assert!(!is_clearly_prompt("''"));
+    }
 
     #[test]
     fn runtime_catalog_resume_capabilities_match_adapter_callbacks() {

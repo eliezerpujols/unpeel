@@ -1,6 +1,6 @@
 use crate::resume::{
-    has_resume_flag, id_in_command, join, quoted, strip_resume_flags, tokenize,
-    uuid_flag_value, with_flag, ResumeAdapter,
+    has_resume_flag, id_in_command, is_clearly_prompt, join, parse_args, quoted,
+    strip_resume_flags, tokenize, uuid_flag_value, with_flag, Arity, InitialPrompt, ResumeAdapter,
 };
 
 const RESUME_FLAGS: &[(&str, bool)] = &[
@@ -12,6 +12,100 @@ const RESUME_FLAGS: &[(&str, bool)] = &[
     ("--session-id", true),
 ];
 const ID_FLAGS: &[&str] = &["--session-id", "--resume", "-r"];
+
+/// Claude Code's flags (`claude --help`, plus the documented hidden ones)
+/// and how many tokens each takes. Commander's variadic options take every
+/// following token up to the next flag, and its optional ones the next token
+/// that is not a flag. Anything else makes the prompt ambiguous.
+const FLAGS: &[(&str, Arity)] = &[
+    ("--add-dir", Arity::Variadic),
+    ("--agent", Arity::One),
+    ("--agents", Arity::One),
+    ("--allow-dangerously-skip-permissions", Arity::Switch),
+    ("--allowedTools", Arity::Variadic),
+    ("--allowed-tools", Arity::Variadic),
+    ("--append-system-prompt", Arity::One),
+    ("--append-system-prompt-file", Arity::One),
+    ("--autocompact", Arity::One),
+    ("--ax-screen-reader", Arity::Switch),
+    ("--bg", Arity::Switch),
+    ("--background", Arity::Switch),
+    ("--bare", Arity::Switch),
+    ("--betas", Arity::Variadic),
+    ("--brief", Arity::Switch),
+    ("--chrome", Arity::Switch),
+    ("--no-chrome", Arity::Switch),
+    ("--cloud", Arity::Optional),
+    ("-c", Arity::Switch),
+    ("--continue", Arity::Switch),
+    ("--dangerously-skip-permissions", Arity::Switch),
+    ("-d", Arity::Optional),
+    ("--debug", Arity::Optional),
+    ("--debug-file", Arity::One),
+    ("--desktop", Arity::Switch),
+    ("--disable-slash-commands", Arity::Switch),
+    ("--disallowedTools", Arity::Variadic),
+    ("--disallowed-tools", Arity::Variadic),
+    ("--effort", Arity::One),
+    ("--environment", Arity::One),
+    ("--exclude-dynamic-system-prompt-sections", Arity::Switch),
+    ("--fallback-model", Arity::One),
+    ("--file", Arity::Variadic),
+    ("--fork-session", Arity::Switch),
+    ("--from-pr", Arity::Optional),
+    ("--ide", Arity::Switch),
+    ("--max-budget-usd", Arity::One),
+    ("--max-turns", Arity::One),
+    ("--mcp-config", Arity::Variadic),
+    ("--model", Arity::One),
+    ("-n", Arity::One),
+    ("--name", Arity::One),
+    ("--no-session-persistence", Arity::Switch),
+    ("--permission-mode", Arity::One),
+    ("--permission-prompts", Arity::One),
+    ("--plugin-dir", Arity::One),
+    ("--plugin-url", Arity::One),
+    ("--prompt-suggestions", Arity::Optional),
+    ("--remote-control", Arity::Optional),
+    ("--remote-control-session-name-prefix", Arity::One),
+    ("--restricted", Arity::Switch),
+    ("-r", Arity::Optional),
+    ("--resume", Arity::Optional),
+    ("--safe-mode", Arity::Switch),
+    ("--session-id", Arity::One),
+    ("--setting-sources", Arity::One),
+    ("--settings", Arity::One),
+    ("--strict-mcp-config", Arity::Switch),
+    ("--system-prompt", Arity::One),
+    ("--system-prompt-file", Arity::One),
+    ("--system-prompt-snapshot", Arity::One),
+    ("--teleport", Arity::Optional),
+    ("--tmux", Arity::Switch),
+    ("--tools", Arity::Variadic),
+    ("--verbose", Arity::Switch),
+    ("-w", Arity::Optional),
+    ("--worktree", Arity::Optional),
+    // Print mode: the prompt is the whole run, never dropped.
+    ("-p", Arity::Switch),
+    ("--print", Arity::Switch),
+];
+
+/// `claude [options] [prompt]`, in an interactive launch. Print mode, a
+/// subcommand, or anything ambiguous keeps the command.
+fn without_prompt(command: &str) -> Option<String> {
+    let parsed = parse_args(command, FLAGS)?;
+    if parsed.has_flag(&["-p", "--print"]) {
+        return None;
+    }
+    match parsed.positionals.as_slice() {
+        [prompt] if is_clearly_prompt(&parsed.tokens[*prompt]) => Some(parsed.without(&[*prompt])),
+        _ => None,
+    }
+}
+
+fn conversation_id(command: &str) -> Option<String> {
+    id_in_command(&tokenize(command), ID_FLAGS)
+}
 
 fn conversation_exists_on_disk(id: &str) -> bool {
     let Some(home) = dirs::home_dir() else {
@@ -62,8 +156,12 @@ fn failure_markers(command: &str) -> Option<Vec<String>> {
     ])
 }
 
-pub(super) const ADAPTER: ResumeAdapter =
-    ResumeAdapter::new(resumed, fresh).with_failure_markers(failure_markers);
+pub(super) const ADAPTER: ResumeAdapter = ResumeAdapter::new(resumed, fresh)
+    .with_failure_markers(failure_markers)
+    .with_initial_prompt(InitialPrompt {
+        without_prompt,
+        conversation_id,
+    });
 
 #[cfg(test)]
 mod tests {
@@ -110,5 +208,58 @@ mod tests {
             resumed("claude --from-pr 42 --model opus", None),
             "claude --from-pr 42 --model opus"
         );
+    }
+
+    #[test]
+    fn a_known_conversation_never_gets_the_launch_prompt_again() {
+        // Captured id: the positional prompt goes, every flag stays.
+        assert_eq!(
+            crate::resume::resumed(
+                "claude --model opus \"$(cat brief.md)\" --permission-mode acceptEdits",
+                Some("hook-id")
+            ),
+            "claude --model opus --permission-mode acceptEdits --resume 'hook-id'"
+        );
+        // An id in the command is a known conversation too.
+        assert_eq!(
+            crate::resume::resumed("claude --resume 'abc' 'keep going'", None),
+            "claude --resume 'abc'"
+        );
+        assert_eq!(
+            crate::resume::resumed("claude -r abc --effort high -- 'keep going'", Some("new")),
+            "claude --effort high --resume 'new'"
+        );
+        // No id: continue-last keeps today's command.
+        assert_eq!(
+            crate::resume::resumed("claude 'fix it'", None),
+            "claude 'fix it' --continue"
+        );
+    }
+
+    #[test]
+    fn prompt_parsing_respects_commander_arity_and_fails_closed() {
+        assert_eq!(
+            without_prompt("claude --add-dir /a /b --model opus 'go'").as_deref(),
+            Some("claude --add-dir /a /b --model opus")
+        );
+        assert_eq!(
+            without_prompt("claude 'go' --allowed-tools Bash Edit").as_deref(),
+            Some("claude --allowed-tools Bash Edit")
+        );
+        for command in [
+            "claude",
+            "claude --model opus",
+            // A variadic option swallows what follows: no prompt there.
+            "claude --add-dir /a 'go'",
+            // Print mode: the prompt is the whole run.
+            "claude -p 'summarize'",
+            // Subcommands and bare words.
+            "claude doctor",
+            "claude mcp list",
+            // Unknown flag.
+            "claude --new-flag 'go'",
+        ] {
+            assert_eq!(without_prompt(command), None, "{command}");
+        }
     }
 }

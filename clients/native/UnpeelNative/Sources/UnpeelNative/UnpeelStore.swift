@@ -802,6 +802,9 @@ final class UnpeelStore: ObservableObject {
     /// during rescans; native dismissals hide individual recommendations.
     @Published private(set) var restartRecommendations: [String: SessionRestartRecommendation] =
         [:]
+    /// Reloads in flight: their banner stays hidden until the replacement
+    /// host is on disk (RESUME-1).
+    private var reloadBannerHolds: [String: ReloadBannerHold] = [:]
 
     /// Loopback URLs each live session currently serves as a browsable page,
     /// from the host's `detected_local_urls` manifest field (printed on the
@@ -6668,7 +6671,12 @@ final class UnpeelStore: ObservableObject {
                 activeRuntimeID: activeRuntimeID,
                 hasActiveApp: live && manifest.activeApp != nil
             )
+            if let hold = reloadBannerHolds[info.id],
+               !hold.holds(currentHost: manifest.pidStartedAt, now: Date()) {
+                reloadBannerHolds.removeValue(forKey: info.id)
+            }
             if live,
+               reloadBannerHolds[info.id] == nil,
                let recommendation = Self.restartRecommendation(
                    for: manifest, colors: TerminalColorsPublisher.shared.current
                ),
@@ -6987,6 +6995,7 @@ final class UnpeelStore: ObservableObject {
         if keptProviderIDs.count != providerIDs.count {
             saveProviderSessionIDs(keptProviderIDs)
         }
+        reloadBannerHolds = reloadBannerHolds.filter { seen.contains($0.key) }
         if nextRestartRecommendations != restartRecommendations {
             restartRecommendations = nextRestartRecommendations
         }
@@ -10330,9 +10339,23 @@ final class UnpeelStore: ObservableObject {
             restartSession(sessionID, stoppedOnly: false)
             return
         }
-        performRemoteVerb(failure) { runtime in
+        holdRestartBanner(for: sessionID)
+        performRemoteVerb(failure, onFailure: { [weak self] in
+            self?.reloadBannerHolds.removeValue(forKey: sessionID)
+            self?.scheduleRescan()
+        }) { runtime in
             try await runtime.reloadSession(sessionID)
         }
+    }
+
+    /// RESUME-1: the restart banner goes away on the click, not when a scan
+    /// next notices the replacement host. Until the Session's manifest shows
+    /// a new host, a scan would still read the old program's stamp; the
+    /// replacement's fresh manifest has none until the new program asks.
+    private func holdRestartBanner(for sessionID: String) {
+        let host = sessionsByID[sessionID]?.hostStartedAtMs.map { UInt64(clamping: $0) }
+        reloadBannerHolds[sessionID] = ReloadBannerHold(replacedHost: host, since: Date())
+        restartRecommendations.removeValue(forKey: sessionID)
     }
 
     private func sessionAllowsRelaunch(_ sessionID: String) -> Bool {

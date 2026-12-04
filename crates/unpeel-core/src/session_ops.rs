@@ -2625,22 +2625,45 @@ pub fn relaunch_command(session_id: &str, mode: RelaunchMode) -> Result<String, 
     let provider_id = provider_session_marker(session_id)
         .0
         .or(old.provider_session_id.clone());
-    let relaunch = match mode {
-        RelaunchMode::Restart { force_fresh } => {
-            if force_fresh {
-                crate::resume::fresh(&old.session.command)
-            } else if !old.has_been_written_to {
-                // Nothing happened since this launch, so relaunch it exactly:
-                // a replacement that already resumes a conversation
-                // (`claude --resume <id>`) must keep it, and a plain launch
-                // must not pick up some other conversation's continue-last.
-                old.session.command.clone()
-            } else {
-                crate::resume::resumed(&resume_base_command(&old), provider_id.as_deref())
-            }
+    let RelaunchMode::Restart { force_fresh } = mode;
+    Ok(relaunch_for(
+        &old.session.command,
+        old.has_been_written_to,
+        provider_id.as_deref(),
+        force_fresh,
+        || resume_base_command(&old),
+    ))
+}
+
+/// The relaunch tiers, from what the manifest and markers say.
+fn relaunch_for(
+    command: &str,
+    has_been_written_to: bool,
+    provider_id: Option<&str>,
+    force_fresh: bool,
+    resume_base: impl FnOnce() -> String,
+) -> String {
+    if force_fresh {
+        crate::resume::fresh(command)
+    } else if !has_been_written_to {
+        // Nothing was typed since this launch, so relaunch it exactly: a
+        // replacement that already resumes a conversation (`claude --resume
+        // <id>`) must keep it, and a plain launch must not pick up some other
+        // conversation's continue-last. A launch that carried an initial
+        // prompt did start a conversation, though: when it is known,
+        // continue it without the prompt rather than send the task again.
+        if crate::resume::continues_known_conversation(command, provider_id)
+            && crate::resume::without_initial_prompt(command).is_some()
+        {
+            crate::resume::resumed(command, provider_id)
+        } else {
+            command.to_string()
         }
-    };
-    Ok(relaunch)
+    } else {
+        // `resumed` drops the initial prompt whenever the conversation is
+        // known.
+        crate::resume::resumed(&resume_base(), provider_id)
+    }
 }
 
 /// The launch a replacement Resume works from. A preset Session resumes its
@@ -2995,6 +3018,61 @@ mod tests {
         set_project_folders_in_state, validate_session_order_references_at, InitialTextSubmitMode,
         set_icon, set_icon_in, user_icon_in,
     };
+
+    /// RESUME-1: a restart never resends the launch's initial prompt to a
+    /// conversation it continues, in either written-to branch.
+    #[test]
+    fn relaunch_never_resends_the_initial_prompt_to_a_known_conversation() {
+        let relaunch = |command: &str, written: bool, provider: Option<&str>| {
+            super::relaunch_for(command, written, provider, false, || command.to_string())
+        };
+        let agent_launch = "codex resume '01a2398e-7b1c-4d2e-9f00-123456789abc' -a never -s workspace-write -c sandbox_workspace_write.network_access=true --add-dir /work/docs/plan \"$(cat /work/codex-api.prompt.md)\"";
+        let without = "codex resume '01a2398e-7b1c-4d2e-9f00-123456789abc' -a never -s workspace-write -c sandbox_workspace_write.network_access=true --add-dir /work/docs/plan";
+        // Never written to (the agent-created Session in the report).
+        assert_eq!(relaunch(agent_launch, false, None), without);
+        assert_eq!(
+            relaunch(agent_launch, false, Some("01a2398e-7b1c-4d2e-9f00-123456789abc")),
+            without
+        );
+        // Written to.
+        assert_eq!(relaunch(agent_launch, true, None), without);
+        assert_eq!(
+            relaunch("codex -a never 'build it'", true, Some("t1")),
+            "codex resume 't1' -a never"
+        );
+        // A never-written plain launch with a captured id continues it.
+        assert_eq!(
+            relaunch("codex -a never 'build it'", false, Some("t1")),
+            "codex resume 't1' -a never"
+        );
+        assert_eq!(
+            relaunch("claude --model opus 'build it'", false, Some("c1")),
+            "claude --model opus --resume 'c1'"
+        );
+
+        // Unknown conversation: today's tiers, prompt and all.
+        assert_eq!(relaunch("codex -a never 'build it'", false, None), "codex -a never 'build it'");
+        assert_eq!(
+            relaunch("codex -a never 'build it'", true, None),
+            "codex resume --last -a never 'build it'"
+        );
+        // No prompt: a never-written launch is still relaunched exactly.
+        assert_eq!(relaunch("codex --yolo", false, Some("t1")), "codex --yolo");
+        assert_eq!(
+            relaunch("claude --resume 'abc'", false, None),
+            "claude --resume 'abc'"
+        );
+        // Ambiguous: unchanged (fails closed to today's behavior).
+        assert_eq!(
+            relaunch("codex --new-flag 'build it'", false, Some("t1")),
+            "codex --new-flag 'build it'"
+        );
+        // Start fresh keeps the prompt: it is a new conversation.
+        assert_eq!(
+            super::relaunch_for(agent_launch, true, Some("x"), true, String::new),
+            "codex -a never -s workspace-write -c sandbox_workspace_write.network_access=true --add-dir /work/docs/plan \"$(cat /work/codex-api.prompt.md)\""
+        );
+    }
 
     #[test]
     fn agent_folder_access_is_a_top_level_flag_removed_when_off() {
