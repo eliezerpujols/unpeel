@@ -65,8 +65,12 @@ struct TerminalFrameStyle {
         var paneStyle = TerminalPaneStyle.resolved(command: command)
         let background = canvasOverride.map { Background(light: $0, dark: $0) } ?? background
         guard let background else {
+            // A provider TUI with no resolvable background keeps the shipped
+            // canvas, matching its unthemed pane style.
             return TerminalFrameStyle(
-                backgroundColor: Theme.terminalBackgroundNSColor,
+                backgroundColor: paneStyle.appliesColorTheme
+                    ? Theme.terminalBackgroundNSColor
+                    : Theme.unthemedTerminalBackgroundNSColor,
                 paneStyle: paneStyle,
                 background: nil
             )

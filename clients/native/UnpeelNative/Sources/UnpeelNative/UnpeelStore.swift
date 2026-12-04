@@ -1947,6 +1947,17 @@ final class UnpeelStore: ObservableObject {
             )
         }
 
+        // Settings ▸ Appearance ▸ Themes: store-observing chrome (row text,
+        // CTAs, the titlebar) re-resolves the themed tokens. The expensive
+        // Ghostty restyle is SurfaceCache's own observer.
+        appActivationObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: .unpeelTerminalThemeChanged, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.objectWillChange.send() }
+            }
+        )
+
         // Menu tracking gates rescans (see menuTrackingDepth). Depth-counted:
         // AppKit can post begin/end per menu in a tracking session, and the
         // sweep/safety timers run in .common mode so they DO fire mid-track.

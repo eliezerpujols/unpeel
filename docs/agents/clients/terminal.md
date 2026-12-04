@@ -74,7 +74,54 @@ the boundary as VT bytes, not shared library structs.
   `~/.config/ghostty/config` is still not read: Unpeel generates its own
   config so its theme, keybind clearing, and padding stay in control.
 - **Line height (2026-09-17).** The same section has a Line height stepper (−20 % … +100 % in 5 % steps, default 0) stored as `terminal_line_height` beside the font keys and emitted as Ghostty's `adjust-cell-height` into the base and overlay configs, so a change re-lays every live pane (community #14).
+- **Terminal color themes (2026-12-03).** See [Terminal color themes](#terminal-color-themes).
 - Agent TUIs that repaint the screen in place can still appear to "crop" or "overwrite" detail while streaming — normal terminal behavior; intermediate full-screen redraw states are not guaranteed to survive as scrollback.
+
+### Terminal color themes
+
+Settings ▸ Appearance ▸ Themes picks one theme for dark mode and one for
+light mode (`Views/TerminalThemePicker.swift`). Each card shows "Aa", a `~/`
+chip, the cursor and the 16 ANSI colors on the theme's own background;
+sections are Default (Unpeel's own palette), Built-in (12 curated per mode,
+`TerminalThemeCatalog.curatedDark/Light`), Custom, and "Browse all" with a
+search over the whole catalog filtered by `isDark`. A click applies; there is
+no hover preview.
+
+- **Catalog.** The vendored `GhosttyTheme` module (485 Ghostty themes) is
+  imported only in `GhosttyBridge.swift`; `TerminalColorTheme` is the
+  app's own value type. Custom Ghostty-format files in `~/.unpeel/themes/`
+  (`background`, `foreground`, `palette = N=#hex`, cursor/selection keys)
+  join the catalog and win on a name clash. The CLI's allowlist is
+  `crates/unpeel-cli/src/terminal_theme_names.txt`; a Rust test keeps it
+  identical to the vendored catalog.
+- **Storage.** `terminal_theme_dark` / `terminal_theme_light` in the machine
+  home's `app-state.json` (`LaunchConfig.machineUnpeelDir`), app-wide like the
+  browser settings. `TerminalThemeModel` writes under `<file>.lock`,
+  announces on the state bus, and watches the machine home and `themes/`
+  (debounced, fingerprint-compared), so a pick in one window, another
+  workspace instance, or `unpeel settings set` lands everywhere live.
+  Unknown names fall back to `default`.
+- **Panes.** A theme becomes the pane's light/dark `TerminalPaneStyle`
+  variant (background, foreground, cursor, cursor text, selection, palette
+  0–15) and is pushed with `applyPaneStyle` — `controller.setTheme`, never a
+  surface rebuild. `SurfaceCache.reapplyAppTint()` restyles every cached
+  pane (visible, hidden, detached, splits, side panels, the global palette);
+  `RemoteGhosttyPaneCache` restyles retained remote panes. Transparency and
+  pinned backgrounds (`overrideBackground`) are kept. Provider-theme sessions
+  (OpenCode, Grok: `TerminalFrameStyle.usesProviderTheme`) set
+  `appliesColorTheme = false` and keep their provider colors.
+- **Chrome.** `TerminalColorTheme.Chrome` derives the frame (theme
+  background darkened 30 % in dark, 4 % in light), foreground (pushed to
+  WCAG AA, 4.5:1, against both frame and surface) and `Theme.themeAccent`
+  (first saturated, ≥ 3:1 palette blue/cursor). The terminal stays flush
+  with its surface; `Theme.accent` stays the semantic green.
+- **What TUIs see.** Ghostty answers OSC 10/11 with the live theme
+  immediately after a change. DEC mode 2031 is supported (`DECRQM` → 2),
+  but the current libghostty core answers `CSI ?996n` and sends 2031 reports
+  as light (`997;2n`) even when the surface's scheme is dark — an open core
+  issue. Claude Code (2.1.x) subscribes to 2031 and re-queries OSC 11 on any
+  report or focus-in, so it follows a live change; Codex (0.173) reads
+  OSC 10/11 once at startup and keeps those colors until restarted.
 
 ### Terminal links
 

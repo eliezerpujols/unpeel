@@ -29,7 +29,29 @@ import AppKit
 import Darwin
 import GhosttyKit
 import GhosttyTerminal
+import GhosttyTheme
 import SwiftUI
+
+// MARK: - Theme catalog
+
+/// The vendored GhosttyTheme catalog, translated once into plain
+/// `TerminalColorTheme`s (Settings ▸ Appearance ▸ Themes).
+extension TerminalThemeCatalog {
+    static let builtIn: [TerminalColorTheme] = GhosttyThemeCatalog.allThemes.map { definition in
+        func color(_ raw: String?) -> UInt32? { raw.flatMap(TerminalColorTheme.parseHex) }
+        return TerminalColorTheme(
+            name: definition.name,
+            source: .builtIn,
+            background: color(definition.background) ?? 0,
+            foreground: color(definition.foreground) ?? 0xFFFFFF,
+            cursor: color(definition.cursorColor),
+            cursorText: color(definition.cursorText),
+            selectionBackground: color(definition.selectionBackground),
+            selectionForeground: color(definition.selectionForeground),
+            palette: definition.palette.compactMapValues(TerminalColorTheme.parseHex)
+        )
+    }
+}
 
 /// Plain-Swift events the rest of the app may care about. No Ghostty types.
 @MainActor
@@ -497,6 +519,11 @@ final class GhosttyTerminalPane: NSView {
     /// — no surface rebuild. Window padding stays at whatever was set at
     /// create (provider panes already zero it). Also updates this pane's
     /// opaque layer so letterbox/padding matches the new canvas.
+    /// See `RemoteGhosttyTerminalPane.appliedThemeConfig`.
+    var appliedThemeConfig: (light: String, dark: String) {
+        (controller.theme.light.rendered, controller.theme.dark.rendered)
+    }
+
     func applyPaneStyle(_ style: TerminalPaneStyle) {
         _ = controller.setTheme(Self.terminalTheme(for: style))
         let overlay = Self.surfaceOverlayConfiguration(for: style)
@@ -615,6 +642,14 @@ final class GhosttyTerminalPane: NSView {
             builder.withForeground(variant.foreground)
             builder.withSelectionBackground(variant.selectionBackground)
             builder.withCursorColor(variant.cursorColor)
+            // A theme without these leaves Ghostty's own choice (cell
+            // colors inverted / the selected text's own color).
+            if let cursorText = variant.cursorText {
+                builder.withCursorText(cursorText)
+            }
+            if let selectionForeground = variant.selectionForeground {
+                builder.withSelectionForeground(selectionForeground)
+            }
             for (index, color) in variant.palette.enumerated() {
                 builder.withPalette(index, color: color)
             }
@@ -2401,6 +2436,15 @@ final class RemoteGhosttyTerminalPane: NSView {
         updateSurfaceVisibility()
     }
 
+    var currentPaneStyle: TerminalPaneStyle { paneStyle }
+
+    /// The dark/light theme config the live Ghostty controller holds now, as
+    /// rendered `key = value` lines — proof that a restyle reached the
+    /// engine, not just this view's bookkeeping.
+    var appliedThemeConfig: (light: String, dark: String) {
+        (controller.theme.light.rendered, controller.theme.dark.rendered)
+    }
+
     func applyPaneStyle(_ style: TerminalPaneStyle) {
         let overlay = GhosttyTerminalPane.surfaceOverlayConfiguration(for: style)
         let overlayChanged =
@@ -2431,6 +2475,8 @@ final class RemoteGhosttyTerminalPane: NSView {
                 && lhs.foreground == rhs.foreground
                 && lhs.selectionBackground == rhs.selectionBackground
                 && lhs.cursorColor == rhs.cursorColor
+                && lhs.cursorText == rhs.cursorText
+                && lhs.selectionForeground == rhs.selectionForeground
                 && lhs.palette == rhs.palette
         }
         return same(lhs.light, rhs.light) && same(lhs.dark, rhs.dark)
@@ -2638,9 +2684,25 @@ final class RemoteGhosttyPaneCache {
 
     private var panes: [RemoteTerminalPaneKey: RemoteGhosttyTerminalPane] = [:]
     private var retention: RemoteTerminalPaneRetention
+    private var themeObserver: NSObjectProtocol?
 
     init(retainedPaneLimit: Int = RemoteGhosttyPaneCache.retainedPaneLimit) {
         retention = RemoteTerminalPaneRetention(limit: retainedPaneLimit)
+        // A theme change repaints every retained remote pane too, including
+        // the hidden ones, without waiting for its next presentation.
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: .unpeelTerminalThemeChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.rethemeRetainedPanes()
+            }
+        }
+    }
+
+    func rethemeRetainedPanes() {
+        for pane in panes.values {
+            pane.applyPaneStyle(pane.currentPaneStyle.rethemed())
+        }
     }
 
     func pane(

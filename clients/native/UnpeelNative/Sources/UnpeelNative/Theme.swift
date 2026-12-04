@@ -843,9 +843,19 @@ final class AppTintModel: ObservableObject {
 
     private var observer: NSObjectProtocol?
 
+    private var themeObserver: NSObjectProtocol?
+
     private init() {
         observer = NotificationCenter.default.addObserver(
             forName: .unpeelAppTintChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.generation += 1
+            }
+        }
+        // A color theme recolors the same stateless chrome backdrops.
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: .unpeelTerminalThemeChanged, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.generation += 1
@@ -1039,6 +1049,41 @@ enum Theme {
         )
     }
 
+    /// The color theme for an appearance (nil = Unpeel's default palette).
+    nonisolated static func colorTheme(dark: Bool) -> TerminalColorTheme? {
+        dark ? colorThemeDark : colorThemeLight
+    }
+
+    nonisolated static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) != .aqua
+    }
+
+    /// Chrome color that follows the active color theme: `themed` derives it
+    /// from the theme's chrome for that appearance, the pair is the shipped
+    /// look. Read at resolve time, then through the workspace App-color wash
+    /// like every neutral token.
+    static func themedTintedDynamicNSColor(
+        light: NSColor,
+        dark: NSColor,
+        themed: @escaping @Sendable (TerminalColorTheme.Chrome, Bool) -> NSColor
+    ) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = Theme.isDark(appearance)
+            if let theme = colorTheme(dark: isDark) {
+                return appTinted(themed(theme.chrome, isDark))
+            }
+            return appTinted(isDark ? dark : light)
+        }
+    }
+
+    private static func themedColor(
+        light: NSColor,
+        dark: NSColor,
+        themed: @escaping @Sendable (TerminalColorTheme.Chrome, Bool) -> NSColor
+    ) -> Color {
+        Color(nsColor: themedTintedDynamicNSColor(light: light, dark: dark, themed: themed))
+    }
+
     /// Shared factory so SwiftUI tokens and layer-backed AppKit consumers
     /// resolve from the same dynamic provider.
     static func dynamicNSColor(light: NSColor, dark: NSColor) -> NSColor {
@@ -1073,6 +1118,13 @@ enum Theme {
     /// nil family = the shipped stack. Written only by TerminalFontModel on
     /// the main thread.
     nonisolated(unsafe) static var terminalFontFamily: String?
+    /// Mirrors of `TerminalThemeModel` (Settings ▸ Appearance ▸ Themes): the
+    /// color theme for each appearance, nil = Unpeel's own palette. Read by
+    /// `TerminalPaneStyle.resolved()` and, at resolve time, by every chrome
+    /// token below, so a change repaints without rebuilding anything.
+    /// Written only by TerminalThemeModel on the main thread.
+    nonisolated(unsafe) static var colorThemeDark: TerminalColorTheme?
+    nonisolated(unsafe) static var colorThemeLight: TerminalColorTheme?
     nonisolated(unsafe) static var terminalLineHeight: Double = TerminalFontModel.defaultLineHeight
     nonisolated(unsafe) static var terminalFontSize: Double = TerminalFontModel.defaultSize
 
@@ -1238,14 +1290,18 @@ enum Theme {
 
     /// Primary text: light #111217, dark #F3F5FB
     static var foreground: Color {
-        tintedColor(light: NSColor(hex: 0x111217), dark: NSColor(hex: 0xF3F5FB))
+        themedColor(light: NSColor(hex: 0x111217), dark: NSColor(hex: 0xF3F5FB)) { chrome, _ in
+            NSColor(hex: chrome.foreground)
+        }
     }
     /// Muted/secondary text: foreground @ 60% light / 66% dark
     static var mutedForeground: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0x111217, opacity: 0.60),
             dark: NSColor(hex: 0xF3F5FB, opacity: 0.66)
-        )
+        ) { chrome, isDark in
+            NSColor(hex: chrome.foreground, opacity: isDark ? 0.66 : 0.60)
+        }
     }
     /// The two dark planes. Background frames the window; Surface carries
     /// terminal canvases and pages above it. Linear-style hierarchy
@@ -1290,6 +1346,30 @@ enum Theme {
         // chrome twin must stay in lockstep with the Ghostty canvas
         // (TerminalPaneStyle.resolved reads the same override), or the
         // titlebar/swap fills show as mismatched patches.
+        //
+        // A color theme replaces the base for its appearance — the same hex
+        // `TerminalPaneStyle.resolved` hands Ghostty — and is read inside the
+        // resolve closure, so already-built colors follow a theme change.
+        let tone = surfaceToneOverride
+        let darkBase = NSColor(hex: currentDarkSurfaceHex)
+        return NSColor(name: nil) { appearance in
+            let isDark = Theme.isDark(appearance)
+            let base: NSColor
+            if let theme = colorTheme(dark: isDark) {
+                base = NSColor(hex: theme.background)
+            } else if isDark {
+                base = tone.map(toneNSColor) ?? darkBase
+            } else {
+                base = NSColor(hex: 0xFFFFFF)
+            }
+            return appTintedCanvas(base)
+        }
+    }
+
+    /// The shipped canvas, ignoring any color theme: provider-themed panes
+    /// (OpenCode/Grok) keep Unpeel's default frame when their own theme gives
+    /// no background.
+    static var unthemedTerminalBackgroundNSColor: NSColor {
         if let tone = surfaceToneOverride {
             return canvasTintedDynamicNSColor(
                 light: NSColor(hex: 0xFFFFFF), dark: toneNSColor(tone)
@@ -1318,24 +1398,32 @@ enum Theme {
     }
     /// Opaque app fallback: light #ffffff, dark #121314
     static var appBackground: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0xFFFFFF), dark: NSColor(hex: darkBackgroundHex)
-        )
+        ) { chrome, _ in
+            NSColor(hex: chrome.frame)
+        }
     }
     /// Hover row bg: foreground @ 10% in both modes
     static var hoverRow: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0x111217, opacity: 0.10),
             dark: NSColor(hex: 0xF3F5FB, opacity: 0.10)
-        )
+        ) { chrome, _ in
+            NSColor(hex: chrome.foreground, opacity: 0.10)
+        }
     }
     /// Active/selected row bg: light solid white (--glass-active-tint),
     /// dark rgba(255,255,255,0.16)
     static var activeRow: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0xFFFFFF),
             dark: NSColor(hex: 0xFFFFFF, opacity: 0.16)
-        )
+        ) { chrome, isDark in
+            isDark
+                ? NSColor(hex: chrome.foreground, opacity: 0.16)
+                : NSColor(hex: TerminalColorTheme.mix(chrome.surface, 0xFFFFFF, 0.6))
+        }
     }
     /// Selected-row glass tint: neutral (activeRow) with no workspace color;
     /// with one, glass OF that color — the appTinted wash on activeRow is
@@ -1367,6 +1455,14 @@ enum Theme {
     /// Quick badge — the Svelte quick-launch green (PresetsPanel.svelte
     /// badge #34C759, same hue as the system switch green).
     static let accent = Color(hex: 0x34C759)
+    /// The active color theme's accent (its cursor or blue) for chrome that
+    /// marks the current choice — the theme picker's selection ring. Without
+    /// a theme it is the plain foreground, like the shipped neutral design.
+    static var themeAccent: Color {
+        themedColor(light: NSColor(hex: 0x111217), dark: NSColor(hex: 0xF3F5FB)) { chrome, _ in
+            NSColor(hex: chrome.accent)
+        }
+    }
     /// Neutral CTA tint for prominent glass buttons and segmented selection
     /// (designer's spec 2026-06-12: CTAs in the app gray, not system blue).
     /// Light gray reads as "primary" against the dark cards — the old
@@ -1378,35 +1474,43 @@ enum Theme {
     /// (--primary light #111217) for the same emphasis with an auto-light
     /// label.
     static var ctaTint: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0x111217), dark: NSColor(white: 0.85, alpha: 1)
-        )
+        ) { chrome, _ in
+            NSColor(hex: chrome.foreground)
+        }
     }
     /// Sidebar resizer hairline: dark ≈ rgba(255,255,255,0.055), light a
     /// subtle dark hairline
     static var resizerLine: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0x000000, opacity: 0.08),
             dark: NSColor(hex: 0xFFFFFF, opacity: 0.055)
-        )
+        ) { chrome, isDark in
+            NSColor(hex: chrome.foreground, opacity: isDark ? 0.055 : 0.08)
+        }
     }
     /// Terminal pane separators: the hairline under the shared titlebar /
     /// pane headers and the split divider line. Clearly white in dark mode
     /// (the near-invisible resizerLine read as a dark seam against the
     /// canvas), one token so they always match.
     static var paneDividerLine: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0x000000, opacity: 0.10),
             dark: NSColor(hex: 0xFFFFFF, opacity: 0.14)
-        )
+        ) { chrome, isDark in
+            NSColor(hex: chrome.foreground, opacity: isDark ? 0.14 : 0.10)
+        }
     }
     /// Hovered split divider: stronger in the same direction (whiter in
     /// dark, darker in light) so the grab strip announces itself.
     static var paneDividerLineHover: Color {
-        tintedColor(
+        themedColor(
             light: NSColor(hex: 0x000000, opacity: 0.30),
             dark: NSColor(hex: 0xFFFFFF, opacity: 0.36)
-        )
+        ) { chrome, isDark in
+            NSColor(hex: chrome.foreground, opacity: isDark ? 0.36 : 0.30)
+        }
     }
     /// Generic busy spinner fg/muted mix: dark ≈ #B9BDC9, light ≈ #4A4D55
     static let genericSpinner = Color(
@@ -1503,7 +1607,40 @@ enum Theme {
         )
     }
 
+    /// A themed appearance's window wash: the theme's frame color at the
+    /// shipped wash's own strength (dark ≈ 78%, light ≈ 39%), so the
+    /// transparency slider keeps its meaning while the frame takes the
+    /// theme's color. `nil` for an unthemed appearance.
+    private static func themedWash(
+        _ base: (light: NSColor, dark: NSColor),
+        chrome pick: @escaping @Sendable (TerminalColorTheme.Chrome) -> UInt32
+    ) -> Color? {
+        guard colorThemeDark != nil || colorThemeLight != nil else { return nil }
+        let alpha = (
+            light: base.light.alphaComponent,
+            dark: base.dark.alphaComponent
+        )
+        let hue = appTintHue
+        let resolved = NSColor(name: nil) { appearance in
+            let isDark = Theme.isDark(appearance)
+            guard let theme = colorTheme(dark: isDark) else {
+                let neutral = isDark ? base.dark : base.light
+                guard let hue else { return neutral }
+                let wash = appTintGlassWash(hue: hue)
+                return flattened(neutral, isDark ? wash.dark : wash.light)
+            }
+            return appTinted(NSColor(
+                hex: pick(theme.chrome),
+                opacity: isDark ? alpha.dark : alpha.light
+            ))
+        }
+        return Color(nsColor: resolved)
+    }
+
     static var sidebarTint: Color {
+        if let themed = themedWash(sidebarTintBase, chrome: { $0.frame }) {
+            return themed
+        }
         // With an App color active the window chrome CARRIES the color: not
         // the subtle run-everything-through-the-wash pass the other tokens
         // get, but a saturated glass wash over the vibrancy. Default keeps
@@ -1526,6 +1663,9 @@ enum Theme {
         )
     )
     static var contentTint: Color {
+        if let themed = themedWash(contentTintBase, chrome: { $0.surface }) {
+            return themed
+        }
         guard let hue = appTintHue else {
             return Color(light: contentTintBase.light, dark: contentTintBase.dark)
         }
@@ -1550,6 +1690,9 @@ enum Theme {
         )
     )
     static var settingsShellTint: Color {
+        if let themed = themedWash(settingsShellTintBase, chrome: { $0.surface }) {
+            return themed
+        }
         guard let hue = appTintHue else {
             return Color(
                 light: settingsShellTintBase.light,
@@ -1642,6 +1785,10 @@ struct TerminalPaneStyle {
         var cursorColor: String
         /// ANSI 0–15 (default-scheme surface overrides applied).
         var palette: [String]
+        /// Text under the block cursor; nil = Ghostty's own choice.
+        var cursorText: String? = nil
+        /// Selected text; nil = keep each cell's own color.
+        var selectionForeground: String? = nil
     }
 
     /// Dark (default-scheme overrides: brightBlack #6e6e76).
@@ -1707,6 +1854,12 @@ struct TerminalPaneStyle {
     /// container, column background) goes clear — the surface carries the
     /// only canvas paint, so the effective alpha is exactly this value.
     var backgroundOpacity: Double = 1
+    /// False for provider-themed sessions (OpenCode/Grok): they keep the
+    /// shipped palette whatever color theme is picked.
+    var appliesColorTheme = true
+    /// Canvas colors pinned by the caller (`overrideBackground`).
+    var lightBackgroundOverride: String?
+    var darkBackgroundOverride: String?
 
     /// Font: the user's Settings ▸ Appearance choice, else DESIGN.md's stack
     /// (JetBrains Mono first, SF Mono fallback — `TerminalFontModel.
@@ -1721,6 +1874,40 @@ struct TerminalPaneStyle {
         let runtime = UnpeelRuntimeCatalog.runtime(id: runtimeID)
             ?? command.flatMap { UnpeelRuntimeCatalog.runtime(command: $0) }
         style.windowPaddingX = runtime?.windowPaddingX ?? 0
+        // Provider-themed TUIs (OpenCode/Grok) paint their own canvas and
+        // keep Unpeel's frame logic; the color theme never touches them.
+        style.appliesColorTheme = !(command.map(TerminalFrameStyle.usesProviderTheme) ?? false)
+        style.applyCurrentAppearance()
+        return style
+    }
+
+    /// The same style with the CURRENT theme, tint, opacity and font applied
+    /// — for a retained pane whose inputs are gone (the remote pane cache):
+    /// colors re-derive, explicit background overrides survive.
+    func rethemed() -> TerminalPaneStyle {
+        var style = self
+        let fresh = TerminalPaneStyle()
+        style.dark = fresh.dark
+        style.light = fresh.light
+        style.applyCurrentAppearance()
+        if let background = lightBackgroundOverride { style.light.background = background }
+        if let background = darkBackgroundOverride { style.dark.background = background }
+        return style
+    }
+
+    /// Pin both canvases to one color the caller resolved (a remote Host's
+    /// provider background); `rethemed()` keeps it.
+    mutating func overrideBackground(_ hex: String) {
+        lightBackgroundOverride = hex
+        darkBackgroundOverride = hex
+        light.background = hex
+        dark.background = hex
+    }
+
+    /// Colors, canvas wash, opacity and font from the current settings, on
+    /// top of the shipped variants.
+    private mutating func applyCurrentAppearance() {
+        var style = self
         // Floor the engine value just above zero: visually identical to 0
         // (the chrome layers behind go fully clear at 0 anyway) without
         // betting on how every libghostty path treats an exact-0 alpha.
@@ -1730,13 +1917,23 @@ struct TerminalPaneStyle {
         // dark-on-dark never happens on an appearance flip. Applied before
         // the workspace tint below so tone and App color compose like the
         // defaults do.
-        if let tone = Theme.surfaceToneOverride {
+        // A color theme replaces the whole variant for its appearance: the
+        // canvas is the theme's background and the chrome derives from the
+        // same theme (Theme.terminalBackgroundNSColor), so they stay flush.
+        let darkTheme = style.appliesColorTheme ? Theme.colorThemeDark : nil
+        let lightTheme = style.appliesColorTheme ? Theme.colorThemeLight : nil
+        if let darkTheme {
+            style.dark = darkTheme.paneVariant
+        } else if let tone = Theme.surfaceToneOverride {
             style.dark.background = Theme.toneHexString(tone)
         } else {
             // Tinted canvases start from the lighter tinted-surface base —
             // the same value the chrome twin (terminalBackgroundNSColor)
             // resolves, so the pane never reads as an inset patch.
             style.dark.background = Theme.currentDarkSurfaceHexString
+        }
+        if let lightTheme {
+            style.light = lightTheme.paneVariant
         }
         // Workspace tint: only the canvas colors wash — text, cursor, and the
         // ANSI palette keep their exact values so terminal content is never
@@ -1753,6 +1950,6 @@ struct TerminalPaneStyle {
         style.fontSize = Float(Theme.terminalFontSize)
         style.fontFamily = Theme.terminalFontFamily ?? TerminalFontModel.shippedFamily()
         style.lineHeightPercent = Int(Theme.terminalLineHeight.rounded())
-        return style
+        self = style
     }
 }

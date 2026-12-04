@@ -2429,6 +2429,10 @@ struct AppearanceSettingsPanel: View {
                     SettingsSectionHeader(title: "Theme")
                 }
 
+                // App-wide (every workspace on this Mac), unlike the
+                // per-workspace mode and color above.
+                TerminalThemesSection()
+
                 Section {
                     TransparencySliderRow(
                         title: "Background",

@@ -51,6 +51,9 @@ let package = Package(
                 // rule). Everything else in this target must stay
                 // Ghostty-agnostic.
                 .product(name: "GhosttyTerminal", package: "libghostty-spm"),
+                // The bundled terminal color schemes (Settings ▸ Appearance ▸
+                // Themes). Also imported only inside GhosttyBridge.swift.
+                .product(name: "GhosttyTheme", package: "libghostty-spm"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/UnpeelNative",

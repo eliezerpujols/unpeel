@@ -123,8 +123,7 @@ struct RemoteScopeTerminalMount: View {
             Int(rgb.greenComponent * 255),
             Int(rgb.blueComponent * 255)
         )
-        style.light.background = value
-        style.dark.background = value
+        style.overrideBackground(value)
         return style
     }
 }

@@ -147,6 +147,16 @@ enum LaunchConfig {
         unpeelDir.appendingPathComponent("app-state.json")
     }
 
+    /// Where machine-wide settings live (`unpeel_core::app_paths::
+    /// machine_home`): the real `~/.unpeel` when this instance is a
+    /// registered workspace of this Mac, else this instance's own home — so a
+    /// blank dev instance or a test home stays private. App-wide choices such
+    /// as the terminal themes are read from and written to this home, so
+    /// every workspace follows one value.
+    static let machineUnpeelDir: URL = {
+        UnpeelWorkspaceContext.currentWorkspace() != nil ? realUnpeelDir : unpeelDir
+    }()
+
     static let appSessionsDir: URL = unpeelDir.appendingPathComponent("app-sessions")
 
     static var activityStateFile: URL {
