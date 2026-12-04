@@ -119,13 +119,17 @@ final class TerminalColorsPublisher {
     let stateFile: URL
     private let home: URL
     private let live: Bool
-    /// This workspace's own appearance (its saved mode, else macOS). The
-    /// store installs its resolver; the default follows macOS.
-    var appearanceIsDark: () -> Bool = TerminalColorsPublisher.systemIsDark
+    /// The appearance this instance's windows actually render: the app's
+    /// effective appearance, after the app/workspace override
+    /// (`NSApp.appearance`) and macOS's own mode — including Auto, where
+    /// the `AppleInterfaceStyle` default is absent even while dark
+    /// (THEMES-4). Injectable for tests.
+    var appearanceIsDark: @MainActor () -> Bool = { TerminalColorsPublisher.renderedIsDark() }
     /// What the record says now (after the last publish).
     private(set) var current: TerminalColorsRecord?
     private var observers: [NSObjectProtocol] = []
     private var distributedObserver: NSObjectProtocol?
+    private var appearanceObservation: NSKeyValueObservation?
     private var publishScheduled = false
 
     init(home: URL, live: Bool) {
@@ -147,10 +151,18 @@ final class TerminalColorsPublisher {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.schedulePublish() }
         }
+        // The rendered appearance moves on its own (macOS Auto at dusk, the
+        // workspace override applied, a scope switch): follow it.
+        appearanceObservation = NSApp?.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.schedulePublish() }
+            }
+        }
     }
 
-    nonisolated static func systemIsDark() -> Bool {
-        UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+    static func renderedIsDark() -> Bool {
+        guard let app = NSApp else { return false }
+        return Theme.isDark(app.effectiveAppearance)
     }
 
     /// Coalesce a burst (a theme pick restyles, retints and re-resolves in

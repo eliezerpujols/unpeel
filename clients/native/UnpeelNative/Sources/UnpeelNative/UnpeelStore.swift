@@ -1972,9 +1972,6 @@ final class UnpeelStore: ObservableObject {
                 MainActor.assumeIsolated { self?.scheduleRescan() }
             }
         )
-        TerminalColorsPublisher.shared.appearanceIsDark = { [weak self] in
-            MainActor.assumeIsolated { self?.ownAppDarkMode() ?? TerminalColorsPublisher.systemIsDark() }
-        }
 
         // Menu tracking gates rescans (see menuTrackingDepth). Depth-counted:
         // AppKit can post begin/end per menu in a tracking session, and the
@@ -4691,17 +4688,6 @@ final class UnpeelStore: ObservableObject {
         NSApp.appearance = scopeThemePreference().nsAppearance
         writeAppAppearanceFile()
         TerminalColorsPublisher.shared.schedulePublish()
-    }
-
-    /// This workspace instance's own light/dark (its saved mode, else
-    /// macOS), independent of the scope it is showing: the appearance its
-    /// own Host's Sessions are answered with.
-    private func ownAppDarkMode() -> Bool {
-        switch themePreference {
-        case .dark: return true
-        case .light: return false
-        case .system: return TerminalColorsPublisher.systemIsDark()
-        }
     }
 
     private func currentAppDarkMode() -> Bool {

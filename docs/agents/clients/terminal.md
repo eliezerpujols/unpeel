@@ -135,13 +135,24 @@ no hover preview.
   issue. Claude Code (2.1.x) subscribes to 2031 and re-queries OSC 11 on any
   report or focus-in, so it follows a live change; Codex (0.173) reads
   OSC 10/11 once at startup and keeps those colors until restarted.
-- **Headless color answers (THEMES-3).** While no surface is attached, the
-  Host answers `OSC 10/11/4` itself (`session_io`). Each app instance
-  publishes the colors its panes use as `terminal_colors` in its workspace
-  home's `app-state.json` (`TerminalColorsPublisher`):
-  `{appearance: light|dark, light|dark: {background, foreground,
-  palette[16]}}`. It uses the instance's own mode (else macOS), and the
-  theme, surface tone and workspace tint. It rewrites the record only when
+- **Host-answered colors (THEMES-3/4).** Each app instance publishes
+  the colors its panes use as `terminal_colors` in its workspace home's
+  `app-state.json` (`TerminalColorsPublisher`): `{appearance: light|dark,
+  light|dark: {background, foreground, palette[16]}}`. The appearance is
+  the one the windows actually render (`NSApp.effectiveAppearance`: the
+  app or workspace override, else macOS, including Auto mode, where the
+  `AppleInterfaceStyle` default is absent even while dark). It follows
+  that appearance through KVO. The colors are the theme, surface tone and
+  workspace tint.
+  - While a record exists, the Host answers `OSC 10/11/4` **itself, even
+    with a surface attached**, and excises the queries, so the surface
+    never double-answers. The libghostty core picks its reply variant from
+    its own color-scheme state, which can say light while the pane
+    renders dark.
+  - Without a record (a Linux Host, an older app) an attached surface
+    answers as before, and the Host answers only while none is attached.
+  - Provider-themed TUIs (OpenCode, Grok) get the theme's colors in the
+    right appearance, which is what they need to choose light or dark. It rewrites the record only when
   a value changes, under `<file>.lock`, and announces on the state bus. The
   Host reads the record **at query time**: the Session's home first, then
   the machine home (`crates/unpeel-core/src/terminal_colors.rs`). So a
@@ -150,11 +161,10 @@ no hover preview.
   the same record when the launch says nothing. With no record (a Linux
   Host, an older app) the replies keep the launch's `dark_mode`, Unpeel's
   fixed hexes and the xterm palette.
-- **Restart for startup-only runtimes.** Whenever a program asks for the
-  background (`OSC 11`), the PTY core edge-writes what it was told as
-  `terminal_colors_seen` on the manifest (additive). That happens whether
-  the Host answered or an attached surface did; in the second case it
-  stamps the record's active variant. A runtime whose descriptor says
+- **Restart for startup-only runtimes.** Whenever the Host answers a
+  program's `OSC 11`, the PTY core edge-writes exactly what it sent as
+  `terminal_colors_seen` on the manifest (additive). A reply from an
+  attached surface (no record) is not stamped. A runtime whose descriptor says
   `display.follows_live_color_scheme = false` (Codex) gets a restart
   recommendation (`UnpeelStore.colorRestartRecommendation`) when two things
   hold:
