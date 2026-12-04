@@ -31,8 +31,9 @@ Script this workspace's allowlisted settings:
   theme                                system | light | dark
   terminal_theme_dark                  default | <theme name> (terminals and app in dark mode)
   terminal_theme_light                 default | <theme name> (terminals and app in light mode)
+  restart_agents_on_theme_change       true | false (restart idle Codex to apply a theme or mode change)
 
-Terminal themes are app-wide: every workspace on this Mac follows them, and a
+Terminal themes and restart_agents_on_theme_change are app-wide: every workspace on this Mac follows them, and a
 running Unpeel applies a change at once. A theme name is one of the built-in
 catalog names (case-insensitive) or a file in ~/.unpeel/themes/.
 
@@ -56,6 +57,7 @@ enum SettingKey {
     Theme,
     TerminalThemeDark,
     TerminalThemeLight,
+    RestartAgentsOnThemeChange,
 }
 
 /// The same value sets the Host's `settings.workspace.set` whitelist accepts
@@ -64,7 +66,7 @@ const AUTO_STOP_MINUTE_OPTIONS: [u64; 7] = [0, 30, 60, 120, 240, 480, 1440];
 const SIDEBAR_LIMIT_OPTIONS: [u64; 6] = [0, 3, 5, 10, 15, 25];
 
 impl SettingKey {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::SessionsMcp,
         Self::BrowserMcp,
         Self::BrowserDefaultAccess,
@@ -78,6 +80,7 @@ impl SettingKey {
         Self::Theme,
         Self::TerminalThemeDark,
         Self::TerminalThemeLight,
+        Self::RestartAgentsOnThemeChange,
     ];
 
     fn parse(raw: &str) -> Result<Self, String> {
@@ -98,6 +101,7 @@ impl SettingKey {
             "theme" => Ok(Self::Theme),
             "terminal_theme_dark" => Ok(Self::TerminalThemeDark),
             "terminal_theme_light" => Ok(Self::TerminalThemeLight),
+            "restart_agents_on_theme_change" => Ok(Self::RestartAgentsOnThemeChange),
             _ => Err(format!(
                 "unknown setting {raw:?}; supported keys: {}",
                 Self::ALL
@@ -126,13 +130,17 @@ impl SettingKey {
             Self::Theme => "theme",
             Self::TerminalThemeDark => "terminal_theme_dark",
             Self::TerminalThemeLight => "terminal_theme_light",
+            Self::RestartAgentsOnThemeChange => "restart_agents_on_theme_change",
         }
     }
 
     /// Keys stored in the machine home's `app-state.json` rather than this
     /// workspace's, so every workspace instance on the Mac follows one value.
     fn is_machine_wide(self) -> bool {
-        matches!(self, Self::TerminalThemeDark | Self::TerminalThemeLight)
+        matches!(
+            self,
+            Self::TerminalThemeDark | Self::TerminalThemeLight | Self::RestartAgentsOnThemeChange
+        )
     }
 
     fn allowed_values(self) -> &'static str {
@@ -143,7 +151,9 @@ impl SettingKey {
             Self::McpDefaultAccess => "read, send, or manage",
             Self::AgentsFullPermissions => "true or false",
             Self::ComputerAccess => "ask, allow, or off",
-            Self::McpWorktreeAccess | Self::McpAutoAddBrowserScreenshots => "true or false",
+            Self::McpWorktreeAccess
+            | Self::McpAutoAddBrowserScreenshots
+            | Self::RestartAgentsOnThemeChange => "true or false",
             Self::AutoStopArchiveMinutes => "0, 30, 60, 120, 240, 480, or 1440 (0 = off)",
             Self::SidebarStoppedLimit => "0, 3, 5, 10, 15, or 25",
             Self::Theme => "system, light, or dark",
@@ -183,7 +193,8 @@ impl SettingKey {
             },
             Self::McpWorktreeAccess
             | Self::McpAutoAddBrowserScreenshots
-            | Self::AgentsFullPermissions => {
+            | Self::AgentsFullPermissions
+            | Self::RestartAgentsOnThemeChange => {
                 match normalized.as_str() {
                     "true" => Value::Bool(true),
                     "false" => Value::Bool(false),
@@ -280,6 +291,13 @@ impl SettingKey {
                     .unwrap_or_default();
                 Value::String(access.as_state_str().into())
             }
+            // On unless explicitly false (THEMES-5).
+            Self::RestartAgentsOnThemeChange => Value::Bool(
+                state
+                    .get("restart_agents_on_theme_change")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+            ),
             Self::McpWorktreeAccess => Value::Bool(
                 state
                     .get("mcp_worktree_access")
@@ -392,7 +410,9 @@ impl SettingKey {
             Self::Theme => {
                 state.insert("theme".into(), value);
             }
-            Self::TerminalThemeDark | Self::TerminalThemeLight => {
+            Self::TerminalThemeDark
+            | Self::TerminalThemeLight
+            | Self::RestartAgentsOnThemeChange => {
                 state.insert(self.name().into(), value);
             }
         }
@@ -701,6 +721,34 @@ mod tests {
         assert_eq!(SettingKey::AgentsFullPermissions.read(&state), false);
         assert!(parse_command(&["set".into(), "agents_full_permissions".into(), "on".into()])
             .is_err());
+    }
+
+    #[test]
+    fn restart_agents_on_theme_change_defaults_on_and_round_trips() {
+        let mut state = Map::new();
+        let key = SettingKey::RestartAgentsOnThemeChange;
+        assert_eq!(key.read(&state), true);
+        assert!(key.is_machine_wide());
+        let SettingsCommand::Set { key: parsed, value } = parse_command(&[
+            "set".into(),
+            "restart_agents_on_theme_change".into(),
+            "false".into(),
+        ])
+        .unwrap() else {
+            panic!("not a set")
+        };
+        assert_eq!(parsed, key);
+        key.write(&mut state, value).unwrap();
+        assert_eq!(state["restart_agents_on_theme_change"], false);
+        assert_eq!(key.read(&state), false);
+        key.write(&mut state, Value::Bool(true)).unwrap();
+        assert_eq!(key.read(&state), true);
+        assert!(parse_command(&[
+            "set".into(),
+            "restart_agents_on_theme_change".into(),
+            "on".into()
+        ])
+        .is_err());
     }
 
     #[test]

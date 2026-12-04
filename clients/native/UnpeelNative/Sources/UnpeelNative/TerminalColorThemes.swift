@@ -368,12 +368,16 @@ final class TerminalThemeModel: ObservableObject {
 
     nonisolated static let darkKey = "terminal_theme_dark"
     nonisolated static let lightKey = "terminal_theme_light"
+    nonisolated static let restartAgentsKey = "restart_agents_on_theme_change"
 
     /// The stored picks in their canonical spelling, `default` when unset or
     /// unknown.
     @Published private(set) var darkName = TerminalThemeCatalog.defaultName
     @Published private(set) var lightName = TerminalThemeCatalog.defaultName
     @Published private(set) var customThemes: [TerminalColorTheme] = []
+    /// THEMES-5: restart idle startup-only agents (Codex) to apply a theme
+    /// or mode change. App-wide like the picks; on unless stored false.
+    @Published private(set) var restartAgentsOnThemeChange = true
 
     /// nil = Unpeel's default palette for that appearance.
     var darkTheme: TerminalColorTheme? { Theme.colorThemeDark }
@@ -427,6 +431,22 @@ final class TerminalThemeModel: ObservableObject {
         reloadFromDisk(announce: true)
     }
 
+    func setRestartAgentsOnThemeChange(_ enabled: Bool) {
+        guard enabled != restartAgentsOnThemeChange else { return }
+        try? FileManager.default.createDirectory(
+            at: machineHome, withIntermediateDirectories: true
+        )
+        PresetStateFile.edit(at: stateFile) { root in
+            root[Self.restartAgentsKey] = enabled
+        }
+        UnpeelStore.announceStateChange(
+            "app-state",
+            registry: machineHome.appendingPathComponent("app-ports"),
+            ownPort: nil
+        )
+        reloadFromDisk(announce: true)
+    }
+
     /// Re-read the picks and the custom themes; applies and posts only when
     /// the effective themes moved, so unrelated app-state writes are free.
     func reloadFromDisk(announce: Bool = true) {
@@ -444,6 +464,8 @@ final class TerminalThemeModel: ObservableObject {
         let newLight = light?.name ?? TerminalThemeCatalog.defaultName
         if newDark != darkName { darkName = newDark }
         if newLight != lightName { lightName = newLight }
+        let restart = root[Self.restartAgentsKey] as? Bool ?? true
+        if restart != restartAgentsOnThemeChange { restartAgentsOnThemeChange = restart }
         guard fingerprint != lastFingerprint else { return }
         lastFingerprint = fingerprint
         Theme.colorThemeDark = dark

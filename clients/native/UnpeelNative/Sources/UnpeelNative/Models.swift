@@ -1106,10 +1106,14 @@ struct HostedSessionManifest: Decodable {
     /// for the background (`OSC 11`). Nil until a program asks, and on
     /// manifests from older Hosts.
     let terminalColorsSeen: TerminalColorsSeen?
+    /// The Host saw unsent text in the agent's composer, or no empty
+    /// composer on screen (THEMES-5). False on older Hosts.
+    let composerDraft: Bool
 
     enum CodingKeys: String, CodingKey {
         case session, state, pid, cwd
         case terminalColorsSeen = "terminal_colors_seen"
+        case composerDraft = "composer_draft"
         case updatedAt = "updated_at"
         case pidStartedAt = "pid_started_at"
         case hostBuildID = "host_build_id"
@@ -1191,6 +1195,7 @@ struct HostedSessionManifest: Decodable {
         terminalColorsSeen = try? container.decode(
             TerminalColorsSeen.self, forKey: .terminalColorsSeen
         )
+        composerDraft = (try? container.decodeIfPresent(Bool.self, forKey: .composerDraft)) ?? false
     }
 }
 

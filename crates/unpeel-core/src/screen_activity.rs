@@ -99,6 +99,7 @@ mod tests {
         RuntimeScreenRules {
             working: vec!["… (".into(), "esc to interrupt".into()],
             idle_prompt: vec!["❯".into()],
+            composer_prompt: None,
         }
     }
 
@@ -140,6 +141,7 @@ mod tests {
         let rules = RuntimeScreenRules {
             working: vec!["esc to interrupt".into(), "• Working".into()],
             idle_prompt: vec!["›".into()],
+            composer_prompt: Some("›".into()),
         };
         let idle = "────\n⠁      ⠄\n› Ask Codex to do anything\n  gpt-6-astra xhigh · ~/Dev/unpeel";
         assert_eq!(classify(idle, &rules), Some(ScreenActivity::Idle));
