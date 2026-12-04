@@ -51,6 +51,21 @@ impl Drop for HostProc {
     }
 }
 
+/// Like `PROBE`, but waits for `go` (a surface attached) before asking.
+const PROBE_AFTER_ATTACH: &str = r#"
+out="$1"; go="$2"
+stty raw -echo
+for _ in $(seq 1 200); do [ -e "$go" ] && break; sleep 0.05; done
+ask() {
+  printf '\033]%s;?\007' "$1"
+  IFS= read -r -s -d $'\007' -t 5 reply
+  printf '%s=%s\n' "$1" "${reply#*;}" >> "$out"
+}
+ask 11; ask 10
+echo done >> "$out"
+sleep 30
+"#;
+
 /// The probe: report COLORFGBG, ask OSC 11/10/4;1 and log each raw reply,
 /// then wait for `go` and ask OSC 11 again.
 const PROBE: &str = r#"
@@ -87,13 +102,17 @@ fn write_state(home: &Path, record: Option<Value>) {
 }
 
 fn start(label: &str, record: Option<Value>) -> (HostProc, PathBuf, PathBuf) {
+    start_with(label, record, PROBE)
+}
+
+fn start_with(label: &str, record: Option<Value>, probe: &str) -> (HostProc, PathBuf, PathBuf) {
     let home = temp_home(label);
     let session_id = "colors";
     let session_dir = home.join("app-sessions").join(session_id);
     fs::create_dir_all(&session_dir).unwrap();
     write_state(&home, record);
     let script = home.join("probe.sh");
-    fs::write(&script, PROBE).unwrap();
+    fs::write(&script, probe).unwrap();
     let out = home.join("replies.txt");
     let go = home.join("go");
     let command = format!("/bin/bash {} {} {}", script.display(), out.display(), go.display());
@@ -195,4 +214,67 @@ fn headless_replies_without_a_record_keep_the_fixed_dark_colors() {
     assert!(wait_until(Duration::from_secs(5), || seen(&host.home)
         == Some(json!({ "appearance": "dark", "background": "#1a1a1f" }))));
     fs::write(&go, "").unwrap();
+}
+
+/// THEMES-4: with a real answering surface attached (`answers_queries`), the
+/// Host still answers the color queries from the record and excises them,
+/// so the surface (whose libghostty core may pick the wrong variant) never
+/// sees them.
+#[test]
+fn attached_surface_never_sees_color_queries_while_the_record_exists() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    let (host, out, go) = start_with("att", Some(record("dark")), PROBE_AFTER_ATTACH);
+    let socket = host.home.join("app-sessions/colors/session.sock");
+    assert!(wait_until(Duration::from_secs(30), || socket.exists()));
+    let mut surface = UnixStream::connect(&socket).unwrap();
+    surface
+        .write_all(b"{\"type\":\"stream_output\",\"offset\":0,\"answers_queries\":true}\n")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    fs::write(&go, "").unwrap();
+    assert!(
+        wait_until(Duration::from_secs(15), || lines(&out).len() >= 3),
+        "{:?}",
+        lines(&out)
+    );
+    assert_eq!(
+        lines(&out)[..2],
+        ["11=rgb:1a1a/1b1b/2626", "10=rgb:c0c0/caca/f5f5"]
+    );
+    // Excised from the stream every subscriber and the journal see.
+    let journal = fs::read(host.home.join("app-sessions/colors/output.bin")).unwrap_or_default();
+    assert!(
+        !journal.windows(5).any(|w| w == b"]11;?" || w == b"]10;?"),
+        "a color query reached the surface"
+    );
+    assert!(wait_until(Duration::from_secs(5), || seen(&host.home)
+        == Some(json!({ "appearance": "dark", "background": "#1a1b26" }))));
+    drop(surface);
+}
+
+/// Control for the test above: with no record, the attached surface is the
+/// one to answer, so the query reaches the stream (the Host stays out).
+#[test]
+fn attached_surface_answers_colors_when_there_is_no_record() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    let (host, out, go) = start_with("att-none", None, PROBE_AFTER_ATTACH);
+    let socket = host.home.join("app-sessions/colors/session.sock");
+    assert!(wait_until(Duration::from_secs(30), || socket.exists()));
+    let mut surface = UnixStream::connect(&socket).unwrap();
+    surface
+        .write_all(b"{\"type\":\"stream_output\",\"offset\":0,\"answers_queries\":true}\n")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    fs::write(&go, "").unwrap();
+    let journal = host.home.join("app-sessions/colors/output.bin");
+    assert!(
+        wait_until(Duration::from_secs(15), || fs::read(&journal)
+            .unwrap_or_default()
+            .windows(5)
+            .any(|w| w == b"]11;?")),
+        "the query should pass through to the surface"
+    );
+    drop(surface);
 }

@@ -16,12 +16,15 @@
 //! }
 //! ```
 //!
-//! While no Ghostty surface is attached, the Host answers a program's
-//! `OSC 10/11/4` color queries itself (`session_io`). It reads this record at
-//! query time, so a headless Session (created by an agent, the CLI or the
-//! phone) gets the colors the user will actually see, in the current
-//! appearance. With no record (a Linux Host, an older app) the replies keep
-//! the launch's `dark_mode` and Unpeel's fixed hexes.
+//! While this record exists, the Host answers a program's `OSC 10/11/4`
+//! color queries itself (`session_io`), even with a Ghostty surface
+//! attached, whose core can answer from the wrong light/dark variant
+//! (THEMES-4). It reads the record at query time, so any Session, including
+//! a headless one created by an agent, the CLI or the phone, gets the
+//! colors the user actually sees, in the current appearance. With no record
+//! (a Linux Host, an older app) an attached surface answers, and while none
+//! is attached the replies keep the launch's `dark_mode` and Unpeel's fixed
+//! hexes.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -103,17 +106,40 @@ pub fn read_from(state_path: &Path) -> Option<TerminalColorsRecord> {
     record.is_valid().then_some(record)
 }
 
-/// The record for this Host's Sessions, read now (never cached: queries
-/// are rare, and the answer must be the current one): the workspace home's,
-/// else the machine home's.
+/// The record for this Host's Sessions: the workspace home's, else the
+/// machine home's. Re-read whenever the file's identity (mtime, size,
+/// inode) changes, so the answer is always the current one while a PTY
+/// chunk costs at most a `stat`.
 pub fn current() -> Option<TerminalColorsRecord> {
-    let own = crate::app_paths::unpeel_home();
-    read_from(&own.join("app-state.json")).or_else(|| {
-        let machine = crate::app_paths::machine_home();
-        (machine != own)
-            .then(|| read_from(&machine.join("app-state.json")))
-            .flatten()
+    let own = crate::app_paths::unpeel_home().join("app-state.json");
+    cached_read(&own).or_else(|| {
+        // Resolved once per process: it reads the workspace registry, and
+        // this runs on every PTY chunk.
+        static MACHINE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        let machine =
+            MACHINE.get_or_init(|| crate::app_paths::machine_home().join("app-state.json"));
+        (*machine != own).then(|| cached_read(machine)).flatten()
     })
+}
+
+type FileKey = (std::time::SystemTime, u64, u64);
+
+fn cached_read(path: &Path) -> Option<TerminalColorsRecord> {
+    use std::os::unix::fs::MetadataExt;
+    static CACHE: std::sync::Mutex<Vec<(std::path::PathBuf, FileKey, Option<TerminalColorsRecord>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let metadata = std::fs::metadata(path).ok()?;
+    let key = (metadata.modified().ok()?, metadata.len(), metadata.ino());
+    let mut cache = CACHE.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some((_, cached_key, record)) = cache.iter().find(|(p, _, _)| p == path) {
+        if *cached_key == key {
+            return record.clone();
+        }
+    }
+    let record = read_from(path);
+    cache.retain(|(p, _, _)| p != path);
+    cache.push((path.to_path_buf(), key, record.clone()));
+    record
 }
 
 /// The colors the Host answers with: the record's active variant, else the

@@ -72,6 +72,28 @@ final class TerminalColorsPublisherTests: XCTestCase {
         XCTAssertFalse(publisher.publishNow())
     }
 
+    /// THEMES-4: the record follows what the windows render — the app or
+    /// workspace override (`NSApp.appearance`) wins over macOS's own mode,
+    /// which with macOS Auto has no `AppleInterfaceStyle` default even
+    /// while the system is dark.
+    func testRecordFollowsTheRenderedAppearanceNotTheRawMacOSSetting() throws {
+        _ = NSApplication.shared
+        defer { NSApp.appearance = nil }
+        let publisher = TerminalColorsPublisher(home: home, live: false)
+        // Default resolver: the rendered appearance.
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        XCTAssertTrue(publisher.publishNow())
+        XCTAssertEqual(try XCTUnwrap(record(in: home)).appearance, "dark")
+        NSApp.appearance = NSAppearance(named: .aqua)
+        XCTAssertTrue(publisher.publishNow())
+        XCTAssertEqual(try XCTUnwrap(record(in: home)).appearance, "light")
+        // A dark override on a light macOS stays dark, publish after publish.
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        XCTAssertTrue(publisher.publishNow())
+        XCTAssertFalse(publisher.publishNow(), "a steady appearance never rewrites")
+        XCTAssertEqual(try XCTUnwrap(record(in: home)).appearance, "dark")
+    }
+
     // MARK: Restart recommendations
 
     private func manifest(runtime: String?, seen: (String, String?)?) throws -> HostedSessionManifest {

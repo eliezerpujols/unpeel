@@ -524,32 +524,33 @@ impl SessionIo {
             .lock()
             .unwrap()
             .has_answering_subscriber();
+        // While the Mac app's `terminal_colors` record exists the Host
+        // answers the color queries even with a surface attached: the
+        // libghostty core can answer from the wrong (light/dark) variant,
+        // and the record is what the user sees (THEMES-4). Without one (a
+        // Linux Host, an older app) an attached surface answers, as before.
+        self.query_scanner
+            .set_answers_colors(crate::terminal_colors::current().is_some());
         let (chunk, host_queries) = self.query_scanner.scan(bytes, intercept_probes);
-        let background_queried = self.query_scanner.take_background_queried();
         let answers_colors = host_queries.iter().any(|query| {
             matches!(
                 query,
                 HostAnsweredQuery::OscColor { .. } | HostAnsweredQuery::OscPalette { .. }
             )
         });
-        // The Mac app's current colors, read at query time (never cached).
-        let record = (answers_colors || background_queried)
-            .then(crate::terminal_colors::current)
-            .flatten();
-        let colors = crate::terminal_colors::AnsweredColors::resolve(record.as_ref(), self.dark_mode);
-        if background_queried {
-            let seen = if intercept_probes || record.is_some() {
-                // The Host answered, or the surface showed the record's
-                // active variant.
-                Some(crate::terminal_colors::SeenTerminalColors {
+        let colors = answers_colors.then(|| {
+            crate::terminal_colors::AnsweredColors::resolve(
+                crate::terminal_colors::current().as_ref(),
+                self.dark_mode,
+            )
+        });
+        if let Some(colors) = &colors {
+            // Stamp exactly what the program received from the Host.
+            if host_queries.contains(&HostAnsweredQuery::OscColor { code: 11 }) {
+                self.note_colors_seen(crate::terminal_colors::SeenTerminalColors {
                     appearance: colors.appearance,
                     background: Some(colors.background_hex()),
-                })
-            } else {
-                None
-            };
-            if let Some(seen) = seen {
-                self.note_colors_seen(seen);
+                });
             }
         }
         if !host_queries.is_empty() {
@@ -567,12 +568,14 @@ impl SessionIo {
                     HostAnsweredQuery::ProgramStatus => {
                         guard.writer.write_all(crate::program_status::FEATURE_REPLY)
                     }
-                    HostAnsweredQuery::OscColor { code } => guard
-                        .writer
-                        .write_all(osc_color_reply(*code, &colors).as_bytes()),
-                    HostAnsweredQuery::OscPalette { index } => guard
-                        .writer
-                        .write_all(osc_palette_reply(*index, &colors).as_bytes()),
+                    HostAnsweredQuery::OscColor { code } => {
+                        let colors = colors.as_ref().expect("resolved for color queries");
+                        guard.writer.write_all(osc_color_reply(*code, colors).as_bytes())
+                    }
+                    HostAnsweredQuery::OscPalette { index } => {
+                        let colors = colors.as_ref().expect("resolved for color queries");
+                        guard.writer.write_all(osc_palette_reply(*index, colors).as_bytes())
+                    }
                 };
             }
             let _ = guard.writer.flush();

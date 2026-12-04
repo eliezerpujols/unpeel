@@ -3036,9 +3036,10 @@ struct OutputQueryScanner {
     state: QueryScanState,
     /// Bytes of the in-flight candidate sequence, starting with ESC.
     seq: Vec<u8>,
-    /// Set when the program asked for the background (`OSC 11 ; ?`),
-    /// whoever answers it; the caller takes it to stamp the manifest.
-    background_queried: bool,
+    /// The Host answers the color queries (`OSC 10/11/4`) itself even with
+    /// a surface attached: set while the Mac app's `terminal_colors` record
+    /// exists (THEMES-4). See `scan`.
+    answers_colors: bool,
 }
 
 impl OutputQueryScanner {
@@ -3046,26 +3047,34 @@ impl OutputQueryScanner {
         Self {
             state: QueryScanState::Ground,
             seq: Vec::new(),
-            background_queried: false,
+            answers_colors: false,
         }
     }
 
-    /// Whether an `OSC 11 ; ?` passed since the last call.
-    fn take_background_queried(&mut self) -> bool {
-        std::mem::take(&mut self.background_queried)
+    /// Whether color queries are the Host's even with a surface attached.
+    fn set_answers_colors(&mut self, answers: bool) {
+        self.answers_colors = answers;
     }
 
     /// Scan a chunk. Returns the bytes to pass through and the queries the
     /// caller must answer (each was excised from the stream).
     ///
     /// DA1 is always intercepted (fish blocks on it — see the type comment).
-    /// The other probe kinds (CPR, kitty flags, OSC color queries) are
-    /// intercepted only while `intercept_probes` is true — i.e. while no
-    /// answering terminal is attached. An attached Ghostty surface answers
-    /// them with real values (and e.g. Claude genuinely negotiates the kitty
-    /// protocol), so the host must stay out of the way then; with nothing
-    /// attached, unanswered probes kill probe-dependent TUIs (muse exits ~4s
-    /// after launch), so the host steps in.
+    /// The other probe kinds (CPR, kitty flags) are intercepted only while
+    /// `intercept_probes` is true — i.e. while no answering terminal is
+    /// attached. An attached Ghostty surface answers them with real values
+    /// (and e.g. Claude genuinely negotiates the kitty protocol), so the host
+    /// must stay out of the way then; with nothing attached, unanswered
+    /// probes kill probe-dependent TUIs (muse exits ~4s after launch), so the
+    /// host steps in.
+    ///
+    /// The OSC color queries (`OSC 10/11 ; ?`, `OSC 4 ; 0–255 ; ?`) follow
+    /// the same gate, except while `answers_colors` is set: then the Host
+    /// always answers them from the Mac app's `terminal_colors` record and
+    /// excises them, so an attached surface never double-answers. The
+    /// libghostty core picks its reply variant from its own color-scheme
+    /// state, which can say light while the pane renders dark (THEMES-4);
+    /// the record says what the user actually sees.
     fn scan(&mut self, input: &[u8], intercept_probes: bool) -> (Vec<u8>, Vec<HostAnsweredQuery>) {
         let mut out = Vec::with_capacity(input.len());
         let mut queries = Vec::new();
@@ -3148,10 +3157,7 @@ impl OutputQueryScanner {
                     // BEL terminates the OSC.
                     0x07 => {
                         self.seq.push(byte);
-                        if Self::osc_color_query(&self.seq) == Some(HostAnsweredQuery::OscColor { code: 11 }) {
-                            self.background_queried = true;
-                        }
-                        if let Some(query) = Self::osc_query(&self.seq, intercept_probes) {
+                        if let Some(query) = Self::osc_query(&self.seq, intercept_probes, self.answers_colors) {
                             self.seq.clear();
                             self.state = QueryScanState::Ground;
                             queries.push(query);
@@ -3174,10 +3180,7 @@ impl OutputQueryScanner {
                 QueryScanState::OscEscape => {
                     if byte == 0x5c {
                         self.seq.push(byte);
-                        if Self::osc_color_query(&self.seq) == Some(HostAnsweredQuery::OscColor { code: 11 }) {
-                            self.background_queried = true;
-                        }
-                        if let Some(query) = Self::osc_query(&self.seq, intercept_probes) {
+                        if let Some(query) = Self::osc_query(&self.seq, intercept_probes, self.answers_colors) {
                             self.seq.clear();
                             self.state = QueryScanState::Ground;
                             queries.push(query);
@@ -3260,8 +3263,13 @@ impl OutputQueryScanner {
     }
 
     /// OSC queries the host answers: Program Status feature detection
-    /// (`OSC 7501 ; ?`) always, the color queries only when probing.
-    fn osc_query(seq: &[u8], intercept_probes: bool) -> Option<HostAnsweredQuery> {
+    /// (`OSC 7501 ; ?`) always, the color queries when probing or while the
+    /// Host answers colors (`answers_colors`).
+    fn osc_query(
+        seq: &[u8],
+        intercept_probes: bool,
+        answers_colors: bool,
+    ) -> Option<HostAnsweredQuery> {
         let body = &seq[2..];
         let body = body
             .strip_suffix(&[0x07])
@@ -3269,7 +3277,7 @@ impl OutputQueryScanner {
         if body == b"7501;?" {
             return Some(HostAnsweredQuery::ProgramStatus);
         }
-        intercept_probes
+        (intercept_probes || answers_colors)
             .then(|| Self::osc_color_query(seq))
             .flatten()
     }
@@ -6950,18 +6958,30 @@ mod tests {
     }
 
     #[test]
-    fn query_scanner_notes_background_queries_whoever_answers() {
+    fn query_scanner_answers_colors_with_a_surface_attached_while_the_record_exists() {
+        // THEMES-4: Codex's startup batch with a Ghostty surface attached.
+        let probe = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[?1007$p\x1b]4;1;?\x07\x1b[6n";
         let mut scanner = OutputQueryScanner::new();
-        // Surface attached: passes through, but still noted.
-        let (out, _) = scanner.scan(b"\x1b]11;?\x07x", false);
-        assert_eq!(out, b"\x1b]11;?\x07x".to_vec());
-        assert!(scanner.take_background_queried());
-        assert!(!scanner.take_background_queried());
-        // Headless, ST-terminated: answered and noted. OSC 10 alone is not.
-        scanner.scan(b"\x1b]10;?\x07", true);
-        assert!(!scanner.take_background_queried());
-        scanner.scan(b"\x1b]11;?\x1b\\", true);
-        assert!(scanner.take_background_queried());
+        // No record: the surface answers everything, as before.
+        let (out, queries) = scanner.scan(probe, false);
+        assert_eq!(out, probe.to_vec());
+        assert!(queries.is_empty());
+        // Record present: the color queries are the Host's and never reach
+        // the surface; the other probes stay the surface's.
+        scanner.set_answers_colors(true);
+        let (out, queries) = scanner.scan(probe, false);
+        assert_eq!(out, b"\x1b[?1007$p\x1b[6n".to_vec());
+        assert_eq!(
+            queries,
+            vec![
+                HostAnsweredQuery::OscColor { code: 10 },
+                HostAnsweredQuery::OscColor { code: 11 },
+                HostAnsweredQuery::OscPalette { index: 1 },
+            ]
+        );
+        // Color sets (not queries) always pass through.
+        let set = b"\x1b]11;rgb:0000/0000/0000\x07";
+        assert_eq!(scanner.scan(set, false), (set.to_vec(), vec![]));
     }
 
     #[test]
