@@ -92,6 +92,23 @@ struct TerminalColorsSeen: Decodable, Equatable {
     }
 }
 
+/// A reload in flight hides its Session's restart banner until the
+/// replacement host is on disk, so neither the old program's stamp nor a
+/// scan that has not caught up brings it back (RESUME-1). It ends when the
+/// host identity changes (the new manifest carries no stamp until the new
+/// program asks) or, if the reload never lands, after `limit`.
+struct ReloadBannerHold: Equatable {
+    static let limit: TimeInterval = 30
+
+    /// `pid_started_at` of the host being replaced.
+    let replacedHost: UInt64?
+    let since: Date
+
+    func holds(currentHost: UInt64?, now: Date) -> Bool {
+        currentHost == replacedHost && now.timeIntervalSince(since) < Self.limit
+    }
+}
+
 extension Notification.Name {
     /// The `terminal_colors` record changed on disk (posted after the write).
     static let unpeelTerminalColorsPublished = Notification.Name("unpeelTerminalColorsPublished")

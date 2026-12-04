@@ -175,7 +175,13 @@ no hover preview.
   **Restart** action is `reloadSession` (the Host's restart-with-resume).
   Nothing restarts automatically. A program that started after the change
   matches and gets no banner. A dismissal lasts until the colors change
-  again.
+  again. **Restart** hides the banner at once and holds it hidden
+  (`ReloadBannerHold`) until a scan shows the replacement host
+  (`pid_started_at` changed). The replacement's fresh manifest has no stamp
+  until the new program asks, so a scan that has not caught up can never
+  bring the banner back. The hold lapses after 30 s if the reload never
+  lands. The restart resumes the conversation without resending the
+  launch's initial prompt ([Resume recipes](../session-model.md#resume-recipes)).
 
 ### Terminal links
 

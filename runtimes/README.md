@@ -156,7 +156,17 @@ The recipe is five files, each optional after the first:
    capabilities only when this file provides them.
 3. `adapter/resume.rs` — `pub(super) const ADAPTER: ResumeAdapter`: how a
    hook-captured conversation id becomes a resume command, and the
-   documented continue-last fallback.
+   documented continue-last fallback. If the CLI accepts an initial prompt
+   (positional or a flag such as `-i`), add `.with_initial_prompt(InitialPrompt
+   { without_prompt, conversation_id })`:
+   - `without_prompt` removes the prompt so a relaunch that continues a
+     known conversation never sends it again;
+   - `conversation_id` returns the id the command itself names.
+
+   Declare every flag in an `Arity` table (`Switch`, `One`, `Optional`,
+   `Variadic`) and parse with `crate::resume::parse_args`. Return `None`
+   whenever you are not sure which token is the prompt; the command then
+   stays as typed. See `docs/agents/session-model.md#resume-recipes`.
 4. `adapter/folders.rs` — `pub(super) fn extra_dirs(command: &str, dirs:
    &[String]) -> String`: append the provider's documented workspace-dir
    flags (shell-quoted with `shared::shell_quote`). The Host calls it only at
