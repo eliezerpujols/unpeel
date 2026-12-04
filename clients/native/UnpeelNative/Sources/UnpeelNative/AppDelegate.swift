@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         // first Ghostty pane resolves its style, so a custom font never
         // flashes the default for one config apply.
         _ = TerminalFontModel.shared
+        // Resolve the app-wide color themes before the first pane is built,
+        // and start watching for changes from other workspaces and the CLI.
+        _ = TerminalThemeModel.shared
 
         // One instance per UNPEEL_HOME: two processes on the same state dir
         // would fight over sessions, ports, and pairing. Identity-verified

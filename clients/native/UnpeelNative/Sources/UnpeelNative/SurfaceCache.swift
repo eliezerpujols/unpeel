@@ -123,6 +123,7 @@ final class SurfaceCache: ObservableObject {
     /// nonisolated so deinit can remove it; only touched on the main queue.
     nonisolated(unsafe) private var transparencyObserver: NSObjectProtocol?
     nonisolated(unsafe) private var terminalFontObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var terminalThemeObserver: NSObjectProtocol?
 
     init() {
         rebuildThemeWatcher()
@@ -162,6 +163,16 @@ final class SurfaceCache: ObservableObject {
                 self?.reapplyAppTint()
             }
         }
+        // Settings ▸ Appearance ▸ Themes (any window, workspace or the CLI):
+        // every cached pane — attached, detached, split, side panel — gets
+        // the new theme through the same live config push, no rebuild.
+        terminalThemeObserver = NotificationCenter.default.addObserver(
+            forName: .unpeelTerminalThemeChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reapplyAppTint()
+            }
+        }
     }
 
     deinit {
@@ -181,6 +192,9 @@ final class SurfaceCache: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = terminalFontObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = terminalThemeObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -546,6 +560,8 @@ final class SurfaceCache: ObservableObject {
                 variant.foreground,
                 variant.selectionBackground,
                 variant.cursorColor,
+                variant.cursorText ?? "-",
+                variant.selectionForeground ?? "-",
             ] + variant.palette
         }.joined(separator: ",")
         let opacity = String(format: "%.3f", paneStyle.backgroundOpacity)

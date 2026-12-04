@@ -29,6 +29,12 @@ Script this workspace's allowlisted settings:
   auto_stop_archive_minutes            0 | 30 | 60 | 120 | 240 | 480 | 1440
   sidebar_stopped_limit                0 | 3 | 5 | 10 | 15 | 25 (stopped sessions kept per group)
   theme                                system | light | dark
+  terminal_theme_dark                  default | <theme name> (terminals and app in dark mode)
+  terminal_theme_light                 default | <theme name> (terminals and app in light mode)
+
+Terminal themes are app-wide: every workspace on this Mac follows them, and a
+running Unpeel applies a change at once. A theme name is one of the built-in
+catalog names (case-insensitive) or a file in ~/.unpeel/themes/.
 
 The Sessions and Browser MCP gates are captured when a Session launches.
 Start or restart a Session after changing either of them.";
@@ -48,6 +54,8 @@ enum SettingKey {
     AutoStopArchiveMinutes,
     SidebarStoppedLimit,
     Theme,
+    TerminalThemeDark,
+    TerminalThemeLight,
 }
 
 /// The same value sets the Host's `settings.workspace.set` whitelist accepts
@@ -56,7 +64,7 @@ const AUTO_STOP_MINUTE_OPTIONS: [u64; 7] = [0, 30, 60, 120, 240, 480, 1440];
 const SIDEBAR_LIMIT_OPTIONS: [u64; 6] = [0, 3, 5, 10, 15, 25];
 
 impl SettingKey {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 13] = [
         Self::SessionsMcp,
         Self::BrowserMcp,
         Self::BrowserDefaultAccess,
@@ -68,6 +76,8 @@ impl SettingKey {
         Self::AutoStopArchiveMinutes,
         Self::SidebarStoppedLimit,
         Self::Theme,
+        Self::TerminalThemeDark,
+        Self::TerminalThemeLight,
     ];
 
     fn parse(raw: &str) -> Result<Self, String> {
@@ -86,6 +96,8 @@ impl SettingKey {
             "auto_stop_archive_minutes" => Ok(Self::AutoStopArchiveMinutes),
             "sidebar_stopped_limit" => Ok(Self::SidebarStoppedLimit),
             "theme" => Ok(Self::Theme),
+            "terminal_theme_dark" => Ok(Self::TerminalThemeDark),
+            "terminal_theme_light" => Ok(Self::TerminalThemeLight),
             _ => Err(format!(
                 "unknown setting {raw:?}; supported keys: {}",
                 Self::ALL
@@ -112,7 +124,15 @@ impl SettingKey {
             Self::AutoStopArchiveMinutes => "auto_stop_archive_minutes",
             Self::SidebarStoppedLimit => "sidebar_stopped_limit",
             Self::Theme => "theme",
+            Self::TerminalThemeDark => "terminal_theme_dark",
+            Self::TerminalThemeLight => "terminal_theme_light",
         }
+    }
+
+    /// Keys stored in the machine home's `app-state.json` rather than this
+    /// workspace's, so every workspace instance on the Mac follows one value.
+    fn is_machine_wide(self) -> bool {
+        matches!(self, Self::TerminalThemeDark | Self::TerminalThemeLight)
     }
 
     fn allowed_values(self) -> &'static str {
@@ -127,10 +147,17 @@ impl SettingKey {
             Self::AutoStopArchiveMinutes => "0, 30, 60, 120, 240, 480, or 1440 (0 = off)",
             Self::SidebarStoppedLimit => "0, 3, 5, 10, 15, or 25",
             Self::Theme => "system, light, or dark",
+            Self::TerminalThemeDark | Self::TerminalThemeLight => {
+                "default, a built-in theme name, or a file in ~/.unpeel/themes"
+            }
         }
     }
 
     fn parse_value(self, raw: &str) -> Result<Value, String> {
+        self.parse_value_with_custom(raw, &custom_theme_names())
+    }
+
+    fn parse_value_with_custom(self, raw: &str, custom_themes: &[String]) -> Result<Value, String> {
         let normalized = raw.trim().to_ascii_lowercase();
         let value = match self {
             Self::SessionsMcp | Self::BrowserMcp | Self::ComputerUse => match normalized.as_str() {
@@ -177,6 +204,19 @@ impl SettingKey {
                 "system" | "light" | "dark" => Value::String(normalized),
                 _ => return self.invalid_value(raw),
             },
+            Self::TerminalThemeDark | Self::TerminalThemeLight => {
+                match canonical_terminal_theme(raw, custom_themes) {
+                    Some(name) => Value::String(name),
+                    None => {
+                        return Err(format!(
+                            "unknown terminal theme {raw:?} for {}; expected {} \
+                             (Settings ▸ Appearance ▸ Themes lists them)",
+                            self.name(),
+                            self.allowed_values()
+                        ))
+                    }
+                }
+            }
         };
         Ok(value)
     }
@@ -276,6 +316,15 @@ impl SettingKey {
                     .unwrap_or("system");
                 Value::String(theme.into())
             }
+            // The app falls back to Unpeel's default palette for anything it
+            // cannot resolve; report the same.
+            Self::TerminalThemeDark | Self::TerminalThemeLight => {
+                let stored = state.get(self.name()).and_then(Value::as_str).unwrap_or("");
+                Value::String(
+                    canonical_terminal_theme(stored, &custom_theme_names())
+                        .unwrap_or_else(|| DEFAULT_TERMINAL_THEME.into()),
+                )
+            }
         }
     }
 
@@ -343,9 +392,63 @@ impl SettingKey {
             Self::Theme => {
                 state.insert("theme".into(), value);
             }
+            Self::TerminalThemeDark | Self::TerminalThemeLight => {
+                state.insert(self.name().into(), value);
+            }
         }
         Ok(())
     }
+}
+
+/// Stored for "Unpeel's own palette".
+const DEFAULT_TERMINAL_THEME: &str = "default";
+
+/// The built-in catalog, one name per line: exactly the names of the
+/// GhosttyTheme module the Mac app links (`clients/native/vendor/
+/// libghostty-spm/Sources/GhosttyTheme`); a test keeps the two in step.
+const TERMINAL_THEME_NAMES: &str = include_str!("terminal_theme_names.txt");
+
+/// `default`, a catalog name, or a custom theme file name, matched without
+/// regard to case and returned in its canonical spelling. Custom files win
+/// over a catalog theme of the same name, as they do in the app.
+fn canonical_terminal_theme(raw: &str, custom_themes: &[String]) -> Option<String> {
+    let wanted = raw.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    if wanted.eq_ignore_ascii_case(DEFAULT_TERMINAL_THEME) {
+        return Some(DEFAULT_TERMINAL_THEME.into());
+    }
+    custom_themes
+        .iter()
+        .map(String::as_str)
+        .chain(TERMINAL_THEME_NAMES.lines())
+        .find(|name| name.eq_ignore_ascii_case(wanted))
+        .map(str::to_string)
+}
+
+/// Ghostty-format theme files in the machine home's `themes/` folder; the
+/// file name is the theme name.
+fn custom_theme_names() -> Vec<String> {
+    custom_theme_names_in(&unpeel_core::app_paths::machine_home().join("themes"))
+}
+
+fn custom_theme_names_in(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().map(|kind| kind.is_file()).unwrap_or(false))
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+fn machine_state_path() -> std::path::PathBuf {
+    unpeel_core::app_paths::machine_home().join("app-state.json")
 }
 
 fn read_experiment(state: &Map<String, Value>, key: &str, fallback: bool) -> bool {
@@ -390,10 +493,12 @@ pub fn run(args: &[String], json: bool) -> Result<(), String> {
             let state = state
                 .as_object()
                 .ok_or_else(|| "app-state.json is not an object".to_string())?;
+            let machine = load_machine_state()?;
+            let source = |key: SettingKey| if key.is_machine_wide() { &machine } else { state };
             if json {
                 let values: Map<String, Value> = SettingKey::ALL
                     .iter()
-                    .map(|key| (key.name().into(), key.read(state)))
+                    .map(|key| (key.name().into(), key.read(source(*key))))
                     .collect();
                 println!(
                     "{}",
@@ -401,10 +506,17 @@ pub fn run(args: &[String], json: bool) -> Result<(), String> {
                 );
             } else {
                 for key in SettingKey::ALL {
-                    println!("{:<42} {}", key.name(), display_value(&key.read(state)));
+                    println!(
+                        "{:<42} {}",
+                        key.name(),
+                        display_value(&key.read(source(key)))
+                    );
                 }
             }
             Ok(())
+        }
+        SettingsCommand::Get(key) if key.is_machine_wide() => {
+            print_value(key, key.read(&load_machine_state()?), json)
         }
         SettingsCommand::Get(key) => {
             let state = unpeel_core::app_state::load()?;
@@ -413,12 +525,31 @@ pub fn run(args: &[String], json: bool) -> Result<(), String> {
                 .ok_or_else(|| "app-state.json is not an object".to_string())?;
             print_value(key, key.read(state), json)
         }
+        SettingsCommand::Set { key, value } if key.is_machine_wide() => {
+            let effective = value.clone();
+            // The machine home's file, locked like every app-state edit; a
+            // running app watches it and applies the change live. `edit_at`
+            // never announces (tests use it), so announce here.
+            unpeel_core::app_state::edit_at(&machine_state_path(), |state| {
+                key.write(state, value)
+            })?;
+            unpeel_core::state_bus::announce(unpeel_core::state_bus::Change::AppState, None);
+            print_value(key, effective, json)
+        }
         SettingsCommand::Set { key, value } => {
             let effective = value.clone();
             unpeel_core::app_state::edit(|state| key.write(state, value))?;
             print_value(key, effective, json)
         }
     }
+}
+
+fn load_machine_state() -> Result<Map<String, Value>, String> {
+    let state = unpeel_core::app_state::load_for_edit_at(&machine_state_path())?;
+    state
+        .as_object()
+        .cloned()
+        .ok_or_else(|| "app-state.json is not an object".to_string())
 }
 
 fn set_opener(args: &[String], json_output: bool) -> Result<(), String> {
@@ -570,6 +701,102 @@ mod tests {
         assert_eq!(SettingKey::AgentsFullPermissions.read(&state), false);
         assert!(parse_command(&["set".into(), "agents_full_permissions".into(), "on".into()])
             .is_err());
+    }
+
+    #[test]
+    fn terminal_themes_canonicalize_round_trip_and_fall_back_to_default() {
+        let custom = vec!["My Theme".to_string()];
+        for (raw, expected) in [
+            ("default", "default"),
+            ("DEFAULT", "default"),
+            ("catppuccin mocha", "Catppuccin Mocha"),
+            ("  Rose Pine Dawn ", "Rose Pine Dawn"),
+            ("my theme", "My Theme"),
+        ] {
+            assert_eq!(
+                SettingKey::TerminalThemeDark
+                    .parse_value_with_custom(raw, &custom)
+                    .unwrap(),
+                Value::String(expected.into()),
+                "{raw}"
+            );
+        }
+        assert!(SettingKey::TerminalThemeLight
+            .parse_value_with_custom("Not A Theme", &custom)
+            .unwrap_err()
+            .contains("unknown terminal theme"));
+
+        let mut state = Map::new();
+        assert_eq!(SettingKey::TerminalThemeDark.read(&state), "default");
+        SettingKey::TerminalThemeDark
+            .write(&mut state, Value::String("Nord".into()))
+            .unwrap();
+        SettingKey::TerminalThemeLight
+            .write(&mut state, Value::String("GitHub Light Default".into()))
+            .unwrap();
+        assert_eq!(SettingKey::TerminalThemeDark.read(&state), "Nord");
+        assert_eq!(SettingKey::TerminalThemeLight.read(&state), "GitHub Light Default");
+        // A name the catalog no longer has (or a hand edit) reads as default,
+        // which is what the app renders.
+        state.insert("terminal_theme_dark".into(), Value::String("Gone".into()));
+        state.insert("terminal_theme_light".into(), Value::Bool(true));
+        assert_eq!(SettingKey::TerminalThemeDark.read(&state), "default");
+        assert_eq!(SettingKey::TerminalThemeLight.read(&state), "default");
+        assert!(SettingKey::TerminalThemeDark.is_machine_wide());
+        assert!(!SettingKey::Theme.is_machine_wide());
+    }
+
+    #[test]
+    fn terminal_theme_machine_edit_writes_only_the_given_file() {
+        let dir = std::env::temp_dir().join(format!("unpeel-themes-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("themes")).unwrap();
+        std::fs::write(dir.join("themes/Paper"), "background = #ffffff\n").unwrap();
+        std::fs::write(dir.join("themes/.hidden"), "").unwrap();
+        assert_eq!(custom_theme_names_in(&dir.join("themes")), vec!["Paper".to_string()]);
+        let path = dir.join("app-state.json");
+        std::fs::write(&path, r#"{"projects":[],"kept":1}"#).unwrap();
+        let value = SettingKey::TerminalThemeLight
+            .parse_value_with_custom("paper", &custom_theme_names_in(&dir.join("themes")))
+            .unwrap();
+        unpeel_core::app_state::edit_at(&path, |state| {
+            SettingKey::TerminalThemeLight.write(state, value)
+        })
+        .unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["terminal_theme_light"], "Paper");
+        assert_eq!(saved["kept"], 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The CLI's name list must be the catalog the Mac app links.
+    #[test]
+    fn terminal_theme_names_match_the_linked_catalog() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../clients/native/vendor/libghostty-spm/Sources/GhosttyTheme/Themes");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("Themes_"))
+            })
+            .collect();
+        files.sort();
+        let mut catalog = Vec::new();
+        for file in files {
+            for line in std::fs::read_to_string(file).unwrap().lines() {
+                if let Some(rest) = line.strip_prefix("        name: \"") {
+                    catalog.push(rest.trim_end_matches(',').trim_end_matches('"').to_string());
+                }
+            }
+        }
+        let mut listed: Vec<String> = TERMINAL_THEME_NAMES.lines().map(str::to_string).collect();
+        assert_eq!(listed.len(), 485);
+        listed.sort();
+        catalog.sort();
+        assert_eq!(listed, catalog);
     }
 
     #[test]

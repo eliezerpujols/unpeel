@@ -44,6 +44,14 @@ It deliberately exposes an allowlist, not arbitrary JSON paths:
 | `mcp_default_access` | string | `read`, `send`, `manage` (the role of every session without its own Agent access; stored as `{ role, reach }`) | `read` |
 | `agents_full_permissions` | bool | `true`, `false` ([launch agents with full permissions](sessions-mcp.md#launch-agents-with-full-permissions)) | `false` |
 | `theme` | string | `system`, `light`, `dark` | `system` |
+| `terminal_theme_dark` | string, machine-wide | `default` or a theme name (built-in catalog or `~/.unpeel/themes/` file, case-insensitive; stored canonical) | `default` (also for unknown names) |
+| `terminal_theme_light` | string, machine-wide | same as `terminal_theme_dark` | `default` |
+
+The two `terminal_theme_*` keys are app-wide, not per workspace: they live in
+the **machine** home's `app-state.json` (the real `~/.unpeel` when this
+workspace is registered there), are written under its `<file>.lock` and
+announced on the state bus, and every running Unpeel instance applies them
+live ([terminal themes](clients/terminal.md#terminal-color-themes)).
 
 Browser access reads use `BrowserAccess::from_state_str` semantics and fail
 closed on malformed/non-string state. A nested experimental edit creates the
