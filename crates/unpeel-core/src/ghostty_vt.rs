@@ -104,6 +104,9 @@ impl Default for GhosttyStyleColor {
 }
 
 pub const GHOSTTY_STYLE_FLAG_BOLD: u16 = 1 << 0;
+/// SGR 2 (dim). Ghostty's packed style flags: bold, italic, faint, blink,
+/// inverse, … (pinned by a terminal_viewport test).
+pub const GHOSTTY_STYLE_FLAG_FAINT: u16 = 1 << 2;
 pub const GHOSTTY_STYLE_FLAG_INVERSE: u16 = 1 << 4;
 
 // GhosttyFormatterOption. Values are copied by ghostty_formatter_set.

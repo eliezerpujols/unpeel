@@ -55,6 +55,10 @@ pub struct TerminalViewportStyleRun {
     pub bg: Option<String>,
     pub bold: bool,
     pub inverse: bool,
+    /// SGR 2 (dim). Additive: omitted while false, so older readers and
+    /// snapshots are unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub faint: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +246,7 @@ struct CellStyle {
     bg: Option<String>,
     bold: bool,
     inverse: bool,
+    faint: bool,
 }
 
 /// Owned libghostty-vt terminal handle for one virtual terminal. Not
@@ -766,6 +771,7 @@ fn read_cell(
                     bg: style_color_string(&style.bg_color),
                     bold: style.flags & vt::GHOSTTY_STYLE_FLAG_BOLD != 0,
                     inverse: style.flags & vt::GHOSTTY_STYLE_FLAG_INVERSE != 0,
+                    faint: style.flags & vt::GHOSTTY_STYLE_FLAG_FAINT != 0,
                 };
             }
         }
@@ -880,7 +886,41 @@ fn viewport_style_run(start: usize, len: usize, style: &CellStyle) -> TerminalVi
         bg: style.bg.clone(),
         bold: style.bold,
         inverse: style.inverse,
+        faint: style.faint,
     }
+}
+
+/// See `TerminalViewportState::composer_has_draft`. Rows above the bottom
+/// window are conversation (Codex echoes sent messages with the same
+/// marker), so only the last marker row near the bottom counts.
+pub(crate) fn composer_draft_in_rows(
+    rows: &[TerminalViewportRow],
+    prompt_marker: &str,
+) -> Option<bool> {
+    const BOTTOM_WINDOW_ROWS: usize = 15;
+    let row = rows
+        .iter()
+        .rev()
+        .filter(|row| !row.text.trim().is_empty())
+        .take(BOTTOM_WINDOW_ROWS)
+        .find(|row| row.text.trim_start().starts_with(prompt_marker))?;
+    let chars: Vec<char> = row.text.chars().collect();
+    let leading = chars.iter().take_while(|c| c.is_whitespace()).count();
+    let after_marker = leading + prompt_marker.chars().count();
+    let faint_at = |cell: usize| {
+        row.styles.iter().any(|run| {
+            run.faint
+                && cell >= usize::from(run.start)
+                && cell < usize::from(run.start) + usize::from(run.len)
+        })
+    };
+    Some(
+        chars
+            .iter()
+            .enumerate()
+            .skip(after_marker)
+            .any(|(cell, c)| !c.is_whitespace() && !faint_at(cell)),
+    )
 }
 
 /// Render a snapshot window from a terminal. Scrolls the terminal viewport to
@@ -1375,6 +1415,17 @@ impl TerminalViewportState {
             out.push('\n');
         }
         out
+    }
+
+    /// Whether an agent's input composer holds unsent text: the last of the
+    /// bottom rows whose first non-blank characters are `prompt_marker`
+    /// (Codex: `›`) carries non-faint, non-blank text after the marker.
+    /// Placeholders are drawn faint (SGR 2), typed text is not. `None` when
+    /// no composer row is on screen.
+    pub fn composer_has_draft(&mut self, prompt_marker: &str) -> Option<bool> {
+        self.term.scroll_bottom();
+        let rows = self.term.viewport_rows(true);
+        composer_draft_in_rows(&rows, prompt_marker)
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
@@ -2373,6 +2424,26 @@ mod tests {
         state.feed(b"\x1b[?25h\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1049l");
         assert!(state.terminal_mode_state().is_default());
         assert!(state.terminal_mode_state().restore_sequence().is_empty());
+    }
+
+    #[test]
+    fn composer_draft_tells_a_typed_draft_from_a_faint_placeholder() {
+        // Codex 0.174's exact composer bytes (placeholder, then typed).
+        let mut viewport = TerminalViewportState::new(100, 30);
+        viewport.feed(b"\x1b[2J\x1b[3;1H\xe2\x80\xba sent earlier\r\n");
+        viewport.feed(
+            b"\x1b[28;1H\x1b[1m\xe2\x80\xba\x1b[22m \x1b[2mAsk Codex to do anything\x1b[22m ",
+        );
+        assert_eq!(viewport.composer_has_draft("\u{203a}"), Some(false));
+        viewport.feed(b"\x1b[28;3H\x1b[0m\x1b[K\x1b[39;48;2;53;54;64mhello draft");
+        assert_eq!(viewport.composer_has_draft("\u{203a}"), Some(true));
+        // Cleared again: the placeholder is back.
+        viewport.feed(b"\x1b[28;3H\x1b[0m\x1b[K\x1b[2mAsk Codex to do anything\x1b[22m");
+        assert_eq!(viewport.composer_has_draft("\u{203a}"), Some(false));
+        // No composer on screen.
+        let mut blank = TerminalViewportState::new(40, 5);
+        blank.feed(b"$ ls\r\n");
+        assert_eq!(blank.composer_has_draft("\u{203a}"), None);
     }
 
     #[test]
