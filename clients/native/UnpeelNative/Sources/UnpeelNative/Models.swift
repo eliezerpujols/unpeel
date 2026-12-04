@@ -1102,9 +1102,14 @@ struct HostedSessionManifest: Decodable {
     /// Working directory the PTY was launched in. Older manifests predate
     /// the read (the host has always written it); nil ⇒ project-path fallback.
     let cwd: String?
+    /// What a program here was told its colors were the last time it asked
+    /// for the background (`OSC 11`). Nil until a program asks, and on
+    /// manifests from older Hosts.
+    let terminalColorsSeen: TerminalColorsSeen?
 
     enum CodingKeys: String, CodingKey {
         case session, state, pid, cwd
+        case terminalColorsSeen = "terminal_colors_seen"
         case updatedAt = "updated_at"
         case pidStartedAt = "pid_started_at"
         case hostBuildID = "host_build_id"
@@ -1183,6 +1188,9 @@ struct HostedSessionManifest: Decodable {
             [String].self, forKey: .detectedLocalURLs
         ) ?? []
         cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
+        terminalColorsSeen = try? container.decode(
+            TerminalColorsSeen.self, forKey: .terminalColorsSeen
+        )
     }
 }
 

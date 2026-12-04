@@ -124,6 +124,12 @@ pub struct RuntimeDisplay {
     /// inset; full-bleed runtimes can remain at zero.
     #[serde(default)]
     pub window_padding_x: u8,
+    /// False for a runtime that reads the terminal colors (`OSC 10/11`) only
+    /// at startup (Codex): the Mac app offers its running Sessions a restart
+    /// after a light↔dark switch or a theme change. True (the default) when
+    /// it re-queries on its own (mode 2031 reports, focus-in).
+    #[serde(default = "default_true")]
+    pub follows_live_color_scheme: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1608,6 +1614,31 @@ attention_reliable = true
         assert!(descriptor.display.icon_asset.is_none());
         assert_eq!(descriptor.display.kind, RuntimeKind::Agent);
         assert_eq!(descriptor.display.window_padding_x, 0);
+        assert!(descriptor.display.follows_live_color_scheme);
+    }
+
+    #[test]
+    fn display_follows_live_color_scheme_is_declared_false_for_codex_only() {
+        let raw = descriptor("alpha", "com.example.alpha").replace(
+            "icon = \"agent\"",
+            "icon = \"agent\"\nfollows_live_color_scheme = false",
+        );
+        let parsed = parse_runtime_descriptor("alpha", "/alpha/runtime.toml", &raw).unwrap();
+        assert!(!parsed.descriptor.display.follows_live_color_scheme);
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtimes");
+        let mut static_slugs = Vec::new();
+        for entry in std::fs::read_dir(&root).unwrap().flatten() {
+            let path = entry.path().join("runtime.toml");
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let slug = entry.file_name().to_string_lossy().to_string();
+            let parsed =
+                parse_runtime_descriptor(&slug, path.clone(), &text).unwrap();
+            if !parsed.descriptor.display.follows_live_color_scheme {
+                static_slugs.push(slug);
+            }
+        }
+        assert_eq!(static_slugs, vec!["codex".to_string()]);
     }
 
     #[test]

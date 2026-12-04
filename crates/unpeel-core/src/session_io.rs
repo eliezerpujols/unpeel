@@ -224,6 +224,9 @@ pub(crate) struct SessionIo {
     agent_title_settled: bool,
     program_status: ProgramStatusTracker,
     dark_mode: bool,
+    /// What `terminal_colors_seen` on the manifest last said, so a program
+    /// that re-queries (Claude on every focus-in) writes only on a change.
+    colors_seen: Option<crate::terminal_colors::SeenTerminalColors>,
     journal: JournalHandle,
     pending_input: VecDeque<u8>,
     timer_jobs: Option<Vec<HostTimerJob>>,
@@ -238,6 +241,26 @@ pub(crate) struct SessionIo {
     handing_off: bool,
     /// Last PTY output; idle buffers are released a tick after this.
     last_output_at: Instant,
+}
+
+/// `OSC 10/11` reply (BEL-terminated, like the query forms we excise).
+pub(crate) fn osc_color_reply(code: u8, colors: &crate::terminal_colors::AnsweredColors) -> String {
+    format!(
+        "\x1b]{code};{}\x07",
+        crate::terminal_colors::xterm_rgb(colors.osc_color(code))
+    )
+}
+
+/// `OSC 4` reply: the record's palette for 0–15, else the xterm palette.
+pub(crate) fn osc_palette_reply(
+    index: u16,
+    colors: &crate::terminal_colors::AnsweredColors,
+) -> String {
+    let rgb = colors.palette(index).unwrap_or_else(|| xterm_palette_rgb(index));
+    format!(
+        "\x1b]4;{index};{}\x07",
+        crate::terminal_colors::xterm_rgb(rgb)
+    )
 }
 
 /// A Session with no PTY output for this long releases its recent ring,
@@ -282,6 +305,7 @@ impl SessionIo {
             agent_title_settled: false,
             program_status: ProgramStatusTracker::default(),
             dark_mode,
+            colors_seen: None,
             journal,
             pending_input: VecDeque::new(),
             timer_jobs: Some(timer_jobs),
@@ -501,6 +525,33 @@ impl SessionIo {
             .unwrap()
             .has_answering_subscriber();
         let (chunk, host_queries) = self.query_scanner.scan(bytes, intercept_probes);
+        let background_queried = self.query_scanner.take_background_queried();
+        let answers_colors = host_queries.iter().any(|query| {
+            matches!(
+                query,
+                HostAnsweredQuery::OscColor { .. } | HostAnsweredQuery::OscPalette { .. }
+            )
+        });
+        // The Mac app's current colors, read at query time (never cached).
+        let record = (answers_colors || background_queried)
+            .then(crate::terminal_colors::current)
+            .flatten();
+        let colors = crate::terminal_colors::AnsweredColors::resolve(record.as_ref(), self.dark_mode);
+        if background_queried {
+            let seen = if intercept_probes || record.is_some() {
+                // The Host answered, or the surface showed the record's
+                // active variant.
+                Some(crate::terminal_colors::SeenTerminalColors {
+                    appearance: colors.appearance,
+                    background: Some(colors.background_hex()),
+                })
+            } else {
+                None
+            };
+            if let Some(seen) = seen {
+                self.note_colors_seen(seen);
+            }
+        }
         if !host_queries.is_empty() {
             let cursor = shared.viewport.lock().unwrap().cursor_position();
             let mut guard = shared.runtime.lock().unwrap();
@@ -516,26 +567,12 @@ impl SessionIo {
                     HostAnsweredQuery::ProgramStatus => {
                         guard.writer.write_all(crate::program_status::FEATURE_REPLY)
                     }
-                    HostAnsweredQuery::OscColor { code } => {
-                        let rgb = match (code, self.dark_mode) {
-                            (10, true) => "f3f3/f5f5/fbfb",
-                            (10, false) => "1111/1212/1717",
-                            (_, true) => "1a1a/1a1a/1f1f",
-                            (_, false) => "ffff/ffff/ffff",
-                        };
-                        guard
-                            .writer
-                            .write_all(format!("\x1b]{code};rgb:{rgb}\x07").as_bytes())
-                    }
-                    HostAnsweredQuery::OscPalette { index } => {
-                        let (r, g, b) = xterm_palette_rgb(*index);
-                        guard.writer.write_all(
-                            format!(
-                                "\x1b]4;{index};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x07"
-                            )
-                            .as_bytes(),
-                        )
-                    }
+                    HostAnsweredQuery::OscColor { code } => guard
+                        .writer
+                        .write_all(osc_color_reply(*code, &colors).as_bytes()),
+                    HostAnsweredQuery::OscPalette { index } => guard
+                        .writer
+                        .write_all(osc_palette_reply(*index, &colors).as_bytes()),
                 };
             }
             let _ = guard.writer.flush();
@@ -618,6 +655,25 @@ impl SessionIo {
         // still ends on `clear`, a new prompt, or the Session's exit).
         let started_at = process_start_time_ms(pid)?;
         Some(ProcessOwner { pid, started_at })
+    }
+
+    /// Edge-write what a program was told its colors are (see
+    /// `HostedSessionManifest::terminal_colors_seen`). Only a change writes.
+    fn note_colors_seen(&mut self, seen: crate::terminal_colors::SeenTerminalColors) {
+        if self.colors_seen.is_none() {
+            // First query in this core: an adopted Session's manifest may
+            // already say the same.
+            self.colors_seen =
+                load_manifest(&self.shared.session_id).and_then(|m| m.terminal_colors_seen);
+        }
+        if self.colors_seen.as_ref() == Some(&seen) {
+            return;
+        }
+        self.colors_seen = Some(seen.clone());
+        let _ = update_manifest_session(&self.shared.session_id, |manifest| {
+            manifest.terminal_colors_seen = Some(seen);
+        });
+        crate::state_bus::announce(crate::state_bus::Change::SessionMarkers, None);
     }
 
     /// Edge-write the summary into the manifest and announce it. A new

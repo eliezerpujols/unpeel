@@ -411,6 +411,14 @@ pub struct HostedSessionManifest {
     /// everything matches reset defaults; legacy manifests predate the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_modes: Option<crate::terminal_viewport::TerminalModeState>,
+    /// The colors a program here was told the last time it asked for the
+    /// terminal background (`OSC 11`), edge-written by the PTY core. A
+    /// runtime that reads colors only at startup (Codex) keeps them until
+    /// restarted; the Mac app compares them with the current
+    /// `terminal_colors` record to offer a restart. Absent until a program
+    /// asks; legacy manifests predate the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_colors_seen: Option<crate::terminal_colors::SeenTerminalColors>,
     #[serde(default)]
     pub heartbeat_at: u64,
     /// Defaulted like every other field here: a manifest that is missing
@@ -2917,6 +2925,17 @@ fn safe_output_retention_boundary(
 /// would against the live renderer.
 const PRIMARY_DEVICE_ATTRIBUTES_RESPONSE: &[u8] = b"\x1b[?62;22;52c";
 
+/// A launch's appearance: the launching frontend's, else the Mac app's
+/// current one from its `terminal_colors` record, else dark.
+fn launch_appearance_is_dark(
+    launch_dark_mode: Option<bool>,
+    record: impl FnOnce() -> Option<crate::terminal_colors::TerminalColorsRecord>,
+) -> bool {
+    launch_dark_mode
+        .or_else(|| record().map(|record| record.appearance.is_dark()))
+        .unwrap_or(true)
+}
+
 /// Standard xterm 256-color palette entry, for host-side OSC 4 answers while
 /// no surface is attached (probes only — a real surface reports its theme).
 fn xterm_palette_rgb(index: u16) -> (u8, u8, u8) {
@@ -3017,6 +3036,9 @@ struct OutputQueryScanner {
     state: QueryScanState,
     /// Bytes of the in-flight candidate sequence, starting with ESC.
     seq: Vec<u8>,
+    /// Set when the program asked for the background (`OSC 11 ; ?`),
+    /// whoever answers it; the caller takes it to stamp the manifest.
+    background_queried: bool,
 }
 
 impl OutputQueryScanner {
@@ -3024,7 +3046,13 @@ impl OutputQueryScanner {
         Self {
             state: QueryScanState::Ground,
             seq: Vec::new(),
+            background_queried: false,
         }
+    }
+
+    /// Whether an `OSC 11 ; ?` passed since the last call.
+    fn take_background_queried(&mut self) -> bool {
+        std::mem::take(&mut self.background_queried)
     }
 
     /// Scan a chunk. Returns the bytes to pass through and the queries the
@@ -3120,6 +3148,9 @@ impl OutputQueryScanner {
                     // BEL terminates the OSC.
                     0x07 => {
                         self.seq.push(byte);
+                        if Self::osc_color_query(&self.seq) == Some(HostAnsweredQuery::OscColor { code: 11 }) {
+                            self.background_queried = true;
+                        }
                         if let Some(query) = Self::osc_query(&self.seq, intercept_probes) {
                             self.seq.clear();
                             self.state = QueryScanState::Ground;
@@ -3143,6 +3174,9 @@ impl OutputQueryScanner {
                 QueryScanState::OscEscape => {
                     if byte == 0x5c {
                         self.seq.push(byte);
+                        if Self::osc_color_query(&self.seq) == Some(HostAnsweredQuery::OscColor { code: 11 }) {
+                            self.background_queried = true;
+                        }
                         if let Some(query) = Self::osc_query(&self.seq, intercept_probes) {
                             self.seq.clear();
                             self.state = QueryScanState::Ground;
@@ -6194,6 +6228,7 @@ pub(crate) fn start_host(
             screen_activity: None,
             program_status: None,
             terminal_modes: None,
+            terminal_colors_seen: None,
             screen_changed_at: None,
             detected_local_urls: Vec::new(),
             heartbeat_at: current_timestamp_ms(),
@@ -6270,10 +6305,13 @@ pub(crate) fn start_host(
             // harmless there and users keep its inline autocomplete.
             cmd.env("PROCESS_LAUNCHED_BY_Q", "1");
         }
-        match launch.dark_mode {
-            Some(true) | None => cmd.env("COLORFGBG", "15;0"),
-            Some(false) => cmd.env("COLORFGBG", "0;15"),
-        };
+        // The launch's appearance; a headless launch (agent, CLI, phone)
+        // takes the Mac app's current one from its `terminal_colors` record.
+        if launch_appearance_is_dark(launch.dark_mode, crate::terminal_colors::current) {
+            cmd.env("COLORFGBG", "15;0");
+        } else {
+            cmd.env("COLORFGBG", "0;15");
+        }
         // Project folders: the one opt-in exception to plain launches. The
         // exec command may carry the runtime's workspace-dir flags; the
         // manifest keeps `launch.session.command` exactly as stored.
@@ -6525,7 +6563,7 @@ pub(crate) fn start_host(
             pty_fd,
             reader,
             listener,
-            launch.dark_mode.unwrap_or(true),
+            launch_appearance_is_dark(launch.dark_mode, crate::terminal_colors::current),
             journal,
             jobs,
             exit,
@@ -6579,6 +6617,7 @@ mod tests {
         SESSION_INPUT_STREAM_ACK,
     };
     use super::{validate_write_id, RecentWriteIds, WRITE_ID_HISTORY, WRITE_ID_MAX_BYTES};
+    use super::{launch_appearance_is_dark, session_io};
     use crate::runtime_observer::ActiveRuntimeObservation;
     use crate::state::SessionInfo;
     use portable_pty::CommandBuilder;
@@ -6830,6 +6869,99 @@ mod tests {
             value["execution_scope"] = scope.into();
         }
         serde_json::from_value(value).expect("session launch fixture")
+    }
+
+    #[test]
+    fn headless_launch_appearance_follows_the_terminal_colors_record() {
+        use crate::terminal_colors::{Appearance, TerminalColorVariant, TerminalColorsRecord};
+        let record = |appearance| {
+            let variant = TerminalColorVariant {
+                background: "#ffffff".into(),
+                foreground: "#000000".into(),
+                palette: Vec::new(),
+            };
+            Some(TerminalColorsRecord {
+                appearance,
+                light: variant.clone(),
+                dark: variant,
+            })
+        };
+        // A frontend that says wins; the record is not even read.
+        assert!(launch_appearance_is_dark(Some(true), || panic!("read")));
+        assert!(!launch_appearance_is_dark(Some(false), || panic!("read")));
+        // `dark_mode: None` (agent, CLI, phone): the app's current appearance.
+        assert!(!launch_appearance_is_dark(None, || record(Appearance::Light)));
+        assert!(launch_appearance_is_dark(None, || record(Appearance::Dark)));
+        // No record (Linux Host, older app): dark, as before.
+        assert!(launch_appearance_is_dark(None, || None));
+    }
+
+    #[test]
+    fn terminal_colors_seen_is_additive_on_the_manifest() {
+        let mut value = serde_json::to_value(manifest_with_times(1, 1)).unwrap();
+        assert!(value.get("terminal_colors_seen").is_none(), "omitted while absent");
+        value.as_object_mut().unwrap().remove("terminal_colors_seen");
+        let legacy: HostedSessionManifest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(legacy.terminal_colors_seen, None);
+        value["terminal_colors_seen"] =
+            serde_json::json!({ "appearance": "light", "background": "#eff1f5" });
+        let stamped: HostedSessionManifest = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            stamped.terminal_colors_seen,
+            Some(crate::terminal_colors::SeenTerminalColors {
+                appearance: crate::terminal_colors::Appearance::Light,
+                background: Some("#eff1f5".into()),
+            })
+        );
+        let round = serde_json::to_value(&stamped).unwrap();
+        assert_eq!(round["terminal_colors_seen"]["appearance"], "light");
+    }
+
+    #[test]
+    fn osc_replies_use_the_records_active_variant_at_query_time() {
+        use crate::terminal_colors::{AnsweredColors, Appearance, TerminalColorVariant, TerminalColorsRecord};
+        let mut record = TerminalColorsRecord {
+            appearance: Appearance::Light,
+            light: TerminalColorVariant {
+                background: "#eff1f5".into(),
+                foreground: "#4c4f69".into(),
+                palette: vec!["#000000".into(), "#d20f39".into()],
+            },
+            dark: TerminalColorVariant {
+                background: "#1a1b26".into(),
+                foreground: "#c0caf5".into(),
+                palette: vec!["#000000".into(), "#f7768e".into()],
+            },
+        };
+        let colors = AnsweredColors::resolve(Some(&record), true);
+        assert_eq!(session_io::osc_color_reply(11, &colors), "\x1b]11;rgb:efef/f1f1/f5f5\x07");
+        assert_eq!(session_io::osc_color_reply(10, &colors), "\x1b]10;rgb:4c4c/4f4f/6969\x07");
+        assert_eq!(session_io::osc_palette_reply(1, &colors), "\x1b]4;1;rgb:d2d2/0f0f/3939\x07");
+        // Past the record's palette: the xterm palette.
+        assert_eq!(session_io::osc_palette_reply(2, &colors), "\x1b]4;2;rgb:0000/cdcd/0000\x07");
+        record.appearance = Appearance::Dark;
+        let colors = AnsweredColors::resolve(Some(&record), false);
+        assert_eq!(session_io::osc_color_reply(11, &colors), "\x1b]11;rgb:1a1a/1b1b/2626\x07");
+        assert_eq!(session_io::osc_palette_reply(1, &colors), "\x1b]4;1;rgb:f7f7/7676/8e8e\x07");
+        // No record: the launch's appearance, fixed hexes, xterm palette.
+        let colors = AnsweredColors::resolve(None, false);
+        assert_eq!(session_io::osc_color_reply(11, &colors), "\x1b]11;rgb:ffff/ffff/ffff\x07");
+        assert_eq!(session_io::osc_palette_reply(1, &colors), "\x1b]4;1;rgb:cdcd/0000/0000\x07");
+    }
+
+    #[test]
+    fn query_scanner_notes_background_queries_whoever_answers() {
+        let mut scanner = OutputQueryScanner::new();
+        // Surface attached: passes through, but still noted.
+        let (out, _) = scanner.scan(b"\x1b]11;?\x07x", false);
+        assert_eq!(out, b"\x1b]11;?\x07x".to_vec());
+        assert!(scanner.take_background_queried());
+        assert!(!scanner.take_background_queried());
+        // Headless, ST-terminated: answered and noted. OSC 10 alone is not.
+        scanner.scan(b"\x1b]10;?\x07", true);
+        assert!(!scanner.take_background_queried());
+        scanner.scan(b"\x1b]11;?\x1b\\", true);
+        assert!(scanner.take_background_queried());
     }
 
     #[test]
@@ -7401,6 +7533,7 @@ exit "${UNPEEL_FAKE_PROVIDER_STATUS:-0}"
             screen_activity: None,
             program_status: None,
             terminal_modes: None,
+            terminal_colors_seen: None,
             screen_changed_at: None,
             detected_local_urls: Vec::new(),
             heartbeat_at,
@@ -7524,6 +7657,7 @@ exit "${UNPEEL_FAKE_PROVIDER_STATUS:-0}"
             screen_activity: None,
             program_status: None,
             terminal_modes: None,
+            terminal_colors_seen: None,
             screen_changed_at: None,
             detected_local_urls: Vec::new(),
             heartbeat_at: 1,

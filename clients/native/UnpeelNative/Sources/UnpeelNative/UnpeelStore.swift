@@ -53,11 +53,15 @@ struct SessionRestartRecommendation: Equatable {
     enum Action: Equatable {
         case resumeAgent
         case reloadTerminal
+        /// Restart the live Session with its conversation resumed
+        /// (`reloadSession`: the Host's restart-with-resume).
+        case restartAgent
 
         var label: String {
             switch self {
             case .resumeAgent: return "Resume Agent"
             case .reloadTerminal: return "Reload Terminal"
+            case .restartAgent: return "Restart"
             }
         }
     }
@@ -1957,6 +1961,20 @@ final class UnpeelStore: ObservableObject {
                 MainActor.assumeIsolated { self?.objectWillChange.send() }
             }
         )
+
+        // THEMES-3: the terminal colors moved (theme, appearance, tint):
+        // re-derive restart recommendations for runtimes that keep their
+        // startup colors (Codex).
+        appActivationObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: .unpeelTerminalColorsPublished, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleRescan() }
+            }
+        )
+        TerminalColorsPublisher.shared.appearanceIsDark = { [weak self] in
+            MainActor.assumeIsolated { self?.ownAppDarkMode() ?? TerminalColorsPublisher.systemIsDark() }
+        }
 
         // Menu tracking gates rescans (see menuTrackingDepth). Depth-counted:
         // AppKit can post begin/end per menu in a tracking session, and the
@@ -4672,6 +4690,18 @@ final class UnpeelStore: ObservableObject {
     private func applyAppAppearance() {
         NSApp.appearance = scopeThemePreference().nsAppearance
         writeAppAppearanceFile()
+        TerminalColorsPublisher.shared.schedulePublish()
+    }
+
+    /// This workspace instance's own light/dark (its saved mode, else
+    /// macOS), independent of the scope it is showing: the appearance its
+    /// own Host's Sessions are answered with.
+    private func ownAppDarkMode() -> Bool {
+        switch themePreference {
+        case .dark: return true
+        case .light: return false
+        case .system: return TerminalColorsPublisher.systemIsDark()
+        }
     }
 
     private func currentAppDarkMode() -> Bool {
@@ -6653,7 +6683,9 @@ final class UnpeelStore: ObservableObject {
                 hasActiveApp: live && manifest.activeApp != nil
             )
             if live,
-               let recommendation = Self.restartRecommendation(for: manifest),
+               let recommendation = Self.restartRecommendation(
+                   for: manifest, colors: TerminalColorsPublisher.shared.current
+               ),
                dismissedRestartRecommendations[info.id] != recommendation.token {
                 nextRestartRecommendations[info.id] = recommendation
             }
@@ -9163,7 +9195,8 @@ final class UnpeelStore: ObservableObject {
     /// the returned shell. Only a known Host below the essential maintenance
     /// compatibility floor requires a terminal reload.
     static func restartRecommendation(
-        for manifest: HostedSessionManifest
+        for manifest: HostedSessionManifest,
+        colors: TerminalColorsRecord? = nil
     ) -> SessionRestartRecommendation? {
         if let version = manifest.hostProtocolVersion,
            version < requiredSessionHostProtocolVersion,
@@ -9175,7 +9208,33 @@ final class UnpeelStore: ObservableObject {
                 action: .reloadTerminal
             )
         }
-        return nil
+        return colorRestartRecommendation(for: manifest, colors: colors)
+    }
+
+    /// THEMES-3: a runtime that reads the terminal colors only at startup
+    /// (`followsLiveColorScheme == false`, Codex) keeps them after a
+    /// light↔dark switch or a theme change. Offer a restart (with resume)
+    /// while that runtime is the Session's foreground program and what it
+    /// was told (`terminal_colors_seen`) differs from the current record.
+    /// Never for a program that started after the change; a dismissal holds
+    /// until the colors change again.
+    static func colorRestartRecommendation(
+        for manifest: HostedSessionManifest,
+        colors: TerminalColorsRecord?
+    ) -> SessionRestartRecommendation? {
+        guard let colors,
+              let seen = manifest.terminalColorsSeen,
+              !seen.matches(colors),
+              let runtimeID = manifest.runtime?.currentObservation?.id,
+              let runtime = UnpeelRuntimeCatalog.runtime(id: runtimeID),
+              !runtime.followsLiveColorScheme
+        else { return nil }
+        return SessionRestartRecommendation(
+            token: "colors:\(colors.appearance):\(colors.active.background.lowercased())",
+            message: "\(runtime.label) keeps its old colors until it restarts. "
+                + "Restart resumes the conversation.",
+            action: .restartAgent
+        )
     }
 
     /// Record the provider's own conversation metadata for a session (latest

@@ -135,6 +135,37 @@ no hover preview.
   issue. Claude Code (2.1.x) subscribes to 2031 and re-queries OSC 11 on any
   report or focus-in, so it follows a live change; Codex (0.173) reads
   OSC 10/11 once at startup and keeps those colors until restarted.
+- **Headless color answers (THEMES-3).** While no surface is attached, the
+  Host answers `OSC 10/11/4` itself (`session_io`). Each app instance
+  publishes the colors its panes use as `terminal_colors` in its workspace
+  home's `app-state.json` (`TerminalColorsPublisher`):
+  `{appearance: light|dark, light|dark: {background, foreground,
+  palette[16]}}`. It uses the instance's own mode (else macOS), and the
+  theme, surface tone and workspace tint. It rewrites the record only when
+  a value changes, under `<file>.lock`, and announces on the state bus. The
+  Host reads the record **at query time**: the Session's home first, then
+  the machine home (`crates/unpeel-core/src/terminal_colors.rs`). So a
+  Session that an agent, the CLI or the phone started (`dark_mode: null`)
+  gets the user's real colors and appearance. `COLORFGBG` at launch follows
+  the same record when the launch says nothing. With no record (a Linux
+  Host, an older app) the replies keep the launch's `dark_mode`, Unpeel's
+  fixed hexes and the xterm palette.
+- **Restart for startup-only runtimes.** Whenever a program asks for the
+  background (`OSC 11`), the PTY core edge-writes what it was told as
+  `terminal_colors_seen` on the manifest (additive). That happens whether
+  the Host answered or an attached surface did; in the second case it
+  stamps the record's active variant. A runtime whose descriptor says
+  `display.follows_live_color_scheme = false` (Codex) gets a restart
+  recommendation (`UnpeelStore.colorRestartRecommendation`) when two things
+  hold:
+  - it is the foreground program;
+  - its seen appearance or background differs from the current record.
+
+  The banner says "Codex keeps its old colors until it restarts", and its
+  **Restart** action is `reloadSession` (the Host's restart-with-resume).
+  Nothing restarts automatically. A program that started after the change
+  matches and gets no banner. A dismissal lasts until the colors change
+  again.
 
 ### Terminal links
 

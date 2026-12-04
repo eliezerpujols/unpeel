@@ -1886,6 +1886,8 @@ struct TerminalPaneContainer: View {
                             store.resumeAgent(entry.id)
                         case .reloadTerminal:
                             store.reloadSession(entry.id)
+                        case .restartAgent:
+                            store.reloadSession(entry.id, failure: "Couldn't restart the agent")
                         case nil:
                             break
                         }
