@@ -123,68 +123,23 @@ enum ProjectFolderColor: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The shipped shade under the Default theme; under a color theme, that
+    /// theme's matching ANSI color (ThemedFolderColors). Resolved at draw
+    /// time, so a theme change recolors folders live.
     var nsColor: NSColor {
-        switch self {
-        case .sky:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0x2095C9), dark: NSColor(hex: 0x7DD3FC)
-            )
-        case .blue:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0x4F73E6), dark: NSColor(hex: 0x7EA6FF)
-            )
-        case .violet:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0x7B5BDA), dark: NSColor(hex: 0xB79CFF)
-            )
-        case .rose:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0xD75F8F), dark: NSColor(hex: 0xF79AC0)
-            )
-        case .amber:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0xB87511), dark: NSColor(hex: 0xF8C86A)
-            )
-        case .moss:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0x5F9A3D), dark: NSColor(hex: 0x9DD67A)
-            )
-        case .teal:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0x159B91), dark: NSColor(hex: 0x64DCCB)
-            )
-        case .graphite:
-            return Theme.dynamicNSColor(
-                light: NSColor(hex: 0x687083), dark: NSColor(hex: 0xB8BCC8)
-            )
+        let folder = self
+        return NSColor(name: nil) { appearance in
+            NSColor(hex: folder.resolvedHex(isDark: Theme.isDark(appearance)))
         }
     }
 
     var tint: Color { Color(nsColor: nsColor) }
 
-    /// Stable terminal accent exported to Apps hosted in this project. The
-    /// two values mirror `nsColor`, but stay explicit so the Host contract is
-    /// an exact sRGB `#RRGGBB` value rather than an appearance-dependent
-    /// AppKit color archive.
+    /// Exact sRGB `#RRGGBB` for the appearance (an Apps/Host contract, not
+    /// an AppKit color archive); follows the active color theme like
+    /// `nsColor`.
     func accentHex(isDark: Bool) -> String {
-        switch (self, isDark) {
-        case (.sky, false): return "#2095C9"
-        case (.sky, true): return "#7DD3FC"
-        case (.blue, false): return "#4F73E6"
-        case (.blue, true): return "#7EA6FF"
-        case (.violet, false): return "#7B5BDA"
-        case (.violet, true): return "#B79CFF"
-        case (.rose, false): return "#D75F8F"
-        case (.rose, true): return "#F79AC0"
-        case (.amber, false): return "#B87511"
-        case (.amber, true): return "#F8C86A"
-        case (.moss, false): return "#5F9A3D"
-        case (.moss, true): return "#9DD67A"
-        case (.teal, false): return "#159B91"
-        case (.teal, true): return "#64DCCB"
-        case (.graphite, false): return "#687083"
-        case (.graphite, true): return "#B8BCC8"
-        }
+        TerminalColorTheme.hexString(resolvedHex(isDark: isDark)).uppercased()
     }
 }
 

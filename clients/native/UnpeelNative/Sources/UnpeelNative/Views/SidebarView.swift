@@ -2673,10 +2673,14 @@ struct ProjectRowView: View {
     }
 }
 
-private struct FolderColorMenuRow: View {
+struct FolderColorMenuRow: View {
     let title: String
     let color: ProjectFolderColor?
     let isSelected: Bool
+    /// The swatch is an image, so resolve the exact shade for this scheme
+    /// (and the active color theme) instead of trusting whatever drawing
+    /// appearance is current while the menu is built.
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Label {
@@ -2688,7 +2692,8 @@ private struct FolderColorMenuRow: View {
     }
 
     private var nsColor: NSColor {
-        color?.nsColor ?? NSColor(hex: 0xB8BCC8)
+        guard let color else { return NSColor(hex: 0xB8BCC8) }
+        return NSColor(hex: color.resolvedHex(isDark: colorScheme == .dark))
     }
 }
 
