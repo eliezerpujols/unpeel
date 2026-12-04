@@ -17,6 +17,8 @@ icon_asset = "assets/icon.svg"
 icon_source = "internal:legacy-unpeel-tool-icons"
 icon_license = "vendor-brand-asset"
 window_padding_x = 8
+# Codex reads OSC 10/11 once at startup and never re-queries (no mode 2031).
+follows_live_color_scheme = false
 
 [install]
 official_url = "https://openai.com/codex"

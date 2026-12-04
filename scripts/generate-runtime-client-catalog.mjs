@@ -85,6 +85,16 @@ function swiftWindowPaddingX(display, source) {
   return String(value)
 }
 
+function swiftFollowsLiveColorScheme(display, source) {
+  const value = display.follows_live_color_scheme ?? true
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `${path.relative(repoRoot, source)}: display.follows_live_color_scheme must be true or false`
+    )
+  }
+  return String(value)
+}
+
 async function loadIconSVG(display, source) {
   const relativePath = display.icon_asset
   const iconSource = display.icon_source
@@ -304,6 +314,9 @@ function renderSwift(descriptors) {
     '    public let iconLicense: String?',
     '    /// Horizontal Ghostty window padding in points. Zero is edge-to-edge.',
     '    public let windowPaddingX: Int',
+    '    /// False when the runtime reads the terminal colors (OSC 10/11) only at',
+    '    /// startup: a running Session keeps them until restarted.',
+    '    public let followsLiveColorScheme: Bool',
     '    public let installURL: String?',
     '    public let installCommand: String?',
     '    public let commandAliases: [String]',
@@ -360,6 +373,7 @@ function renderSwift(descriptors) {
       `            iconSource: ${swiftOptionalString(display.icon_source)},`,
       `            iconLicense: ${swiftOptionalString(display.icon_license)},`,
       `            windowPaddingX: ${swiftWindowPaddingX(display, source)},`,
+      `            followsLiveColorScheme: ${swiftFollowsLiveColorScheme(display, source)},`,
       `            installURL: ${swiftOptionalString(install?.official_url)},`,
       `            installCommand: ${swiftOptionalString(install?.command)},`,
       `            commandAliases: ${swiftStringArray(detection.command_aliases)},`,

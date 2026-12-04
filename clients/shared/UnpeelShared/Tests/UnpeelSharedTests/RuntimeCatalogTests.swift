@@ -24,6 +24,7 @@ final class RuntimeCatalogTests: XCTestCase {
             iconSource: nil,
             iconLicense: nil,
             windowPaddingX: 0,
+            followsLiveColorScheme: true,
             installURL: "https://example.com/\(slug)",
             installCommand: "install \(slug)",
             commandAliases: [slug],

@@ -80,6 +80,12 @@ Important fields:
   default 0 = edge-to-edge). Agent runtimes currently use 8 by convention;
   full-bleed TUIs such as Grok and OpenCode omit it. A plain shell (no
   recognized runtime) gets 8 in the Mac app.
+  `display.follows_live_color_scheme` (default `true`) says whether the
+  runtime notices a live terminal color change (it re-queries `OSC 10/11`,
+  for example on a mode 2031 report or focus-in). Set `false` for a runtime
+  that reads the colors only at startup (Codex): after a light↔dark switch
+  or a theme change the Mac app offers its running Sessions a restart that
+  resumes the conversation.
 - `detection`: conservative command/process aliases, package path signatures,
   and optional home-relative executable search paths.
 - `install.command`: the fresh-install recipe. An optional `install.update_command`

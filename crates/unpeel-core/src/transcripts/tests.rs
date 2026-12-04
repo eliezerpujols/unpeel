@@ -100,6 +100,7 @@ fn test_manifest(command: &str) -> HostedSessionManifest {
         screen_activity: None,
         program_status: None,
         terminal_modes: None,
+        terminal_colors_seen: None,
         screen_changed_at: None,
         detected_local_urls: Vec::new(),
         heartbeat_at: 0,
