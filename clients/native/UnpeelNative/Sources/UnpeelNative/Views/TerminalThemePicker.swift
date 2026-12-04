@@ -67,15 +67,6 @@ struct TerminalThemesSection: View {
                 browseAll
             }
             .padding(.vertical, SettingsLayout.rowVerticalPadding)
-            SettingsToggleRow(
-                "Restart Codex to apply theme changes",
-                subtitle: "Codex reads colors only when it starts. "
-                    + "Idle sessions restart and resume the conversation.",
-                isOn: Binding(
-                    get: { model.restartAgentsOnThemeChange },
-                    set: { model.setRestartAgentsOnThemeChange($0) }
-                )
-            )
         } header: {
             SettingsSectionHeader(
                 title: "Themes",

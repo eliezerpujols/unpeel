@@ -264,12 +264,6 @@ pub struct RuntimeScreenRules {
     pub working: Vec<String>,
     #[serde(default)]
     pub idle_prompt: Vec<String>,
-    /// The first non-blank characters of the runtime's input composer row
-    /// (Codex: `›`). When set, the Host edge-writes `composer_draft` on the
-    /// manifest: whether non-faint text (a draft, not the dim placeholder)
-    /// follows the marker. Used regardless of `lifecycle.fallback`.
-    #[serde(default)]
-    pub composer_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

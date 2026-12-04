@@ -419,13 +419,6 @@ pub struct HostedSessionManifest {
     /// asks; legacy manifests predate the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_colors_seen: Option<crate::terminal_colors::SeenTerminalColors>,
-    /// True while the foreground runtime's input composer holds unsent
-    /// text (its `[screen] composer_prompt` row carries non-faint text) or
-    /// no empty composer row is on screen, edge-written by the viewport
-    /// scan. Always false for runtimes that declare no composer row. Clients never restart a Session
-    /// that would lose a draft. Legacy manifests default false.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub composer_draft: bool,
     #[serde(default)]
     pub heartbeat_at: u64,
     /// Defaulted like every other field here: a manifest that is missing
@@ -5936,8 +5929,6 @@ pub(crate) fn build_session_timer_jobs(inputs: SessionJobInputs) -> Vec<HostTime
         let mut last_active = false;
         let mut last_screen_activity: Option<String> = None;
         let mut last_classified_hash: Option<u64> = None;
-        let mut last_draft_hash: Option<u64> = None;
-        let mut last_draft = false;
         let mut last_modes: Option<crate::terminal_viewport::TerminalModeState> = None;
         let mut url_tracker = crate::local_urls::LocalUrlTracker::default();
         let mut screen_tracker = ScreenChangeTracker::default();
@@ -6002,40 +5993,6 @@ pub(crate) fn build_session_timer_jobs(inputs: SessionJobInputs) -> Vec<HostTime
                         last_screen_activity = next.clone();
                         let _ = update_manifest_session(&menu_session_id, |manifest| {
                             manifest.screen_activity = next.clone();
-                        });
-                    }
-                }
-                // Composer draft (THEMES-5): only for a runtime that declares
-                // its composer row, only when the screen text changed, and
-                // only edge-written.
-                if last_draft_hash != Some(screen_hash) {
-                    last_draft_hash = Some(screen_hash);
-                    let draft = load_manifest(&menu_session_id)
-                        .as_ref()
-                        .and_then(active_runtime_id)
-                        .and_then(|slug| {
-                            crate::runtime_catalog::builtin_runtime_catalog()
-                                .by_legacy_slug(slug)?
-                                .screen
-                                .as_ref()?
-                                .composer_prompt
-                                .clone()
-                        })
-                        // No composer row on screen (an overlay, a picker,
-                        // mid-redraw) is not a confirmed empty composer:
-                        // treat it as a draft so nothing restarts on a guess.
-                        .map(|marker| {
-                            viewport_for_menu
-                                .lock()
-                                .unwrap()
-                                .composer_has_draft(&marker)
-                                .unwrap_or(true)
-                        })
-                        .unwrap_or(false);
-                    if draft != last_draft {
-                        last_draft = draft;
-                        let _ = update_manifest_session(&menu_session_id, |manifest| {
-                            manifest.composer_draft = draft;
                         });
                     }
                 }
@@ -6280,7 +6237,6 @@ pub(crate) fn start_host(
             program_status: None,
             terminal_modes: None,
             terminal_colors_seen: None,
-            composer_draft: false,
             screen_changed_at: None,
             detected_local_urls: Vec::new(),
             heartbeat_at: current_timestamp_ms(),
@@ -7598,7 +7554,6 @@ exit "${UNPEEL_FAKE_PROVIDER_STATUS:-0}"
             program_status: None,
             terminal_modes: None,
             terminal_colors_seen: None,
-            composer_draft: false,
             screen_changed_at: None,
             detected_local_urls: Vec::new(),
             heartbeat_at,
@@ -7723,7 +7678,6 @@ exit "${UNPEEL_FAKE_PROVIDER_STATUS:-0}"
             program_status: None,
             terminal_modes: None,
             terminal_colors_seen: None,
-            composer_draft: false,
             screen_changed_at: None,
             detected_local_urls: Vec::new(),
             heartbeat_at: 1,

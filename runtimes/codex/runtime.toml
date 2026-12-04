@@ -50,8 +50,6 @@ attention_reliable = true
 [screen]
 working = ["esc to interrupt", "• Working"]
 idle_prompt = ["›"]
-# The composer row; its placeholder is faint (SGR 2), a draft is not.
-composer_prompt = "›"
 
 [integration]
 summary = "Registers native hooks in ~/.codex/hooks.json, the notify reporter and [mcp_servers.unpeel] in ~/.codex/config.toml."

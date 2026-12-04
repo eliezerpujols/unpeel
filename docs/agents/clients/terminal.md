@@ -171,33 +171,11 @@ no hover preview.
   - it is the foreground program;
   - its seen appearance or background differs from the current record.
 
-  A program that started after the change matches and gets nothing.
-- **Automatic restart (THEMES-5).** With Settings ▸ Appearance ▸ Themes ▸
-  "Restart Codex to apply theme changes" on (the default; `unpeel settings
-  restart_agents_on_theme_change`, app-wide in the machine home), the store's
-  rescan feeds each mismatched Session to `AgentColorAutoRestart`. It
-  restarts through the same `reloadSession` (same Session id, `codex resume`)
-  only when all of these hold:
-  - 1.5 s have passed since the last published change, so flipping through
-    the picker restarts once;
-  - the Session is idle: not working, not starting, and not blocked (an
-    approval, or `menu_prompt_active` even with menu badges off);
-  - the manifest's `composer_draft` is false. The Host edge-writes it from
-    the parsed viewport for runtimes that declare `[screen] composer_prompt`
-    (Codex: `›`). Codex draws its placeholder faint (SGR 2) and typed text
-    plain. No composer row on screen counts as a draft, so nothing restarts
-    on a guess.
-
-  It restarts a Session at most once per record (the recommendation token).
-  A reload starts a fresh manifest with no stamp. If the new process still
-  reports old colors after a 20 s settle window, the app logs it and shows
-  the banner instead of restarting again. The restart sends no notification:
-  a resume runs no turn.
-- **The banner.** It covers the toggle off and a restart that did not
-  take. Remote Host scope never auto-restarts and, as before, shows no
-  color banner: the rescan only sees this Mac's Sessions. It says "Codex keeps its old colors until it
-  restarts", and its **Restart** action is the same `reloadSession`. A
-  dismissal lasts until the colors change again.
+  The banner says "Codex keeps its old colors until it restarts", and its
+  **Restart** action is `reloadSession` (the Host's restart-with-resume).
+  Nothing restarts automatically. A program that started after the change
+  matches and gets no banner. A dismissal lasts until the colors change
+  again.
 
 ### Terminal links
 

@@ -800,9 +800,6 @@ final class UnpeelStore: ObservableObject {
     /// Live sessions that should be restarted to pick up a required
     /// `unpeel-host` protocol. Populated from manifest host_protocol_version
     /// during rescans; native dismissals hide individual recommendations.
-    /// THEMES-5: restart-on-color-change state (debounce, one restart per
-    /// record change).
-    private var colorAutoRestart = AgentColorAutoRestart()
     @Published private(set) var restartRecommendations: [String: SessionRestartRecommendation] =
         [:]
 
@@ -1972,10 +1969,7 @@ final class UnpeelStore: ObservableObject {
             NotificationCenter.default.addObserver(
                 forName: .unpeelTerminalColorsPublished, object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.colorAutoRestart.noteColorsChanged(at: Date())
-                    self?.scheduleRescan()
-                }
+                MainActor.assumeIsolated { self?.scheduleRescan() }
             }
         )
 
@@ -6586,9 +6580,6 @@ final class UnpeelStore: ObservableObject {
         let loadedDismissedRestartRecommendations = loadRestartRecommendationDismissals()
         let dismissedRestartRecommendations = loadedDismissedRestartRecommendations
         var nextRestartRecommendations: [String: SessionRestartRecommendation] = [:]
-        var colorMismatchedSessionIDs = Set<String>()
-        var liveSessionIDsForColors = Set<String>()
-        var colorRestartSessionIDs: [String] = []
         var nextDetectedLocalURLs: [String: [String]] = [:]
         var entries: [SessionEntry] = []
         var seen = Set<String>()
@@ -6677,19 +6668,12 @@ final class UnpeelStore: ObservableObject {
                 activeRuntimeID: activeRuntimeID,
                 hasActiveApp: live && manifest.activeApp != nil
             )
-            // A colors mismatch (THEMES-5) is decided once the Session's
-            // status is known below: restart it, wait, or offer the banner.
-            var colorMismatch: SessionRestartRecommendation?
-            if live { liveSessionIDsForColors.insert(info.id) }
             if live,
                let recommendation = Self.restartRecommendation(
                    for: manifest, colors: TerminalColorsPublisher.shared.current
-               ) {
-                if recommendation.action == .restartAgent {
-                    colorMismatch = recommendation
-                } else if dismissedRestartRecommendations[info.id] != recommendation.token {
-                    nextRestartRecommendations[info.id] = recommendation
-                }
+               ),
+               dismissedRestartRecommendations[info.id] != recommendation.token {
+                nextRestartRecommendations[info.id] = recommendation
             }
 
             var status: SessionStatus = live ? .idle : .exited
@@ -6819,34 +6803,6 @@ final class UnpeelStore: ObservableObject {
                    !menuAttentionDismissals.contains(info.id),
                    status == .busy || status == .idle {
                     status = .attention
-                }
-
-                if let recommendation = colorMismatch {
-                    colorMismatchedSessionIDs.insert(info.id)
-                    let decision = colorAutoRestart.decide(
-                        .init(
-                            sessionID: info.id,
-                            token: recommendation.token,
-                            // An open approval or select menu blocks even
-                            // when menu attention badges are turned off.
-                            status: manifest.menuPromptActive ? .attention : status,
-                            composerDraft: manifest.composerDraft,
-                            canRestart: selectedHostScope == .local
-                                && sessionAllowsRelaunch(info.id)
-                        ),
-                        enabled: TerminalThemeModel.shared.restartAgentsOnThemeChange,
-                        now: Date()
-                    )
-                    switch decision {
-                    case .restart:
-                        colorRestartSessionIDs.append(info.id)
-                    case .banner:
-                        if dismissedRestartRecommendations[info.id] != recommendation.token {
-                            nextRestartRecommendations[info.id] = recommendation
-                        }
-                    case .wait:
-                        break
-                    }
                 }
 
                 // Live-probed loopback URLs the host published for this
@@ -7034,9 +6990,6 @@ final class UnpeelStore: ObservableObject {
         if nextRestartRecommendations != restartRecommendations {
             restartRecommendations = nextRestartRecommendations
         }
-        applyColorAutoRestarts(
-            colorRestartSessionIDs, mismatched: colorMismatchedSessionIDs, live: liveSessionIDsForColors
-        )
         if nextDetectedLocalURLs != detectedLocalURLs {
             detectedLocalURLs = nextDetectedLocalURLs
         }
@@ -9212,38 +9165,6 @@ final class UnpeelStore: ObservableObject {
                 .content.sessionID == sessionID
         }
         return group.sessionIDs.contains(sessionID)
-    }
-
-    /// THEMES-5: act on this scan's auto-restart decisions. The restart is
-    /// the banner's own restart-with-resume (same Session id, conversation
-    /// resumed); it never notifies. While the debounce or a restart's
-    /// settle window runs, a rescan is booked for when it ends.
-    private func applyColorAutoRestarts(
-        _ restarts: [String], mismatched: Set<String>, live: Set<String>
-    ) {
-        // A Session mid-reload can read as exited for a scan: keep it.
-        colorAutoRestart.retain(live: live.union(restartingSessionIDs))
-        if !restarts.isEmpty {
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    for sessionID in restarts {
-                        self?.reloadSession(sessionID, failure: "Couldn't restart the agent")
-                    }
-                }
-            }
-        }
-        // A restart's fresh manifest has no stamp yet: keep checking through
-        // its settle window, so a restart that did not take shows the banner.
-        guard !mismatched.isEmpty || !restarts.isEmpty else { return }
-        let now = Date()
-        let wake = colorAutoRestart.debounceDeadline(now: now)
-            .map { $0.timeIntervalSince(now) + 0.05 }
-            ?? (restarts.isEmpty ? nil : AgentColorAutoRestart.settleGrace + 0.5)
-        if let wake {
-            DispatchQueue.main.asyncAfter(deadline: .now() + wake) { [weak self] in
-                MainActor.assumeIsolated { self?.scheduleRescan() }
-            }
-        }
     }
 
     func dismissRestartRecommendation(for sessionID: String) {
