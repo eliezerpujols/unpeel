@@ -115,6 +115,19 @@ no hover preview.
   WCAG AA, 4.5:1, against both frame and surface) and `Theme.themeAccent`
   (first saturated, ≥ 3:1 palette blue/cursor). The terminal stays flush
   with its surface; `Theme.accent` stays the semantic green.
+- **Project folder colors (THEMES-2).** A folder color keeps its identity
+  and takes its shade from the active theme (`ThemedFolderColors.swift`):
+  rose→1, moss→2, amber→3, blue→4, violet→5, teal→6, sky→12/14, graphite→8/7,
+  then the bright slot. A slot counts only if its OKLab hue is near the
+  folder's own (violet and blue allow more, since ANSI magenta is often pink
+  and some blues lean teal). Each shade is lifted to 3:1 on the themed
+  frame and surface, and stays ≥ 0.06 OKLab ΔE from the others: a clash
+  first nudges the theme's slot lighter or darker, then uses the shipped
+  shade, then searches for the farthest readable color. The Default theme
+  keeps the shipped hexes. `ProjectFolderColor.nsColor` and `accentHex`
+  resolve at draw time, so the sidebar icon, drag card, menu swatches and
+  remote scope follow a theme change live. The iPhone app and the browser
+  overlay keep the shipped shades: they do not know the Mac's theme.
 - **What TUIs see.** Ghostty answers OSC 10/11 with the live theme
   immediately after a change. DEC mode 2031 is supported (`DECRQM` → 2),
   but the current libghostty core answers `CSI ?996n` and sends 2031 reports

@@ -16841,6 +16841,13 @@ extension UnpeelStore {
         invalidateSidebarLists()
     }
 
+    /// Tests and offscreen previews only: local folder colors without
+    /// writing this instance's UserDefaults.
+    func setProjectFolderColorsForTesting(_ colors: [String: ProjectFolderColor]) {
+        projectFolderColorIDs = colors.mapValues(\.rawValue)
+        invalidateSidebarLists()
+    }
+
     /// Tests and offscreen previews only: show the held-⌘ shortcut hints.
     func setCommandHintsVisibleForTesting(_ visible: Bool) {
         commandHintsVisible = visible
