@@ -1828,9 +1828,11 @@ struct TerminalPaneStyle {
     /// Settings ▸ Appearance ▸ Terminal font ▸ Line height, as Ghostty's
     /// `adjust-cell-height` percentage (0 = the face's own metrics).
     var lineHeightPercent: Int = Int(TerminalFontModel.defaultLineHeight)
-    /// Runtime descriptors opt into horizontal padding. The neutral terminal
-    /// style is edge-to-edge so full-bleed TUIs can own their whole canvas.
+    /// Runtime descriptors set horizontal padding; a descriptor that omits
+    /// it (OpenCode/Grok) stays edge-to-edge so the TUI owns its canvas.
     var windowPaddingX: Int = 0
+    /// Horizontal inset for a shell (no recognized agent runtime).
+    static let shellWindowPaddingX = 8
     var windowPaddingY: Int = 0
     /// Ghostty `window-padding-balance`. Keep this FALSE (ghostty's own
     /// default): balanced padding re-splits the leftover pixels (view size
@@ -1873,7 +1875,10 @@ struct TerminalPaneStyle {
         var style = TerminalPaneStyle()
         let runtime = UnpeelRuntimeCatalog.runtime(id: runtimeID)
             ?? command.flatMap { UnpeelRuntimeCatalog.runtime(command: $0) }
-        style.windowPaddingX = runtime?.windowPaddingX ?? 0
+        // Agents take their descriptor's padding (OpenCode/Grok declare 0
+        // to stay full-bleed). A plain shell gets the same 8pt inset so
+        // text never sits flush against the pane edge.
+        style.windowPaddingX = runtime?.windowPaddingX ?? Self.shellWindowPaddingX
         // Provider-themed TUIs (OpenCode/Grok) paint their own canvas and
         // keep Unpeel's frame logic; the color theme never touches them.
         style.appliesColorTheme = !(command.map(TerminalFrameStyle.usesProviderTheme) ?? false)

@@ -78,7 +78,8 @@ Important fields:
   `icon_template = false` only when authored fills must be preserved.
   `display.window_padding_x` is the Ghostty side inset in points (0–48,
   default 0 = edge-to-edge). Agent runtimes currently use 8 by convention;
-  full-bleed TUIs such as Grok and OpenCode omit it.
+  full-bleed TUIs such as Grok and OpenCode omit it. A plain shell (no
+  recognized runtime) gets 8 in the Mac app.
 - `detection`: conservative command/process aliases, package path signatures,
   and optional home-relative executable search paths.
 - `install.command`: the fresh-install recipe. An optional `install.update_command`

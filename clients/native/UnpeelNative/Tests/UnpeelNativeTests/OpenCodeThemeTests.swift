@@ -170,7 +170,7 @@ final class OpenCodeThemeTests: XCTestCase {
                 command: "/bin/zsh --login",
                 workingDirectory: nil
             ).paneStyle.windowPaddingX,
-            0
+            8
         )
         XCTAssertEqual(
             TerminalPaneStyle.resolved(
