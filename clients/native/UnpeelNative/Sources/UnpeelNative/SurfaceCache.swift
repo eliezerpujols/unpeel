@@ -306,6 +306,22 @@ final class SurfaceCache: ObservableObject {
         panes[sessionID]?.pane
     }
 
+    /// The retained pane for a session only while it still streams the
+    /// Session's current host. A reload/restart replaces the host under the
+    /// same Session id; the old pane's attach child has ended ("Process
+    /// exited"), so drop it and return nil — the caller then builds a pane
+    /// that attaches to the replacement host.
+    func currentPane(for session: SessionEntry) -> GhosttyTerminalPane? {
+        guard let record = panes[session.id] else { return nil }
+        if let identity = Self.hostIdentity(of: session),
+           let known = record.hostIdentity,
+           known != identity {
+            drop(session.id)
+            return nil
+        }
+        return record.pane
+    }
+
     /// Live canvas sample for a session, if known. Used by the titlebar path
     /// so chrome matches the retained pane without re-reading output.bin.
     func canvasSample(for sessionID: String) -> UInt32? {

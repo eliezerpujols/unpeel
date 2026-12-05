@@ -994,7 +994,9 @@ struct TerminalHostView: NSViewRepresentable {
         container.phoneResize = phoneResize
         cache.noteShown(session.id)
 
-        if let pane = cache.existingPane(for: session.id) {
+        // `currentPane` (not `existingPane`): after a reload the retained
+        // pane streams the replaced host, so it must yield to a fresh one.
+        if let pane = cache.currentPane(for: session) {
             pane.commandClickHandler = onCommandClick
             container.pendingCreateSessionID = nil
             // When the live theme revision moves, re-push Ghostty colors for
