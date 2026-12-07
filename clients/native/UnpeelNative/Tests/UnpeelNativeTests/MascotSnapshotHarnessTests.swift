@@ -56,7 +56,7 @@ final class MascotSnapshotHarnessTests: XCTestCase {
             // In place: the card to the left of a bottom-right mascot.
             let scene = ZStack(alignment: .bottomTrailing) {
                 Wallpaper(dark: dark)
-                HStack(alignment: .bottom, spacing: MascotPlacement.cardGap - 10) {
+                HStack(alignment: .bottom, spacing: MascotPlacement.cardGap) {
                     MascotHoverCard(content: mixed) { _ in }
                     MascotViewRepresentable(frame: 2, attention: true)
                         .frame(width: 62, height: 62)

@@ -176,7 +176,7 @@ enum MascotPlacement {
     /// Distance from the screen edges (and so from the Dock) by default.
     static let inset: CGFloat = 20
     /// Gap between the mascot and its hover card.
-    static let cardGap: CGFloat = 4
+    static let cardGap: CGFloat = 12
 
     /// Bottom-right of the main display, above the Dock.
     static func defaultFrame(size: NSSize, displays: [MascotDisplay]) -> NSRect {

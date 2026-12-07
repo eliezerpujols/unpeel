@@ -221,6 +221,9 @@ final class MascotPanelPresenter: MascotPresenting {
         mascotView.setAccessibilityLabel("Unpeel")
         mascotView.setAccessibilityHelp("Shows what agents are doing. Click to open Unpeel.")
         cardPanel.level = .floating
+        // The window server draws this shadow from the card's alpha, so it
+        // hugs the rounded corners and is never clipped by the panel bounds.
+        cardPanel.hasShadow = true
         wireMascotView()
     }
 
@@ -292,6 +295,10 @@ final class MascotPanelPresenter: MascotPresenting {
         let wasVisible = cardPanel.isVisible
         cardPanel.setFrame(frame, display: false)
         cardPanel.contentView = host
+        // Recompute the native shadow from the new content's shape.
+        host.layoutSubtreeIfNeeded()
+        cardPanel.display()
+        cardPanel.invalidateShadow()
         if !wasVisible {
             cardPanel.alphaValue = 0
             cardPanel.orderFrontRegardless()
@@ -357,17 +364,16 @@ struct MascotHoverCard: View {
         .padding(6)
         .frame(width: Self.width, alignment: .leading)
         .background(
-            // The shadow rides the card shape only, never the text.
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color(nsColor: .windowBackgroundColor))
-                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Theme.foreground.opacity(0.1))
         )
-        // Room for the shadow inside the panel.
-        .padding(10)
+        // No SwiftUI shadow: it would be clipped at the panel's edge. The
+        // card panel uses the native window shadow, which follows the
+        // rounded card's alpha (see `MascotPanelPresenter.showCard`).
     }
 
     private var summary: String {
