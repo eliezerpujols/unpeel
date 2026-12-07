@@ -179,7 +179,7 @@ Controller only. Neither hosts sessions: "the server" is exactly `crates/`.
 Detail lives in `docs/agents/clients/` (`dev-builds.md`, `terminal.md`,
 `panes.md`, `workspaces.md`, `presets.md`, `session-activity.md`,
 `transcripts.md`, `remote-control.md`, `controller-assisted-pairing.md`,
-`worktrees.md`, `project-folders.md`, `subagents.md`, `session-icons.md`); the root rules below always apply.
+`worktrees.md`, `project-folders.md`, `subagents.md`, `session-icons.md`, `mascot.md`); the root rules below always apply.
 
 ### Layout
 
