@@ -18,15 +18,25 @@ enum ModuleResources {
             dirs.append(resources) // packaged app: Contents/Resources/
         }
         dirs.append(Bundle.main.bundleURL) // bare executable: next to the binary in .build/
+        // Unit tests: this code lives in the .xctest bundle, which carries
+        // its own copy of the resource bundle.
+        if let tests = Bundle(for: ModuleResourcesAnchor.self).resourceURL {
+            dirs.append(tests)
+        }
 
         for dir in dirs {
-            let url = dir
-                .appendingPathComponent(bundleName)
-                .appendingPathComponent("\(name).\(ext)")
+            let bundleURL = dir.appendingPathComponent(bundleName)
+            let url = bundleURL.appendingPathComponent("\(name).\(ext)")
             if FileManager.default.fileExists(atPath: url.path) {
                 return url
+            }
+            // A bundle built with a Contents/Resources layout.
+            if let nested = Bundle(url: bundleURL)?.url(forResource: name, withExtension: ext) {
+                return nested
             }
         }
         return nil
     }
 }
+
+private final class ModuleResourcesAnchor {}

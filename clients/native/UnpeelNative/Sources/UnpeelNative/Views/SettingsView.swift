@@ -2512,6 +2512,8 @@ struct AppearanceSettingsPanel: View {
                     SettingsSectionHeader(title: "Terminal")
                 }
 
+                MascotSettingsSection()
+
                 if GlobalPaletteController.isAvailable {
                     GlobalPaletteShortcutSection()
                 }

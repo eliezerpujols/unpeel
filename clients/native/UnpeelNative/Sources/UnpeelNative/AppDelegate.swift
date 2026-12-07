@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
     private var updaterController: SPUStandardUpdaterController?
     private var licenseLoadObserver: NSObjectProtocol?
     private var menuBar: MenuBarController?
+    private var mascot: MascotController?
 
     func applicationDidFinishLaunching(_: Notification) {
         if ProcessInfo.processInfo.environment["UNPEEL_DEBUG"] == "1" {
@@ -137,6 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
                 self?.store?.openRecentActivity()
             }
         )
+
+        startMascot(store: store)
 
         installMainMenu()
         // A service launch (UNPEEL_LAUNCH_HIDDEN=1 — a peer instance started
@@ -1154,6 +1157,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         }
     }
 
+    /// The floating mascot (Settings ▸ Appearance ▸ Window): shows while
+    /// Unpeel is in the background. One per Mac across workspace instances
+    /// (`MascotLease`); it reads the same global activity as the menu bar.
+    private func startMascot(store: UnpeelStore) {
+        let ownBundle = Bundle.main.bundleIdentifier
+        let controller = MascotController(
+            activity: store.globalActivityMenu.activity,
+            preferences: .shared,
+            lease: .machineDefault(),
+            environment: MascotController.Environment(
+                isUnpeelActive: {
+                    // Any Unpeel instance in front counts, not just this one.
+                    NSApp.isActive
+                        || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ownBundle
+                },
+                isPinned: { WindowPinModel.shared.isPinned },
+                windowState: { [weak self] in self?.mascotWindowState ?? .none },
+                reduceMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+                displays: { MascotDisplay.current() }
+            ),
+            presenter: MascotPanelPresenter(),
+            onOpen: { [weak self] in self?.showMainWindow() },
+            onSelect: { [weak self] item in self?.openActivitySession(item) }
+        )
+        controller.start(
+            activityPublisher: store.globalActivityMenu.$activity.eraseToAnyPublisher(),
+            pinPublisher: WindowPinModel.shared.$isPinned.eraseToAnyPublisher()
+        )
+        mascot = controller
+    }
+
+    private var mascotWindowState: MascotWindowState {
+        guard let window else { return .none }
+        if NSApp.isHidden { return .hidden }
+        if window.isMiniaturized { return .minimized }
+        return window.isVisible ? .visible : .none
+    }
+
     // Drop our reference so the next showMainWindow() rebuilds rather than
     // re-fronting a torn-down window (paired with isReleasedWhenClosed = false).
     func windowWillClose(_ notification: Notification) {
@@ -1166,6 +1207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
     /// scripts stop broadcasting to a dead listener (HookServer Drop parity,
     /// hook_server.rs:595-603).
     func applicationWillTerminate(_: Notification) {
+        mascot?.stop()
         store?.stopLocalHostControlClient()
         HostServiceManager.shared.stopPlatformAdapter()
         hookServer?.stop()
