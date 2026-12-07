@@ -6,6 +6,24 @@ import XCTest
 /// presenter. Nothing here creates or orders a panel.
 @MainActor
 final class MascotTests: XCTestCase {
+    /// The real presenter measures the popover itself: its host has no
+    /// sizing options, so a zero size here would mean it never shows.
+    func testPopoverHasARealSizeOnBothPages() {
+        let model = MascotPopoverModel()
+        let list = MascotPanelPresenter.popoverSize(model)
+        XCTAssertGreaterThan(list.width, 0)
+        XCTAssertGreaterThan(list.height, 0)
+        model.page = .chat(GlobalActivityMenuItem(
+            workspaceKey: "w", workspaceName: "Work", workspaceTint: .peel,
+            session: WorkspaceActivityMenuSession(
+                sessionID: "s", title: "Fix it", command: "codex", projectPath: "app",
+                status: "Working", alertBody: nil, activityAtMs: 1
+            )
+        ))
+        let chat = MascotPanelPresenter.popoverSize(model)
+        XCTAssertGreaterThanOrEqual(chat.height, MascotPopoverView.chatHeight)
+    }
+
     private var suiteName = ""
     private var defaults: UserDefaults!
     private var lockDir: URL!

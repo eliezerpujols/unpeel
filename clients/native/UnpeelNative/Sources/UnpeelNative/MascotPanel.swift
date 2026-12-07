@@ -248,6 +248,12 @@ private final class MascotPopoverHostingView<Content: View>: NSHostingView<Conte
 final class MascotPanelPresenter: MascotPresenting {
     static let fadeDuration: TimeInterval = 0.18
 
+    /// The popover's natural size for the model's current page.
+    static func popoverSize(_ model: MascotPopoverModel) -> NSSize {
+        let unbounded = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        return NSHostingController(rootView: MascotPopoverView(model: model)).sizeThatFits(in: unbounded)
+    }
+
     var events = MascotPresenterEvents() { didSet { wireViews() } }
 
     private let mascotPanel = MascotPanel()
@@ -338,7 +344,9 @@ final class MascotPanelPresenter: MascotPresenting {
             popoverHost = host
             popoverModel = model
         }
-        let size = host.fittingSize
+        // The host has no sizing options (it must never resize the panel by
+        // itself), so its own fittingSize is zero; measure the view apart.
+        let size = Self.popoverSize(model)
         guard size.width > 0, size.height > 0 else { return }
         let area = NSScreen.screens
             .first { $0.frame.intersects(mascot) }?.visibleFrame
