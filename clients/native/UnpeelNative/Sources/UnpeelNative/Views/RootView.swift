@@ -1069,13 +1069,32 @@ struct ActivityMenuList: View {
     /// The stack's spacing between rows and dividers.
     static let spacing: CGFloat = 2
 
-    static func scrollHeight(rows: Int, sections: Int, maxVisibleRows: Int = 10) -> CGFloat {
+    static let dividerHeight: CGFloat = 9
+
+    /// The list's exact content height (rows and dividers have fixed
+    /// heights), so a list that fits ends exactly after its last row.
+    static func contentHeight(rows: Int, sections: Int) -> CGFloat {
         guard rows > 0 else { return emptyScrollHeight }
         let dividers = max(0, sections - 1)
-        let content = CGFloat(rows) * rowHeight + CGFloat(dividers) * 9
+        return CGFloat(rows) * rowHeight + CGFloat(dividers) * dividerHeight
             + CGFloat(rows + dividers - 1) * spacing
-        return min(content, CGFloat(maxVisibleRows) * rowHeight + 9)
     }
+
+    /// A list that doesn't fit shows `maxVisibleRows` rows and half of the
+    /// next, under a fade, so it reads as scrollable rather than cut.
+    static func scrollHeight(rows: Int, sections: Int, maxVisibleRows: Int = 10) -> CGFloat {
+        min(
+            contentHeight(rows: rows, sections: sections),
+            CGFloat(maxVisibleRows) * (rowHeight + spacing) + rowHeight / 2
+        )
+    }
+
+    static func scrolls(rows: Int, sections: Int, maxVisibleRows: Int = 10) -> Bool {
+        contentHeight(rows: rows, sections: sections) > scrollHeight(rows: rows, sections: sections, maxVisibleRows: maxVisibleRows)
+    }
+
+    /// Height of the fade over the bottom edge of a scrolling list.
+    static let fadeHeight: CGFloat = 22
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -1113,8 +1132,19 @@ struct ActivityMenuList: View {
                         }
                     }
                 }
+                // Inside the document view, so it finds its scroll view.
+                .scrollerStyleOverlay()
             }
             .frame(height: scrollHeight)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    if Self.scrolls(rows: rowCount, sections: sectionCount, maxVisibleRows: maxVisibleRows) {
+                        LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.fadeHeight)
+                    }
+                }
+            }
             if let onMarkAllRead, !finished.isEmpty {
                 ActivityMenuFooterRow(
                     title: "Mark all as read",
@@ -1135,7 +1165,7 @@ struct ActivityMenuList: View {
     private var groupDivider: some View {
         Divider()
             .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .frame(height: Self.dividerHeight)
     }
 
     @ViewBuilder
@@ -1159,6 +1189,7 @@ struct ActivityMenuList: View {
         ) {
             onSelect(item)
         }
+        .frame(height: Self.rowHeight)
     }
 }
 
@@ -1362,5 +1393,62 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+// MARK: - Overlay scrollers
+
+extension View {
+    /// Thin overlay scrollers that appear only while scrolling, like the
+    /// system's popovers, even when the user's setting (or an attached
+    /// mouse) would show the legacy scroller with its track.
+    func scrollerStyleOverlay() -> some View {
+        background(OverlayScrollerStyle())
+    }
+}
+
+private struct OverlayScrollerStyle: NSViewRepresentable {
+    func makeNSView(context _: Context) -> OverlayScrollerProbe { OverlayScrollerProbe() }
+    func updateNSView(_ view: OverlayScrollerProbe, context _: Context) { view.apply() }
+}
+
+/// Finds the scroll view it sits in (SwiftUI's `ScrollView` is an
+/// `NSScrollView`) and keeps it on the overlay style, re-applying when the
+/// system preference changes.
+final class OverlayScrollerProbe: NSView {
+    private var observing = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        apply()
+        guard !observing else { return }
+        observing = true
+        // Selector observers are dropped automatically when the view goes.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(preferredStyleChanged),
+            name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil
+        )
+    }
+
+    @objc private func preferredStyleChanged() { apply() }
+
+    func apply() {
+        guard let scroll = Self.scrollView(near: self) else { return }
+        if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
+        scroll.autohidesScrollers = true
+        scroll.hasHorizontalScroller = false
+    }
+
+    /// The enclosing scroll view, or — when SwiftUI puts the background
+    /// beside the content — the scroll view among the nearest ancestors.
+    static func scrollView(near view: NSView) -> NSScrollView? {
+        if let enclosing = view.enclosingScrollView { return enclosing }
+        var ancestor = view.superview
+        for _ in 0..<4 {
+            guard let current = ancestor else { return nil }
+            if let found = current.subviews.lazy.compactMap({ $0 as? NSScrollView }).first { return found }
+            ancestor = current.superview
+        }
+        return nil
     }
 }

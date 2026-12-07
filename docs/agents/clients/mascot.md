@@ -103,11 +103,24 @@ The frame timer exists only while the mascot is visible and animating.
 - Dragging the mascot puts the popover away.
 
 The popover sits beside the mascot on the side facing the screen's center,
-flips when that side has no room, is clamped on screen, and its arrow points
-at the mascot's middle (`MascotPlacement.popoverPlacement`). It uses the
-system popover material (`NSVisualEffectView`, `.popover`) masked to the
-bubble shape, the native window shadow, and the user's light or dark
-appearance.
+flips when that side has no room, and is clamped on screen
+(`MascotPlacement.popoverPlacement`). Its bottom sits `arrowInset` below
+the mascot's middle, so the arrow points straight at a corner mascot from
+the straight part of the edge. The arrow never comes closer than
+`arrowInset` (the corner radius, half the arrow, and 10 pt) to the top or
+bottom; when a screen edge clamps the popover, the arrow stops there, still
+on the mascot.
+
+`MascotBubbleShape` is one closed outline: it runs around the rounded card
+and detours out through the arrow, so the fill, the hairline and the native
+window shadow read as a single bubble.
+
+The material is the popover window's root view, `MascotBubbleEffectView`:
+an `NSVisualEffectView` with the system popover material (`.popover`),
+`.behindWindow` blending and `.active` state (Unpeel is never the active app
+while it shows), masked to the bubble. It sits in a non-opaque window with
+a clear background, and the SwiftUI content is hosted on top of it without
+a backdrop of its own. Light and dark follow the user's appearance.
 
 ### Expand
 
@@ -129,7 +142,7 @@ titlebar popovers, with dividers between groups:
 2. working;
 3. finished and unread, with **Mark all as read**;
 4. **recent**: the newest other Sessions, any state, at most
-   `GlobalActivityMenuSessions.recentCap` (5). An exited Session has a
+   `GlobalActivityMenuSessions.recentCap` (8). An exited Session has a
    hollow dot.
 
 Every group covers every workspace and is sorted newest activity first. The
@@ -145,8 +158,13 @@ menu-bar and titlebar popovers. The "recent" group is mascot-only: those
 menus are activity indicators whose empty state means "nothing active", and
 they already link the "All recent" page.
 
-The list scrolls past 8 rows. With no Sessions at all it says "No sessions
-yet".
+Rows and dividers have fixed heights, so a list that fits ends exactly
+after its last row. Past 8 rows the list scrolls: it shows 8 rows and half of
+the next under a fade, and the footer stays pinned below it. Scrollers use
+the overlay style (`scrollerStyleOverlay`), even when the system setting or
+an attached mouse would show legacy scrollers with a track. The menu-bar and
+titlebar popovers share all of this. With no Sessions at all it says "No
+sessions yet".
 
 ### The mini chat
 

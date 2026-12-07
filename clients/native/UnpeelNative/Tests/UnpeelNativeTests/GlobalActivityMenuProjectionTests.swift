@@ -87,7 +87,8 @@ struct GlobalActivityMenuProjectionTests {
         #expect(menu.finished.map(\.session.sessionID) == ["lu", "su"])
         // Alerts count as activity; exited Sessions stay listed but can't
         // take input; the tie at 700 keeps workspace order.
-        #expect(menu.recent.map(\.session.sessionID) == ["lx", "li3", "si1", "li1", "si4"])
+        #expect(GlobalActivityMenuSessions.recentCap == 8)
+        #expect(menu.recent.map(\.session.sessionID) == ["lx", "li3", "si1", "li1", "si4", "si3", "li2", "si2"])
         #expect(menu.recent.count == GlobalActivityMenuSessions.recentCap)
         #expect(menu.recent.first?.session.isLive == false)
         #expect(menu.recent.dropFirst().allSatisfy { $0.session.isLive })
@@ -96,7 +97,11 @@ struct GlobalActivityMenuProjectionTests {
         // The menu-bar surfaces leave "recent" out of their counts.
         #expect(menu.rowCount == 6)
         #expect(menu.sectionCount == 3)
-        #expect(ActivityMenuList.scrollHeight(rows: 30, sections: 3) == 429)
+        // Ten rows and half of the eleventh. (Compared as Double: this file
+        // doesn't import CoreGraphics, so the expected value is a Double.)
+        let tenAndAHalf = Double(10 * (ActivityMenuList.rowHeight + ActivityMenuList.spacing) + ActivityMenuList.rowHeight / 2)
+        let capped = Double(ActivityMenuList.scrollHeight(rows: 30, sections: 3))
+        #expect(capped == tenAndAHalf)
         #expect(ActivityMenuList.scrollHeight(rows: 0, sections: 0) == ActivityMenuList.emptyScrollHeight)
     }
 
@@ -107,7 +112,7 @@ struct GlobalActivityMenuProjectionTests {
         }
         let busyOld = entry("busy-old", at: 10, status: .busy)
         let busyNew = entry("busy-new", at: 90, status: .busy)
-        let idle = (0..<8).map { entry("idle\($0)", at: Int64(100 + $0)) }
+        let idle = (0..<11).map { entry("idle\($0)", at: Int64(100 + $0)) }
         let activity = ActivityMenuSessions(
             nodes: [], allSessions: [], jobs: [busyOld, busyNew], finished: []
         )
@@ -119,8 +124,8 @@ struct GlobalActivityMenuProjectionTests {
             alertBody: { _ in nil }
         )
         #expect(slice.jobs.map(\.sessionID) == ["busy-new", "busy-old"])
-        #expect(slice.recent.map(\.sessionID) == ["idle7", "idle6", "idle5", "idle4", "idle3"])
-        #expect(slice.recent.first?.activityAtMs == 107)
+        #expect(slice.recent.map(\.sessionID) == ["idle10", "idle9", "idle8", "idle7", "idle6", "idle5", "idle4", "idle3"])
+        #expect(slice.recent.first?.activityAtMs == 110)
     }
 
     private func snapshotSlice(_ sessions: [RemoteSessionSummary]) -> WorkspaceActivityMenuSlice {

@@ -49,23 +49,29 @@ final class MascotSnapshotHarnessTests: XCTestCase {
             let mixed = Self.mixedActivity
             let blocked = mixed.blockers[0]
             let working = mixed.jobs[0]
-            let scenes: [(name: String, model: MascotPopoverModel)] = [
-                ("list-mixed", popoverModel(mixed)),
-                ("list-empty", popoverModel(.empty)),
-                ("chat-working", popoverModel(mixed, chat: working, conversation: Self.workingConversation)),
-                ("chat-blocked", popoverModel(mixed, chat: blocked, conversation: Self.blockedConversation)),
+            // MASCOT-3 scenes go under ../mascot-3 when that is the dir.
+            let scrolling = Self.scrollingActivity
+            let scenes: [(name: String, model: MascotPopoverModel, mascot: PopoverScene.Spot)] = [
+                ("list-scrolling", popoverModel(scrolling), .middle),
+                ("arrow-corner", popoverModel(mixed), .bottomCorner),
+                ("arrow-middle", popoverModel(mixed), .middle),
+                ("list-empty", popoverModel(.empty), .middle),
+                ("chat-working", popoverModel(mixed, chat: working, conversation: Self.workingConversation), .bottomCorner),
+                ("chat-blocked", popoverModel(mixed, chat: blocked, conversation: Self.blockedConversation), .middle),
                 ("chat-draft", popoverModel(
                     mixed, chat: working, conversation: Self.workingConversation,
                     draft: "Also add a dark-mode screenshot\nand keep the old one"
-                )),
+                ), .bottomCorner),
             ]
             for scene in scenes {
-                try render(
-                    PopoverScene(model: scene.model, dark: dark),
-                    size: PopoverScene.size(for: scene.model), dark: dark,
-                    to: "\(dir)/\(scene.name)-\(look).png"
-                )
+                let view = PopoverScene(model: scene.model, dark: dark, spot: scene.mascot)
+                try render(view, size: view.canvas, dark: dark, to: "\(dir)/\(scene.name)-\(look).png")
             }
+            try zoomArrow(
+                from: "\(dir)/arrow-corner-\(look).png",
+                scene: PopoverScene(model: popoverModel(mixed), dark: dark, spot: .bottomCorner),
+                to: "\(dir)/arrow-zoom-\(look).png"
+            )
 
             let settings = Form {
                 MascotSettingsSection(preferences: preferences)
@@ -79,7 +85,7 @@ final class MascotSnapshotHarnessTests: XCTestCase {
 
         if let reference = env["UNPEEL_MASCOT_REFERENCE"],
            let image = NSImage(contentsOfFile: reference),
-           let ours = NSImage(contentsOfFile: "\(dir)/list-mixed-light.png") {
+           let ours = NSImage(contentsOfFile: "\(dir)/list-scrolling-light.png") {
             try sideBySide(reference: image, ours: ours, to: "\(dir)/compare-reference.png")
         }
     }
@@ -112,6 +118,51 @@ final class MascotSnapshotHarnessTests: XCTestCase {
         .init(id: 0, role: .user, text: "Plan the billing migration and run it when it's safe."),
         .init(id: 1, role: .agent, text: "The plan adds two columns and backfills them in batches of 1,000. It needs to run bun run db:migrate. Should I go ahead?"),
     ])
+
+    /// The arrow and its join with the card, cropped from a render and
+    /// enlarged 4×.
+    private func zoomArrow(from path: String, scene: PopoverScene, to output: String) throws {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: data))
+        let scale = CGFloat(rep.pixelsWide) / scene.canvas.width
+        let placement = scene.placement
+        // Around the tip: the card edge, the arrow, and a corner below it.
+        let tipX = placement.frame.maxX
+        let tipY = scene.canvas.height - placement.frame.maxY + placement.arrowY // top-down
+        let crop = CGRect(x: (tipX - 70) * scale, y: (tipY - 45) * scale, width: 100 * scale, height: 90 * scale)
+        let cg = try XCTUnwrap(rep.cgImage?.cropping(to: crop))
+        let zoom: CGFloat = 4
+        let size = NSSize(width: 100 * zoom, height: 90 * zoom)
+        let out = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        let context = NSGraphicsContext(bitmapImageRep: out)
+        NSGraphicsContext.current = context
+        context?.imageInterpolation = .high
+        NSImage(cgImage: cg, size: .zero).draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        try XCTUnwrap(out.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: output))
+    }
+
+    /// More rows than fit: blocked, working, unread, and the full recent
+    /// group, so the list scrolls above the pinned footer.
+    static var scrollingActivity: GlobalActivityMenuSessions {
+        var activity = mixedActivity
+        let more: [(String, String, String, String, AppTint)] = [
+            ("Unpeel repository clone and run", "claude", "unpeel", "Personal", .peel),
+            ("SETTINGS-1 Settings redesign", "claude", "unpeel", "Personal", .peel),
+            ("Stripe card last 4 digits without storing", "claude", "evolve", "Work", .violet),
+            ("~/Documents/Projects/unpeel", "zsh", "unpeel", "Personal", .peel),
+            ("Gnarlysoft session", "codex", "gnarly", "Work", .violet),
+        ]
+        activity.recent += more.enumerated().map { index, row in
+            item("m\(index)", row.0, command: row.1, project: row.2, status: "Idle", workspace: row.3, tint: row.4)
+        }
+        return activity
+    }
 
     private func sideBySide(reference: NSImage, ours: NSImage, to path: String) throws {
         // Both at the same physical scale: the reference is a 2x capture.
@@ -221,35 +272,65 @@ final class MascotSnapshotHarnessTests: XCTestCase {
 
 /// The popover beside a bottom-right mascot, arrow pointing at it.
 private struct PopoverScene: View {
+    enum Spot {
+        /// Bottom-right corner of the screen, where it starts.
+        case bottomCorner
+        /// Right edge, halfway up.
+        case middle
+    }
+
     @ObservedObject var model: MascotPopoverModel
     let dark: Bool
+    let spot: Spot
 
-    static func size(for model: MascotPopoverModel) -> NSSize {
-        let popover = NSHostingView(rootView: MascotPopoverView(model: model, flatBackground: .gray)).fittingSize
-        return NSSize(width: popover.width + 62 + 48, height: popover.height + 48)
+    static let mascotSide: CGFloat = 62
+
+    /// A stand-in screen: the popover's width plus room for the mascot,
+    /// tall enough for the popover with margins.
+    var canvas: NSSize {
+        let popover = MascotPanelPresenter.popoverSize(model)
+        return NSSize(width: popover.width + Self.mascotSide + 60, height: max(popover.height + 140, 520))
+    }
+
+    /// The mascot in AppKit's bottom-up coordinates, inset like the real
+    /// default position.
+    var mascot: NSRect {
+        let side = Self.mascotSide
+        switch spot {
+        case .bottomCorner:
+            return NSRect(x: canvas.width - 20 - side, y: 20, width: side, height: side)
+        case .middle:
+            return NSRect(x: canvas.width - 20 - side, y: (canvas.height - side) / 2, width: side, height: side)
+        }
+    }
+
+    /// The real placement rules, as the presenter runs them.
+    var placement: MascotPopoverPlacement {
+        MascotPlacement.popoverPlacement(
+            size: MascotPanelPresenter.popoverSize(model),
+            mascot: mascot,
+            area: NSRect(origin: .zero, size: canvas)
+        )
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        let placement = placement
+        let height = canvas.height
+        ZStack(alignment: .topLeading) {
             Wallpaper(dark: dark)
-            HStack(alignment: .bottom, spacing: 0) {
-                MascotPopoverView(
-                    model: model,
-                    flatBackground: dark ? Color(white: 0.19) : Color(white: 0.965)
-                )
-                .shadow(color: .black.opacity(dark ? 0.5 : 0.22), radius: 14, y: 4)
-                MascotViewRepresentable(frame: 2, attention: !model.activity.blockers.isEmpty)
-                    .frame(width: 62, height: 62)
-            }
-            .padding(24)
-        }
-        .onAppear {
-            // Arrow at the mascot's middle, as the presenter places it.
-            let height = NSHostingView(rootView: MascotPopoverView(model: model, flatBackground: .gray)).fittingSize.height
-            model.placement = MascotPopoverPlacement(
-                frame: .zero, arrowEdge: .trailing, arrowY: height - 31
+            MascotPopoverView(
+                model: model,
+                flatBackground: dark ? Color(white: 0.19) : Color(white: 0.965)
             )
+            .shadow(color: .black.opacity(dark ? 0.5 : 0.22), radius: 14, y: 4)
+            .frame(width: placement.frame.width, height: placement.frame.height)
+            .offset(x: placement.frame.minX, y: height - placement.frame.maxY)
+            MascotViewRepresentable(frame: 2, attention: !model.activity.blockers.isEmpty)
+                .frame(width: mascot.width, height: mascot.height)
+                .offset(x: mascot.minX, y: height - mascot.maxY)
         }
+        .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
+        .onAppear { model.placement = placement }
     }
 }
 

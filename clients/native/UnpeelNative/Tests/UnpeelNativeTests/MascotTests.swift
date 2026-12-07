@@ -551,29 +551,157 @@ final class MascotTests: XCTestCase {
 
     func testPopoverSitsBesideTheMascotWithItsArrowAndFlipsAtEdges() {
         let area = main.visibleFrame
-        let size = NSSize(width: 368, height: 300)
+        let size = NSSize(width: 369, height: 300)
+        let inset = MascotPopoverPlacement.arrowInset
         let rightCorner = NSRect(x: area.maxX - 80, y: area.minY + 20, width: 60, height: 60)
         let left = MascotPlacement.popoverPlacement(size: size, mascot: rightCorner, area: area)
         XCTAssertEqual(left.frame.maxX, rightCorner.minX, "left of a right-side mascot")
-        XCTAssertEqual(left.frame.minY, rightCorner.minY)
         XCTAssertEqual(left.arrowEdge, .trailing, "the arrow points right, at the mascot")
+        // A corner mascot: the popover drops below its middle so the arrow
+        // sits on the straight edge, aimed straight at it.
+        XCTAssertEqual(left.frame.minY, rightCorner.midY - inset)
         XCTAssertEqual(left.arrowY, left.frame.maxY - rightCorner.midY)
+        XCTAssertEqual(left.arrowY, size.height - inset)
 
         let leftEdge = NSRect(x: area.minX + 10, y: area.maxY - 70, width: 60, height: 60)
         let right = MascotPlacement.popoverPlacement(size: size, mascot: leftEdge, area: area)
         XCTAssertEqual(right.frame.minX, leftEdge.maxX, "right of a left-side mascot")
         XCTAssertEqual(right.arrowEdge, .leading)
         XCTAssertTrue(area.contains(right.frame), "kept on screen near the top: \(right.frame)")
-        // Clamped down from the top: the arrow still finds the mascot.
         XCTAssertEqual(right.arrowY, right.frame.maxY - leftEdge.midY, accuracy: 0.001)
+    }
 
-        // Never into the rounded corners.
-        let low = NSRect(x: area.maxX - 80, y: area.minY, width: 60, height: 20)
-        let lowPlacement = MascotPlacement.popoverPlacement(size: size, mascot: low, area: area)
-        XCTAssertLessThanOrEqual(
-            lowPlacement.arrowY,
-            size.height - MascotPopoverPlacement.cornerRadius - MascotPopoverPlacement.arrowWidth / 2
+    func testArrowKeepsClearOfTheCornersNearScreenEdges() {
+        let area = main.visibleFrame
+        let size = NSSize(width: 369, height: 300)
+        let inset = MascotPopoverPlacement.arrowInset
+        XCTAssertGreaterThan(
+            inset, MascotPopoverPlacement.cornerRadius + MascotPopoverPlacement.arrowWidth / 2,
+            "a stretch of straight edge between the corner and the arrow"
         )
+        // Flush with the bottom and the top of the screen: the popover is
+        // clamped, and the arrow stops at the inset (still on the mascot).
+        let bottom = NSRect(x: area.maxX - 62, y: area.minY, width: 62, height: 20)
+        let low = MascotPlacement.popoverPlacement(size: size, mascot: bottom, area: area)
+        XCTAssertEqual(low.frame.minY, area.minY)
+        XCTAssertEqual(low.arrowY, size.height - inset)
+        let top = NSRect(x: area.minX, y: area.maxY - 20, width: 62, height: 20)
+        let high = MascotPlacement.popoverPlacement(size: size, mascot: top, area: area)
+        XCTAssertEqual(high.frame.maxY, area.maxY)
+        XCTAssertEqual(high.arrowY, inset)
+
+        // The shape clamps the same way, and a short popover centers it.
+        XCTAssertEqual(MascotPopoverPlacement.clampArrowY(2, height: 300), inset)
+        XCTAssertEqual(MascotPopoverPlacement.clampArrowY(299, height: 300), 300 - inset)
+        XCTAssertEqual(MascotPopoverPlacement.clampArrowY(5, height: 60), 30)
+    }
+
+    func testBubbleIsOneClosedOutlineOnEitherEdge() {
+        let rect = CGRect(x: 0, y: 0, width: 369, height: 300)
+        for edge in [MascotPopoverPlacement.Edge.leading, .trailing] {
+            for arrowY in [CGFloat(0), 150, 300] {
+                let path = MascotBubbleShape(arrowEdge: edge, arrowY: arrowY).path(in: rect)
+                var moves = 0
+                var closes = 0
+                path.forEach { element in
+                    switch element {
+                    case .move: moves += 1
+                    case .closeSubpath: closes += 1
+                    default: break
+                    }
+                }
+                XCTAssertEqual(moves, 1, "\(edge) \(arrowY): one subpath")
+                XCTAssertEqual(closes, 1)
+
+                // The tip reaches the window edge at the clamped arrow
+                // height; the card's own edge there is inside the shape, so
+                // no straight edge shows through the arrow.
+                let mid = MascotPopoverPlacement.clampArrowY(arrowY, height: rect.height)
+                let depth = MascotPopoverPlacement.arrowDepth
+                let tipX = edge == .leading ? rect.minX + 1 : rect.maxX - 1
+                let cardEdge = edge == .leading ? rect.minX + depth : rect.maxX - depth
+                XCTAssertTrue(path.contains(CGPoint(x: tipX, y: mid)), "\(edge) tip")
+                XCTAssertTrue(path.contains(CGPoint(x: cardEdge, y: mid)))
+                XCTAssertTrue(path.contains(CGPoint(x: cardEdge, y: mid + 8)))
+                XCTAssertFalse(path.contains(CGPoint(x: tipX, y: mid + 25)), "only the arrow sticks out")
+                XCTAssertTrue(path.contains(CGPoint(x: rect.midX, y: rect.midY)))
+            }
+        }
+    }
+
+    /// The opaque-gray report: the material is the popover window's root,
+    /// configured for an app that's in the background, over a clear,
+    /// non-opaque window. Built without ever ordering the panel in.
+    func testPopoverMaterialIsTheTranslucentRootOfAClearWindow() throws {
+        let presenter = MascotPanelPresenter()
+        let model = MascotPopoverModel()
+        model.activity = Self.fixtureActivity(recent: 9)
+        let mascot = NSRect(x: 1400, y: 100, width: 62, height: 62)
+        let placement = try XCTUnwrap(presenter.preparePopover(
+            model, beside: mascot, in: NSRect(x: 0, y: 80, width: 1512, height: 870)
+        ))
+        let window = presenter.popoverWindow
+        XCTAssertFalse(window.isVisible, "never on screen")
+        XCTAssertFalse(window.isOpaque)
+        XCTAssertEqual(window.backgroundColor.alphaComponent, 0)
+        XCTAssertTrue(window.hasShadow)
+        let root = try XCTUnwrap(window.contentView as? MascotBubbleEffectView)
+        XCTAssertEqual(root.material, .popover)
+        XCTAssertEqual(root.blendingMode, .behindWindow)
+        XCTAssertEqual(root.state, .active, "Unpeel is never the active app here")
+        XCTAssertNotNil(root.maskImage)
+        XCTAssertEqual(root.frame.size, placement.frame.size)
+        // The SwiftUI content sits on the material and paints no backdrop.
+        let host = try XCTUnwrap(root.subviews.first)
+        XCTAssertEqual(host.frame, root.bounds)
+        XCTAssertFalse(host.isOpaque)
+        XCTAssertNil(MascotPopoverView(model: model).flatBackground)
+        presenter.hidePopover()
+        XCTAssertFalse(window.isVisible)
+    }
+
+    func testOverlayScrollersReplaceTheLegacyStyle() {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .legacy
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
+        let probe = OverlayScrollerProbe(frame: .zero)
+        document.addSubview(probe)
+        scroll.documentView = document
+        probe.apply()
+        XCTAssertEqual(scroll.scrollerStyle, .overlay)
+        XCTAssertTrue(scroll.autohidesScrollers)
+    }
+
+    func testListEndsOnARowOrFadesWhenItScrolls() {
+        let row = ActivityMenuList.rowHeight
+        let spacing = ActivityMenuList.spacing
+        // Fits: exactly the rows, dividers and gaps.
+        let fits = ActivityMenuList.scrollHeight(rows: 3, sections: 2, maxVisibleRows: 8)
+        XCTAssertEqual(fits, 3 * row + ActivityMenuList.dividerHeight + 3 * spacing)
+        XCTAssertFalse(ActivityMenuList.scrolls(rows: 3, sections: 2, maxVisibleRows: 8))
+        // Scrolls: eight rows and half of the ninth, under the fade.
+        let scrolls = ActivityMenuList.scrollHeight(rows: 14, sections: 4, maxVisibleRows: 8)
+        XCTAssertEqual(scrolls, 8 * (row + spacing) + row / 2)
+        XCTAssertTrue(ActivityMenuList.scrolls(rows: 14, sections: 4, maxVisibleRows: 8))
+        XCTAssertGreaterThan(row / 2, ActivityMenuList.fadeHeight - 2, "the half row shows under the fade")
+    }
+
+    static func fixtureActivity(recent: Int) -> GlobalActivityMenuSessions {
+        func item(_ id: String, _ status: String) -> GlobalActivityMenuItem {
+            GlobalActivityMenuItem(
+                workspaceKey: "w", workspaceName: "Work", workspaceTint: .violet,
+                session: WorkspaceActivityMenuSession(
+                    sessionID: id, title: "Session \(id)", command: "claude", projectPath: "app",
+                    status: status, alertBody: nil
+                )
+            )
+        }
+        var activity = GlobalActivityMenuSessions()
+        activity.jobs = [item("j", "Working")]
+        activity.finished = [item("f", "Done")]
+        activity.recent = (0..<recent).map { item("r\($0)", "Idle") }
+        return activity
     }
 
     // MARK: Setting

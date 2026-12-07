@@ -329,8 +329,11 @@ enum MascotPlacement {
 
     /// Where the popover goes and which way its arrow points: beside the
     /// mascot on the side facing the screen's center (the other side when
-    /// that one has no room), bottoms aligned so it grows upward from a
-    /// corner mascot, kept on screen, with the arrow at the mascot's middle.
+    /// that one has no room), kept on screen. Vertically its bottom sits
+    /// `arrowInset` below the mascot's middle, so a corner mascot gets an
+    /// arrow on the straight part of the edge, pointing straight at it;
+    /// only when the screen edge forces the popover up does the arrow stop
+    /// at the inset, still on the mascot's body.
     static func popoverPlacement(size: NSSize, mascot: NSRect, area: NSRect) -> MascotPopoverPlacement {
         let leftX = mascot.minX - cardGap - size.width
         let rightX = mascot.maxX + cardGap
@@ -340,19 +343,15 @@ enum MascotPlacement {
         let onLeft = prefersLeft ? (fitsLeft || !fitsRight) : !(fitsRight || !fitsLeft)
         let proposed = NSRect(
             x: onLeft ? leftX : rightX,
-            y: mascot.minY,
+            y: mascot.midY - MascotPopoverPlacement.arrowInset,
             width: size.width,
             height: size.height
         )
         let frame = clamp(proposed, into: area)
-        // From the popover's top edge, kept clear of the rounded corners.
-        let inset = MascotPopoverPlacement.cornerRadius + MascotPopoverPlacement.arrowWidth / 2
-        let fromTop = frame.maxY - mascot.midY
-        let arrowY = min(max(fromTop, inset), max(inset, frame.height - inset))
         return MascotPopoverPlacement(
             frame: frame,
             arrowEdge: onLeft ? .trailing : .leading,
-            arrowY: arrowY
+            arrowY: MascotPopoverPlacement.clampArrowY(frame.maxY - mascot.midY, height: frame.height)
         )
     }
 }
@@ -365,13 +364,21 @@ struct MascotPopoverPlacement: Equatable {
         case trailing
     }
 
-    static let cornerRadius: CGFloat = 16
-    static let arrowWidth: CGFloat = 18
-    static let arrowDepth: CGFloat = 8
+    static let cornerRadius: CGFloat = 18
+    static let arrowWidth: CGFloat = 20
+    static let arrowDepth: CGFloat = 9
+    /// Arrow center to the popover's top or bottom, at least: the corner,
+    /// half the arrow, and a clear stretch of straight edge between them.
+    static let arrowInset: CGFloat = cornerRadius + arrowWidth / 2 + 10
 
     var frame: NSRect
     var arrowEdge: Edge
     var arrowY: CGFloat
+
+    static func clampArrowY(_ y: CGFloat, height: CGFloat) -> CGFloat {
+        guard height > arrowInset * 2 else { return height / 2 }
+        return min(max(y, arrowInset), height - arrowInset)
+    }
 }
 
 // MARK: - Preference
