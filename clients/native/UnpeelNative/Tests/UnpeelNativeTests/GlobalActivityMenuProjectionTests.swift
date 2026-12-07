@@ -53,6 +53,98 @@ struct GlobalActivityMenuProjectionTests {
         #expect(menu.jobs.first?.session.status == "Working")
     }
 
+    // MARK: Ordering and recent (MASCOT-2)
+
+    @Test
+    func everyGroupIsNewestFirstAcrossWorkspacesAndRecentIsCapped() {
+        // Two Hosts, each with blocked, working, unread and idle Sessions at
+        // interleaved times. `updatedAtUnixMs` is the Host's Recent stamp.
+        let laptop = snapshotSlice([
+            summary("lb", .blocked, at: 300),
+            summary("lw", .working, at: 100),
+            summary("lu", .done, unread: true, at: 500),
+            summary("li1", .idle, at: 700),
+            summary("li2", .idle, at: 50),
+            summary("li3", .idle, at: 900, alertAt: 950),
+            summary("lx", .idle, at: 990, exited: true),
+        ])
+        let studio = snapshotSlice([
+            summary("sb", .blocked, at: 400),
+            summary("sw", .working, at: 600),
+            summary("su", .done, unread: true, at: 200),
+            summary("si1", .idle, at: 800),
+            summary("si2", .idle, at: 10),
+            summary("si3", .idle, at: 650),
+            summary("si4", .idle, at: 700),
+        ])
+        let menu = GlobalActivityMenuSessions(
+            workspaces: [workspace("laptop", current: true), workspace("studio")],
+            foregroundKey: nil, foreground: WorkspaceActivityMenuSlice(),
+            cachedSlice: { ["laptop": laptop, "studio": studio][$0] }
+        )
+        #expect(menu.blockers.map(\.session.sessionID) == ["sb", "lb"])
+        #expect(menu.jobs.map(\.session.sessionID) == ["sw", "lw"])
+        #expect(menu.finished.map(\.session.sessionID) == ["lu", "su"])
+        // Alerts count as activity; exited Sessions stay listed but can't
+        // take input; the tie at 700 keeps workspace order.
+        #expect(menu.recent.map(\.session.sessionID) == ["lx", "li3", "si1", "li1", "si4"])
+        #expect(menu.recent.count == GlobalActivityMenuSessions.recentCap)
+        #expect(menu.recent.first?.session.isLive == false)
+        #expect(menu.recent.dropFirst().allSatisfy { $0.session.isLive })
+        #expect(menu.recent[1].session.activityAtMs == 950)
+
+        // The menu-bar surfaces leave "recent" out of their counts.
+        #expect(menu.rowCount == 6)
+        #expect(menu.sectionCount == 3)
+        #expect(ActivityMenuList.scrollHeight(rows: 30, sections: 3) == 429)
+        #expect(ActivityMenuList.scrollHeight(rows: 0, sections: 0) == ActivityMenuList.emptyScrollHeight)
+    }
+
+    @Test
+    func localSliceSortsByRecencyAndRecentSkipsListedSessions() {
+        func entry(_ id: String, at stamp: Int64, status: SessionStatus = .idle) -> SessionEntry {
+            SessionEntry(id: id, projectID: "p", label: id, command: "claude", createdAt: 1, status: status, lifecycleAtMs: stamp)
+        }
+        let busyOld = entry("busy-old", at: 10, status: .busy)
+        let busyNew = entry("busy-new", at: 90, status: .busy)
+        let idle = (0..<8).map { entry("idle\($0)", at: Int64(100 + $0)) }
+        let activity = ActivityMenuSessions(
+            nodes: [], allSessions: [], jobs: [busyOld, busyNew], finished: []
+        )
+        let slice = WorkspaceActivityMenuSlice(
+            local: activity,
+            recentCandidates: [busyOld] + idle + [busyNew],
+            projectName: { _ in "Project" },
+            statusLabel: { _ in "Idle" },
+            alertBody: { _ in nil }
+        )
+        #expect(slice.jobs.map(\.sessionID) == ["busy-new", "busy-old"])
+        #expect(slice.recent.map(\.sessionID) == ["idle7", "idle6", "idle5", "idle4", "idle3"])
+        #expect(slice.recent.first?.activityAtMs == 107)
+    }
+
+    private func snapshotSlice(_ sessions: [RemoteSessionSummary]) -> WorkspaceActivityMenuSlice {
+        WorkspaceActivityMenuSlice(snapshot: RemoteBootstrapSnapshot(
+            folders: [],
+            projects: [RemoteProjectSummary(id: "p", name: "Project", path: "/project")],
+            presets: [],
+            sessions: sessions,
+            capturedAtUnixMs: 1
+        ))
+    }
+
+    private func summary(
+        _ id: String, _ activity: RemoteActivityState, unread: Bool = false,
+        at stamp: Int64, alertAt: Int64? = nil, exited: Bool = false
+    ) -> RemoteSessionSummary {
+        RemoteSessionSummary(
+            id: id, projectID: "p", title: id, command: "claude",
+            createdAtUnixMs: 1, updatedAtUnixMs: stamp,
+            status: exited ? .exited : .running,
+            activity: activity, unread: unread, latestAlertAtUnixMs: alertAt
+        )
+    }
+
     private func slice(
         activity: RemoteActivityState, unread: Bool = false
     ) -> WorkspaceActivityMenuSlice {

@@ -98,43 +98,107 @@ enum MascotArt {
 
 // MARK: - The hover card
 
-struct MascotCardRow: Identifiable, Equatable {
-    enum State: Equatable {
+// MARK: - Popover content
+
+extension GlobalActivityMenuSessions {
+    /// Which popover group a Session sits in.
+    enum Group: Equatable {
         case needsYou
         case working
-        case done
+        case unread
+        case recent
     }
 
-    let item: GlobalActivityMenuItem
-    let state: State
+    func group(of itemID: String) -> Group? {
+        if blockers.contains(where: { $0.id == itemID }) { return .needsYou }
+        if jobs.contains(where: { $0.id == itemID }) { return .working }
+        if finished.contains(where: { $0.id == itemID }) { return .unread }
+        if recent.contains(where: { $0.id == itemID }) { return .recent }
+        return nil
+    }
 
-    var id: String { item.id }
+    func item(id: String) -> GlobalActivityMenuItem? {
+        for group in [blockers, jobs, finished, recent] {
+            if let item = group.first(where: { $0.id == id }) { return item }
+        }
+        return nil
+    }
+
+    /// Nothing at all to list: no Session exists in any workspace.
+    var isEmptyIncludingRecent: Bool { rowCount == 0 && recent.isEmpty }
 }
 
-struct MascotCardContent: Equatable {
-    static let rowCap = 5
+/// The mini chat's body: the latest user prompts and agent messages from
+/// the Host's transcript render, or the terminal's last lines when the
+/// runtime has no readable transcript.
+struct MascotConversation: Equatable {
+    enum Role: Equatable {
+        case user
+        case agent
+    }
 
-    let rows: [MascotCardRow]
-    /// Rows past the cap, shown as "+N more".
-    let overflow: Int
-    /// Rows come from more than one workspace: name it on each row.
-    let showsWorkspace: Bool
-    let needsYouCount: Int
-    let workingCount: Int
+    struct Message: Identifiable, Equatable {
+        let id: Int
+        let role: Role
+        let text: String
+    }
 
-    var isQuiet: Bool { rows.isEmpty }
+    var messages: [Message] = []
+    /// Plain terminal text (last ~20 lines), only when `messages` is empty.
+    var terminalText: String?
 
-    /// The sidebar's attention order: blocked first, then working, then
-    /// just finished (done, unread). The cap keeps the card compact.
-    init(activity: GlobalActivityMenuSessions, cap: Int = MascotCardContent.rowCap) {
-        let all = activity.blockers.map { MascotCardRow(item: $0, state: .needsYou) }
-            + activity.jobs.map { MascotCardRow(item: $0, state: .working) }
-            + activity.finished.map { MascotCardRow(item: $0, state: .done) }
-        rows = Array(all.prefix(max(0, cap)))
-        overflow = max(0, all.count - rows.count)
-        showsWorkspace = Set(all.map(\.item.workspaceKey)).count > 1
-        needsYouCount = activity.blockers.count
-        workingCount = activity.jobs.count
+    static let messageCap = 12
+    static let terminalLineCap = 20
+    /// Transcript entries asked of the Host per refresh. Tool and reasoning
+    /// entries count too, so this is well above `messageCap`.
+    static let transcriptEntries = 40
+
+    var isEmpty: Bool { messages.isEmpty && (terminalText?.isEmpty ?? true) }
+
+    /// `format_transcript_markdown` (crates/unpeel-core/src/transcripts):
+    /// `## User` and `## Assistant` sections carry the conversation; `###`
+    /// sections (tools, reasoning, plans, file changes, info) are skipped.
+    static func messages(fromTranscriptMarkdown markdown: String) -> [Message] {
+        var messages: [Message] = []
+        var role: Role?
+        var lines: [Substring] = []
+        var inFence = false
+
+        func flush() {
+            defer { lines.removeAll() }
+            guard let role else { return }
+            let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            messages.append(Message(id: messages.count, role: role, text: text))
+        }
+
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("```") { inFence.toggle() }
+            if !inFence, line.hasPrefix("## ") || line.hasPrefix("### ") {
+                flush()
+                switch line {
+                case "## User": role = .user
+                case "## Assistant": role = .agent
+                default: role = nil
+                }
+                continue
+            }
+            lines.append(line)
+        }
+        flush()
+        let recent = messages.suffix(messageCap)
+        return recent.enumerated().map { Message(id: $0.offset, role: $0.element.role, text: $0.element.text) }
+    }
+
+    /// The last non-blank lines of a terminal screen, trailing spaces cut.
+    static func terminalTail(_ screen: String, lines cap: Int = terminalLineCap) -> String? {
+        var lines = screen.split(separator: "\n", omittingEmptySubsequences: false).map {
+            String($0).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        while lines.first?.isEmpty == true { lines.removeFirst() }
+        guard !lines.isEmpty else { return nil }
+        return lines.suffix(cap).joined(separator: "\n")
     }
 }
 
@@ -176,7 +240,9 @@ enum MascotPlacement {
     /// Distance from the screen edges (and so from the Dock) by default.
     static let inset: CGFloat = 20
     /// Gap between the mascot and its hover card.
-    static let cardGap: CGFloat = 12
+    /// The arrow spans the gap, so the popover sits right against the
+    /// mascot panel (whose own padding keeps the tip off the art).
+    static let cardGap: CGFloat = 0
 
     /// Bottom-right of the main display, above the Dock.
     static func defaultFrame(size: NSSize, displays: [MascotDisplay]) -> NSRect {
@@ -258,20 +324,54 @@ enum MascotPlacement {
     /// side has no room. Bottom-aligned with the mascot, then kept fully on
     /// the screen.
     static func cardFrame(size: NSSize, mascot: NSRect, area: NSRect) -> NSRect {
+        popoverPlacement(size: size, mascot: mascot, area: area).frame
+    }
+
+    /// Where the popover goes and which way its arrow points: beside the
+    /// mascot on the side facing the screen's center (the other side when
+    /// that one has no room), bottoms aligned so it grows upward from a
+    /// corner mascot, kept on screen, with the arrow at the mascot's middle.
+    static func popoverPlacement(size: NSSize, mascot: NSRect, area: NSRect) -> MascotPopoverPlacement {
         let leftX = mascot.minX - cardGap - size.width
         let rightX = mascot.maxX + cardGap
         let prefersLeft = mascot.midX > area.midX
         let fitsLeft = leftX >= area.minX
         let fitsRight = rightX + size.width <= area.maxX
-        let x: CGFloat
-        if prefersLeft {
-            x = fitsLeft || !fitsRight ? leftX : rightX
-        } else {
-            x = fitsRight || !fitsLeft ? rightX : leftX
-        }
-        let frame = NSRect(x: x, y: mascot.minY, width: size.width, height: size.height)
-        return clamp(frame, into: area)
+        let onLeft = prefersLeft ? (fitsLeft || !fitsRight) : !(fitsRight || !fitsLeft)
+        let proposed = NSRect(
+            x: onLeft ? leftX : rightX,
+            y: mascot.minY,
+            width: size.width,
+            height: size.height
+        )
+        let frame = clamp(proposed, into: area)
+        // From the popover's top edge, kept clear of the rounded corners.
+        let inset = MascotPopoverPlacement.cornerRadius + MascotPopoverPlacement.arrowWidth / 2
+        let fromTop = frame.maxY - mascot.midY
+        let arrowY = min(max(fromTop, inset), max(inset, frame.height - inset))
+        return MascotPopoverPlacement(
+            frame: frame,
+            arrowEdge: onLeft ? .trailing : .leading,
+            arrowY: arrowY
+        )
     }
+}
+
+/// The popover's frame and arrow: the arrow sits on the edge facing the
+/// mascot, `arrowY` points down from the popover's top.
+struct MascotPopoverPlacement: Equatable {
+    enum Edge: Equatable {
+        case leading
+        case trailing
+    }
+
+    static let cornerRadius: CGFloat = 16
+    static let arrowWidth: CGFloat = 18
+    static let arrowDepth: CGFloat = 8
+
+    var frame: NSRect
+    var arrowEdge: Edge
+    var arrowY: CGFloat
 }
 
 // MARK: - Preference

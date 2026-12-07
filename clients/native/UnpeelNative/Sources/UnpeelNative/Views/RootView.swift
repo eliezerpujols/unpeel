@@ -1036,17 +1036,24 @@ struct ActivityMenuList: View {
     let jobs: [GlobalActivityMenuItem]
     let blockers: [GlobalActivityMenuItem]
     let finished: [GlobalActivityMenuItem]
+    /// Newest other Sessions, after the unread group. Only the mascot
+    /// passes these; the menu-bar and titlebar menus link "All recent".
+    var recent: [GlobalActivityMenuItem] = []
     let onSelect: (GlobalActivityMenuItem) -> Void
     /// Footer link to the app-wide "All recent" page.
     let onShowAll: (() -> Void)?
     /// Footer action clearing the Done group; nil when no Done row is
     /// clearable from here (the row is hidden too while Done is empty).
     var onMarkAllRead: (() -> Void)? = nil
+    var emptyText = "No active sessions"
+    /// Visible rows before the list scrolls.
+    var maxVisibleRows = 10
 
-    private var rowCount: Int { jobs.count + blockers.count + finished.count }
+    private var groups: [[GlobalActivityMenuItem]] { [blockers, jobs, finished, recent] }
+    private var rowCount: Int { groups.reduce(0) { $0 + $1.count } }
 
     private var sectionCount: Int {
-        [blockers, jobs, finished].reduce(into: 0) { count, rows in
+        groups.reduce(into: 0) { count, rows in
             if !rows.isEmpty { count += 1 }
         }
     }
@@ -1054,17 +1061,28 @@ struct ActivityMenuList: View {
     /// Deterministic sizing keeps both NSPopover and SwiftUI stable. Large
     /// fleets cap at ten visible rows and lazily scroll the rest.
     private var scrollHeight: CGFloat {
-        guard rowCount > 0 else { return Self.emptyScrollHeight }
-        let dividers = CGFloat(max(0, sectionCount - 1)) * 9
-        return min(CGFloat(rowCount) * 42 + dividers, 429)
+        Self.scrollHeight(rows: rowCount, sections: sectionCount, maxVisibleRows: maxVisibleRows)
+    }
+
+    static let rowHeight: CGFloat = 42
+
+    /// The stack's spacing between rows and dividers.
+    static let spacing: CGFloat = 2
+
+    static func scrollHeight(rows: Int, sections: Int, maxVisibleRows: Int = 10) -> CGFloat {
+        guard rows > 0 else { return emptyScrollHeight }
+        let dividers = max(0, sections - 1)
+        let content = CGFloat(rows) * rowHeight + CGFloat(dividers) * 9
+            + CGFloat(rows + dividers - 1) * spacing
+        return min(content, CGFloat(maxVisibleRows) * rowHeight + 9)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: Self.spacing) {
                     if rowCount == 0 {
-                        Text("No active sessions")
+                        Text(emptyText)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.mutedForeground.opacity(0.72))
                             .padding(.horizontal, 14)
@@ -1075,21 +1093,23 @@ struct ActivityMenuList: View {
                         ForEach(blockers) { session in
                             row(session, unread: false, working: false, blocked: true)
                         }
-                        if !blockers.isEmpty && (!jobs.isEmpty || !finished.isEmpty) {
-                            Divider()
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
+                        if !blockers.isEmpty && (!jobs.isEmpty || !finished.isEmpty || !recent.isEmpty) {
+                            groupDivider
                         }
                         ForEach(jobs) { session in
                             row(session, unread: false, working: true, blocked: false)
                         }
-                        if !jobs.isEmpty && !finished.isEmpty {
-                            Divider()
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
+                        if !jobs.isEmpty && (!finished.isEmpty || !recent.isEmpty) {
+                            groupDivider
                         }
                         ForEach(finished) { session in
                             row(session, unread: true, working: false, blocked: false)
+                        }
+                        if !finished.isEmpty && !recent.isEmpty {
+                            groupDivider
+                        }
+                        ForEach(recent) { session in
+                            row(session, unread: false, working: false, blocked: false, recent: true)
                         }
                     }
                 }
@@ -1112,9 +1132,16 @@ struct ActivityMenuList: View {
         }
     }
 
+    private var groupDivider: some View {
+        Divider()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+    }
+
     @ViewBuilder
     private func row(
-        _ item: GlobalActivityMenuItem, unread: Bool, working: Bool, blocked: Bool
+        _ item: GlobalActivityMenuItem, unread: Bool, working: Bool, blocked: Bool,
+        recent: Bool = false
     ) -> some View {
         TitlebarActivityMenuRow(
             title: item.session.title,
@@ -1126,7 +1153,9 @@ struct ActivityMenuList: View {
             alertBody: item.session.alertBody,
             unread: unread,
             working: working,
-            blocked: blocked
+            blocked: blocked,
+            recent: recent,
+            live: item.session.isLive
         ) {
             onSelect(item)
         }
@@ -1190,9 +1219,14 @@ private struct TitlebarActivityMenuRow: View {
     let working: Bool
     /// Attention row: orange dot (left) + explicit Blocked label (right).
     let blocked: Bool
+    /// Settled "recent" row (the mascot): a quiet dot (left) + CLI logo
+    /// (right), like the reference popover. Hollow once the Session exited.
+    var recent = false
+    var live = true
     let onSelect: () -> Void
 
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: onSelect) {
@@ -1200,7 +1234,11 @@ private struct TitlebarActivityMenuRow: View {
                 // Leading: colored loader while working, done dot when
                 // finished, else the CLI logo.
                 Group {
-                    if working {
+                    if working, reduceMotion {
+                        Circle()
+                            .fill(Theme.toolSpinnerColor(forCommand: command))
+                            .frame(width: 7, height: 7)
+                    } else if working {
                         BrailleSpinner(color: Theme.toolSpinnerColor(forCommand: command))
                     } else if blocked {
                         Circle()
@@ -1211,6 +1249,16 @@ private struct TitlebarActivityMenuRow: View {
                         Circle()
                             .fill(Theme.unread)
                             .frame(width: 7, height: 7)
+                    } else if recent {
+                        if live {
+                            Circle()
+                                .fill(Theme.mutedForeground.opacity(0.45))
+                                .frame(width: 7, height: 7)
+                        } else {
+                            Circle()
+                                .strokeBorder(Theme.mutedForeground.opacity(0.55), lineWidth: 1.2)
+                                .frame(width: 7, height: 7)
+                        }
                     } else {
                         ToolIconView(command: command, size: 16)
                     }
@@ -1257,7 +1305,7 @@ private struct TitlebarActivityMenuRow: View {
                     Text("Alert")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.unread)
-                } else if working || unread {
+                } else if working || unread || recent {
                     ToolIconView(command: command, size: 16)
                         .frame(width: 16, height: 16)
                 } else if status == "Starting" || status == "Restarting" || status == "Resuming" {

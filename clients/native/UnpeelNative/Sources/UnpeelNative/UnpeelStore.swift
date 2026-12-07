@@ -15665,6 +15665,30 @@ final class UnpeelStore: ObservableObject {
         return latestAlertActivity(for: session.id)?.message
     }
 
+    /// Recency for the activity groups, newest first: the same stamp
+    /// `unreadJobSessions` sorts by — the Host's Recent timestamp under a
+    /// Host projection (`lifecycleAtMs`, mirrored from `updatedAtUnixMs`),
+    /// else the disk scan's lifecycle raised by the latest App alert.
+    func activityRecencyMs(for session: SessionEntry) -> Int64 {
+        displaysHostProjection ? session.lifecycleSortTimestampMs : sessionRecencyMs(session.id)
+    }
+
+    /// Every Session the sidebar lists, for the mascot's "recent" group.
+    var activityRecentCandidates: [SessionEntry] {
+        var result: [SessionEntry] = []
+        var seen = Set<String>()
+        func collect(_ nodes: [ProjectNode]) {
+            for node in nodes {
+                for session in node.sessions where seen.insert(session.id).inserted {
+                    result.append(session)
+                }
+                collect(node.worktrees)
+            }
+        }
+        collect(displayNodes)
+        return result
+    }
+
     /// Display name for a project id, used by the activity dropdowns.
     /// Plain group folders carry the full path — Project › Folder — matching
     /// the titlebar; worktrees keep their own name (the branch identifies
@@ -17854,6 +17878,65 @@ extension UnpeelStore {
         }
 
         rescopeToPooledWorkspace(key: workspaceKey, sessionID: sessionID)
+    }
+
+    // MARK: Mascot mini chat
+
+    /// The mascot's ⏎: type `text` and Return into a Session of any
+    /// workspace through the same path as a side chat prompt — the Session
+    /// is revealed in this window (switching workspace when needed, never
+    /// activating the app), then its mounted terminal surface writes the
+    /// text straight to the session input (the Host's `session.input.write`
+    /// for Host-managed panes) and presses Return. Nothing reaches a PTY
+    /// around the app's own input path.
+    func sendActivityPrompt(workspaceKey: String, sessionID: String, text: String) {
+        let request = Self.activityPromptRequest(sessionID: sessionID, text: text)
+        revealGlobalActivitySession(workspaceKey: workspaceKey, sessionID: sessionID)
+        enqueueSideChatInput(request)
+        // A Session that never mounts (removed, Host gone) must not hold
+        // the queue: the pane retries for about 10 s, then this lets go.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            self?.completeSideChatInput(request)
+        }
+    }
+
+    nonisolated static func activityPromptRequest(sessionID: String, text: String) -> SideChatInputRequest {
+        SideChatInputRequest(sessionID: sessionID, kind: .prompt(text))
+    }
+
+    /// The mascot chat's conversation for one Session of any workspace:
+    /// the Host's Markdown transcript (`session.transcript.markdown`; the
+    /// same render as Copy transcript) — over this window's Host connection
+    /// for its own workspace, the pool's read-only connection for another,
+    /// or the bundled Host CLI before a local Host connects. Runtimes with
+    /// no readable transcript fall back to the terminal's last lines when
+    /// this window has the Session mounted.
+    func activityConversation(workspaceKey: String, sessionID: String) async -> MascotConversation {
+        let entries = MascotConversation.transcriptEntries
+        var markdown: String?
+        if workspaceKey == currentScopeWorkspaceKey {
+            if remoteSummary(for: sessionID) != nil {
+                markdown = try? await remoteHostRuntime.transcriptMarkdown(sessionID: sessionID, entries: entries)
+            } else if selectedHostScope == .local {
+                markdown = await Task.detached {
+                    Self.runTranscriptMarkdown(sessionID: sessionID, entries: entries).markdown
+                }.value
+            }
+        } else {
+            markdown = await workspacePool.transcriptMarkdown(
+                forKey: workspaceKey, sessionID: sessionID, entries: entries
+            )
+        }
+        var conversation = MascotConversation()
+        if let markdown {
+            conversation.messages = MascotConversation.messages(fromTranscriptMarkdown: markdown)
+        }
+        if conversation.messages.isEmpty,
+           workspaceKey == currentScopeWorkspaceKey,
+           let screen = remoteHostRuntime.sideChatInputTarget(for: sessionID)?.sideChatScreenText() {
+            conversation.terminalText = MascotConversation.terminalTail(screen)
+        }
+        return conversation
     }
 
     /// The workspace-order key for the scope this window currently shows — the

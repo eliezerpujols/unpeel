@@ -218,65 +218,255 @@ final class MascotTests: XCTestCase {
         }
     }
 
-    // MARK: Hover card
+    // MARK: Popover: show and close rules
 
-    func testCardOrdersNeedsYouThenWorkingThenDoneAndCapsAtFive() {
-        let content = MascotCardContent(activity: activity(jobs: 3, blockers: 2, finished: 4))
-        XCTAssertEqual(content.rows.count, 5)
-        XCTAssertEqual(content.overflow, 4)
-        XCTAssertEqual(content.rows.map(\.state), [.needsYou, .needsYou, .working, .working, .working])
-        XCTAssertEqual(content.needsYouCount, 2)
-        XCTAssertEqual(content.workingCount, 3)
-
-        let small = MascotCardContent(activity: activity(jobs: 1, blockers: 1, finished: 1))
-        XCTAssertEqual(small.rows.map(\.state), [.needsYou, .working, .done])
-        XCTAssertEqual(small.overflow, 0)
-        XCTAssertFalse(small.showsWorkspace)
-
-        let quiet = MascotCardContent(activity: activity())
-        XCTAssertTrue(quiet.isQuiet)
-        XCTAssertEqual(quiet.overflow, 0)
-    }
-
-    func testCardNamesWorkspacesOnlyWhenRowsSpanSeveral() {
-        var sessions = activity(jobs: 1)
-        sessions.blockers = [item("b", workspace: "other")]
-        XCTAssertTrue(MascotCardContent(activity: sessions).showsWorkspace)
-    }
-
-    func testCardOpensAfterHoverAndRowsReachTheirSession() {
-        let harness = makeController()
-        harness.env.active = false
-        harness.controller.update(activity: activity(jobs: 1))
-        harness.controller.evaluate()
-
+    func testHoverPeeksAndLetsGoWhenThePointerLeaves() {
+        let harness = makeVisibleController(activity(jobs: 1))
         harness.presenter.events.mascotHover(true)
-        XCTAssertFalse(harness.controller.isCardShowing, "a short hover delay first")
-        let opened = expectation(description: "card")
-        DispatchQueue.main.asyncAfter(deadline: .now() + MascotController.hoverDelay + 0.1) {
-            opened.fulfill()
-        }
-        wait(for: [opened], timeout: 2)
-        XCTAssertTrue(harness.controller.isCardShowing)
-        XCTAssertEqual(harness.presenter.cards.last?.rows.count, 1)
+        XCTAssertFalse(harness.controller.isPopoverShowing, "a short hover delay first")
+        pump(MascotController.hoverDelay + 0.1)
+        XCTAssertTrue(harness.controller.isPopoverShowing)
+        XCTAssertFalse(harness.controller.isSticky)
+        XCTAssertEqual(harness.presenter.focusRequests, 0, "hover never takes focus")
 
-        // Live updates while the card is open.
-        harness.controller.update(activity: activity(jobs: 2))
-        XCTAssertEqual(harness.presenter.cards.last?.rows.count, 2)
+        // Into the popover: stays. Out of both: closes.
+        harness.presenter.events.mascotHover(false)
+        harness.presenter.events.popoverHover(true)
+        pump(MascotController.unhoverDelay + 0.1)
+        XCTAssertTrue(harness.controller.isPopoverShowing)
+        harness.presenter.events.popoverHover(false)
+        pump(MascotController.unhoverDelay + 0.1)
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+        XCTAssertEqual(harness.presenter.dismissMonitoring, [], "a peek watches no clicks")
+    }
 
-        let row = harness.presenter.cards.last!.rows[0].item
-        harness.presenter.events.selectRow(row)
-        XCTAssertEqual(harness.selected, [row.id])
-        XCTAssertFalse(harness.controller.isCardShowing)
+    func testClickIsStickyAndClosesOnSecondClickEscAndClickOutside() {
+        let harness = makeVisibleController(activity(jobs: 1))
+        // Click: open now and sticky; leaving does not close it.
+        harness.presenter.events.mascotHover(true)
+        harness.presenter.events.click(1)
+        XCTAssertTrue(harness.controller.isPopoverShowing)
+        XCTAssertTrue(harness.controller.isSticky)
+        XCTAssertEqual(harness.presenter.dismissMonitoring, [true])
+        harness.presenter.events.mascotHover(false)
+        pump(MascotController.unhoverDelay + 0.1)
+        XCTAssertTrue(harness.controller.isPopoverShowing)
 
-        // A drag closes the card and never counts as a click.
-        harness.controller.openCard()
+        // Second click on the mascot closes it, and the hover it is still
+        // under does not reopen it.
+        harness.presenter.events.mascotHover(true)
+        harness.presenter.events.click(1)
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+        XCTAssertEqual(harness.presenter.dismissMonitoring, [true, false])
+        pump(MascotController.hoverDelay + 0.1)
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+        harness.presenter.events.mascotHover(false)
+
+        // Esc on the list closes.
+        harness.presenter.events.click(1)
+        harness.presenter.events.escape()
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+
+        // A click anywhere else closes.
+        harness.presenter.events.click(1)
+        harness.presenter.events.clickOutside()
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+        XCTAssertEqual(harness.box.expanded, 0, "a click never brings the window back")
+    }
+
+    func testDoubleClickExpandsAndDragNeverClicks() {
+        let harness = makeVisibleController(activity(jobs: 1))
+        harness.presenter.events.click(1)
+        harness.presenter.events.click(2)
+        XCTAssertEqual(harness.box.expanded, 1)
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+
+        harness.presenter.events.click(1)
         harness.presenter.events.dragBegan()
-        XCTAssertFalse(harness.controller.isCardShowing)
+        XCTAssertFalse(harness.controller.isPopoverShowing, "a drag puts the popover away")
         harness.presenter.events.dragEnded(NSRect(x: 5000, y: 5000, width: 60, height: 60))
-        XCTAssertEqual(harness.opened, 0)
-        harness.presenter.events.click()
-        XCTAssertEqual(harness.opened, 1)
+        XCTAssertEqual(harness.box.expanded, 1)
+    }
+
+    // MARK: Popover: list, chat, expand, send
+
+    func testRowOpensChatThenBackAndEscGoBack() {
+        var sessions = activity(jobs: 1, blockers: 1)
+        sessions.recent = [item("r0", status: "Idle")]
+        let harness = makeVisibleController(sessions)
+        harness.box.conversation = MascotConversation(messages: [
+            .init(id: 0, role: .user, text: "Fix the build"),
+            .init(id: 1, role: .agent, text: "Done. The build passes."),
+        ])
+        harness.presenter.events.click(1)
+        let row = sessions.jobs[0]
+        harness.controller.popover.actions.select(row)
+
+        XCTAssertEqual(harness.controller.popover.page, .chat(row))
+        XCTAssertEqual(harness.presenter.focusRequests, 1, "ready to type")
+        XCTAssertGreaterThanOrEqual(harness.presenter.popoverShows, 2, "laid out again for the chat")
+        pump(0.05)
+        XCTAssertEqual(harness.box.conversationRequests, [row.id])
+        XCTAssertEqual(harness.controller.popover.conversation.messages.map(\.text), ["Fix the build", "Done. The build passes."])
+        XCTAssertTrue(harness.controller.isLiveRefreshing, "a working Session refreshes live")
+
+        // Focus keeps it open; ‹ goes back and gives focus back.
+        harness.presenter.events.popoverHover(false)
+        harness.controller.popover.actions.composerFocus(true)
+        harness.controller.popover.actions.back()
+        XCTAssertEqual(harness.controller.popover.page, .list)
+        XCTAssertEqual(harness.presenter.focusReleases, 1)
+        XCTAssertFalse(harness.controller.isLiveRefreshing)
+        XCTAssertTrue(harness.controller.isPopoverShowing)
+
+        // Esc in a chat goes back; Esc again closes.
+        harness.controller.popover.actions.select(sessions.recent[0])
+        XCTAssertFalse(harness.controller.isLiveRefreshing, "an idle Session needs no timer")
+        harness.presenter.events.escape()
+        XCTAssertEqual(harness.controller.popover.page, .list)
+        harness.presenter.events.escape()
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+    }
+
+    func testExpandUsesTheActiveSpacePathFromTheListAndTheChat() {
+        let sessions = activity(jobs: 1)
+        let harness = makeVisibleController(sessions)
+        harness.presenter.events.click(1)
+        harness.controller.popover.actions.expand()
+        XCTAssertEqual(harness.box.expanded, 1)
+        XCTAssertEqual(harness.box.opened, [])
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+
+        harness.presenter.events.click(1)
+        harness.controller.popover.actions.select(sessions.jobs[0])
+        harness.controller.popover.actions.expand()
+        XCTAssertEqual(harness.box.opened, [sessions.jobs[0].id])
+        XCTAssertEqual(harness.box.expanded, 1)
+        XCTAssertFalse(harness.controller.isPopoverShowing)
+    }
+
+    func testSendRoutesToTheChatSessionAndWorkspace() {
+        var sessions = activity(jobs: 1)
+        sessions.blockers = [item("same", workspace: "laptop")]
+        sessions.recent = [item("same", workspace: "local", status: "Idle")]
+        let harness = makeVisibleController(sessions)
+        harness.presenter.events.click(1)
+        let target = sessions.blockers[0]
+        harness.controller.popover.actions.select(target)
+        harness.controller.popover.setDraft("  yes, run it\nthen push  ", for: target)
+        harness.controller.popover.actions.send()
+
+        XCTAssertEqual(harness.box.sent.count, 1)
+        XCTAssertEqual(harness.box.sent.first?.workspace, "laptop", "Session ids are per Host")
+        XCTAssertEqual(harness.box.sent.first?.session, "same")
+        XCTAssertEqual(harness.box.sent.first?.text, "yes, run it\nthen push")
+        XCTAssertEqual(harness.controller.popover.draft(for: target), "")
+        XCTAssertEqual(harness.controller.popover.conversation.messages.last?.text, "yes, run it\nthen push")
+
+        // Blank drafts and ended Sessions send nothing.
+        harness.controller.popover.actions.send()
+        var ended = item("gone", status: "Exited")
+        ended = GlobalActivityMenuItem(
+            workspaceKey: ended.workspaceKey, workspaceName: ended.workspaceName,
+            workspaceTint: ended.workspaceTint,
+            session: { var s = ended.session; s.isLive = false; return s }()
+        )
+        harness.controller.popover.actions.back()
+        harness.controller.popover.actions.select(ended)
+        XCTAssertEqual(harness.presenter.focusRequests, 1, "no field to focus on an ended Session")
+        harness.controller.popover.setDraft("hello", for: ended)
+        harness.controller.popover.actions.send()
+        XCTAssertEqual(harness.box.sent.count, 1)
+
+        // The app types it through the side chat input path: text, then
+        // Return, into exactly that Session.
+        let request = UnpeelStore.activityPromptRequest(sessionID: "same", text: "yes")
+        XCTAssertEqual(request.sessionID, "same")
+        XCTAssertEqual(request.kind, .prompt("yes"))
+    }
+
+    func testOpenChatFollowsLiveActivity() {
+        var sessions = activity(jobs: 1)
+        let harness = makeVisibleController(sessions)
+        harness.presenter.events.click(1)
+        harness.controller.popover.actions.select(sessions.jobs[0])
+        pump(0.05)
+        XCTAssertEqual(harness.box.conversationRequests.count, 1)
+
+        // The agent stops and asks for something: the chat re-reads and
+        // the live timer stops.
+        let blocked = item("j0", status: "Blocked")
+        sessions.jobs = []
+        sessions.blockers = [blocked]
+        harness.controller.update(activity: sessions)
+        pump(0.05)
+        XCTAssertEqual(harness.controller.popover.chatItem?.session.status, "Blocked")
+        XCTAssertEqual(harness.box.conversationRequests.count, 2)
+        XCTAssertFalse(harness.controller.isLiveRefreshing)
+        XCTAssertEqual(harness.controller.popover.activity.group(of: blocked.id), .needsYou)
+    }
+
+    func testMarkAllReadClearsTheUnreadGroup() {
+        let sessions = activity(finished: 2)
+        let harness = makeVisibleController(sessions)
+        XCTAssertTrue(harness.controller.popover.canMarkAllRead)
+        harness.controller.popover.actions.markAllRead()
+        XCTAssertEqual(harness.box.markedRead, sessions.finished.map(\.id))
+    }
+
+    // MARK: Conversation
+
+    func testTranscriptMarkdownBecomesUserAndAgentMessages() {
+        let markdown = """
+        ## User
+
+        Rename the exports
+
+        ### Tool: Bash
+
+        ```
+        ## not a heading inside a fence
+        ls
+        ```
+
+        ### Reasoning
+
+        > thinking
+
+        ## Assistant
+
+        Renamed 12 files.
+
+        ```swift
+        ## still the reply
+        ```
+
+        ### Info
+
+        compacted
+        """
+        let messages = MascotConversation.messages(fromTranscriptMarkdown: markdown)
+        XCTAssertEqual(messages.map(\.role), [.user, .agent])
+        XCTAssertEqual(messages[0].text, "Rename the exports")
+        XCTAssertTrue(messages[1].text.hasPrefix("Renamed 12 files."))
+        XCTAssertTrue(messages[1].text.contains("## still the reply"))
+
+        let many = (0..<30).map { "## User\n\nq\($0)\n\n## Assistant\n\na\($0)" }.joined(separator: "\n\n")
+        let capped = MascotConversation.messages(fromTranscriptMarkdown: many)
+        XCTAssertEqual(capped.count, MascotConversation.messageCap)
+        XCTAssertEqual(capped.last?.text, "a29", "keeps the newest")
+        XCTAssertEqual(capped.map(\.id), Array(0..<MascotConversation.messageCap))
+        XCTAssertTrue(MascotConversation.messages(fromTranscriptMarkdown: "").isEmpty)
+    }
+
+    func testTerminalFallbackKeepsTheLastLines() {
+        let screen = (1...40).map { "line \($0)   " }.joined(separator: "\n") + "\n\n\n"
+        let tail = try! XCTUnwrap(MascotConversation.terminalTail(screen))
+        let lines = tail.components(separatedBy: "\n")
+        XCTAssertEqual(lines.count, MascotConversation.terminalLineCap)
+        XCTAssertEqual(lines.first, "line 21")
+        XCTAssertEqual(lines.last, "line 40")
+        XCTAssertNil(MascotConversation.terminalTail("\n  \n"))
     }
 
     func testDragThreshold() {
@@ -341,18 +531,31 @@ final class MascotTests: XCTestCase {
         XCTAssertEqual(harness.presenter.moves.last, harness.controller.mascotFrame)
     }
 
-    func testCardSitsBesideTheMascotAndFlipsAtEdges() {
+    func testPopoverSitsBesideTheMascotWithItsArrowAndFlipsAtEdges() {
         let area = main.visibleFrame
-        let size = NSSize(width: 340, height: 200)
+        let size = NSSize(width: 368, height: 300)
         let rightCorner = NSRect(x: area.maxX - 80, y: area.minY + 20, width: 60, height: 60)
-        let card = MascotPlacement.cardFrame(size: size, mascot: rightCorner, area: area)
-        XCTAssertEqual(card.maxX, rightCorner.minX - MascotPlacement.cardGap, "left of a right-side mascot")
-        XCTAssertEqual(card.minY, rightCorner.minY)
+        let left = MascotPlacement.popoverPlacement(size: size, mascot: rightCorner, area: area)
+        XCTAssertEqual(left.frame.maxX, rightCorner.minX, "left of a right-side mascot")
+        XCTAssertEqual(left.frame.minY, rightCorner.minY)
+        XCTAssertEqual(left.arrowEdge, .trailing, "the arrow points right, at the mascot")
+        XCTAssertEqual(left.arrowY, left.frame.maxY - rightCorner.midY)
 
         let leftEdge = NSRect(x: area.minX + 10, y: area.maxY - 70, width: 60, height: 60)
-        let flipped = MascotPlacement.cardFrame(size: size, mascot: leftEdge, area: area)
-        XCTAssertEqual(flipped.minX, leftEdge.maxX + MascotPlacement.cardGap, "right of a left-side mascot")
-        XCTAssertTrue(area.contains(flipped), "kept on screen near the top: \(flipped)")
+        let right = MascotPlacement.popoverPlacement(size: size, mascot: leftEdge, area: area)
+        XCTAssertEqual(right.frame.minX, leftEdge.maxX, "right of a left-side mascot")
+        XCTAssertEqual(right.arrowEdge, .leading)
+        XCTAssertTrue(area.contains(right.frame), "kept on screen near the top: \(right.frame)")
+        // Clamped down from the top: the arrow still finds the mascot.
+        XCTAssertEqual(right.arrowY, right.frame.maxY - leftEdge.midY, accuracy: 0.001)
+
+        // Never into the rounded corners.
+        let low = NSRect(x: area.maxX - 80, y: area.minY, width: 60, height: 20)
+        let lowPlacement = MascotPlacement.popoverPlacement(size: size, mascot: low, area: area)
+        XCTAssertLessThanOrEqual(
+            lowPlacement.arrowY,
+            size.height - MascotPopoverPlacement.cornerRadius - MascotPopoverPlacement.arrowWidth / 2
+        )
     }
 
     // MARK: Setting
@@ -391,14 +594,15 @@ final class MascotTests: XCTestCase {
         let presenter: RecordingPresenter
         let env: Env
         let box: Box
-
-        var opened: Int { box.opened }
-        var selected: [String] { box.selected }
     }
 
     private final class Box {
-        var opened = 0
-        var selected: [String] = []
+        var expanded = 0
+        var opened: [String] = []
+        var sent: [(workspace: String, session: String, text: String)] = []
+        var conversationRequests: [String] = []
+        var conversation = MascotConversation()
+        var markedRead: [String] = []
     }
 
     private func makeController() -> Harness {
@@ -418,21 +622,46 @@ final class MascotTests: XCTestCase {
                 backingScale: { 2 }
             ),
             presenter: presenter,
-            onOpen: { box.opened += 1 },
-            onSelect: { box.selected.append($0.id) }
+            actions: MascotController.Actions(
+                expand: { box.expanded += 1 },
+                open: { box.opened.append($0.id) },
+                send: { box.sent.append((workspace: $0.workspaceKey, session: $0.session.sessionID, text: $1)) },
+                conversation: { item in
+                    await MainActor.run { box.conversationRequests.append(item.id) }
+                    return await MainActor.run { box.conversation }
+                },
+                canMarkAllRead: { !$0.isEmpty },
+                markAllRead: { box.markedRead = $0.map(\.id) }
+            )
         )
         addTeardownBlock { @MainActor in controller.stop() }
         return Harness(controller: controller, presenter: presenter, env: env, box: box)
     }
 
-    private func item(_ id: String, workspace: String = "local") -> GlobalActivityMenuItem {
+    /// A shown mascot (Unpeel in the background) with this activity.
+    private func makeVisibleController(_ sessions: GlobalActivityMenuSessions) -> Harness {
+        let harness = makeController()
+        harness.env.active = false
+        harness.controller.update(activity: sessions)
+        harness.controller.evaluate()
+        XCTAssertTrue(harness.controller.isShowing)
+        return harness
+    }
+
+    private func pump(_ seconds: TimeInterval) {
+        let done = expectation(description: "wait")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { done.fulfill() }
+        wait(for: [done], timeout: seconds + 2)
+    }
+
+    private func item(_ id: String, workspace: String = "local", status: String = "Working") -> GlobalActivityMenuItem {
         GlobalActivityMenuItem(
             workspaceKey: workspace,
             workspaceName: workspace.capitalized,
             workspaceTint: .none,
             session: WorkspaceActivityMenuSession(
                 sessionID: id, title: "Session \(id)", command: "claude",
-                projectPath: "website", status: "Working", alertBody: nil
+                projectPath: "website", status: status, alertBody: nil
             )
         )
     }
@@ -453,7 +682,11 @@ private final class RecordingPresenter: MascotPresenting {
     var shows = 0
     var hides: [Bool] = []
     var moves: [NSRect] = []
-    var cards: [MascotCardContent] = []
+    var popoverShows = 0
+    var popoverHides = 0
+    var focusRequests = 0
+    var focusReleases = 0
+    var dismissMonitoring: [Bool] = []
     var lastFrame = -1
 
     func mascotSize(backingScale: CGFloat) -> NSSize { MascotView.panelSize(backingScale: backingScale) }
@@ -461,6 +694,9 @@ private final class RecordingPresenter: MascotPresenting {
     func hideMascot(animated: Bool) { hides.append(animated) }
     func moveMascot(to frame: NSRect) { moves.append(frame) }
     func render(frameIndex: Int, look _: MascotLook) { lastFrame = frameIndex }
-    func showCard(_ content: MascotCardContent, beside _: NSRect) { cards.append(content) }
-    func hideCard() {}
+    func showPopover(_: MascotPopoverModel, beside _: NSRect) { popoverShows += 1 }
+    func hidePopover() { popoverHides += 1 }
+    func focusComposer() { focusRequests += 1 }
+    func releaseFocus() { focusReleases += 1 }
+    func setDismissMonitoring(_ enabled: Bool) { dismissMonitoring.append(enabled) }
 }
