@@ -1211,10 +1211,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
                 displays: { MascotDisplay.current() }
             ),
             presenter: MascotPanelPresenter(),
-            // The mascot brings Unpeel to the user, never the user to
-            // Unpeel: the window comes to this desktop and this display.
-            onOpen: { [weak self] in self?.showMainWindowOnActiveSpace(onScreenWithMouse: true) },
-            onSelect: { [weak self] item in self?.openActivitySession(item, onActiveSpace: true) }
+            actions: MascotController.Actions(
+                // Expanding brings Unpeel to the user, never the user to
+                // Unpeel: the window comes to this desktop and this display.
+                expand: { [weak self] in self?.showMainWindowOnActiveSpace(onScreenWithMouse: true) },
+                open: { [weak self] item in self?.openActivitySession(item, onActiveSpace: true) },
+                send: { [weak store] item, text in
+                    store?.sendActivityPrompt(
+                        workspaceKey: item.workspaceKey, sessionID: item.session.sessionID, text: text
+                    )
+                },
+                conversation: { [weak store] item in
+                    await store?.activityConversation(
+                        workspaceKey: item.workspaceKey, sessionID: item.session.sessionID
+                    ) ?? MascotConversation()
+                },
+                canMarkAllRead: { [weak store] items in store?.canMarkActivityItemsRead(items) ?? false },
+                markAllRead: { [weak store] items in store?.markActivityItemsRead(items) }
+            )
         )
         controller.start(
             activityPublisher: store.globalActivityMenu.$activity.eraseToAnyPublisher(),

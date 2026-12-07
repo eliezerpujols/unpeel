@@ -3,11 +3,16 @@ import SwiftUI
 import XCTest
 @testable import UnpeelNative
 
-/// Offscreen review renders for MASCOT-1: the mascot (idle, a working frame
-/// strip, needing attention) on a light and a dark wallpaper, the hover card
-/// with mixed states and with nothing active, a card-beside-mascot scene,
-/// and the settings row, light and dark. Opt-in: UNPEEL_MASCOT_SNAPSHOT_DIR
-/// plus a private UNPEEL_HOME. Windows are never ordered on screen.
+/// Offscreen review renders for MASCOT-1 and MASCOT-2: the mascot (idle,
+/// a working frame strip, needing attention), the popover's list (mixed
+/// groups including recent, and empty), its mini chat (working, blocked,
+/// with a typed draft), each beside the mascot on a light and a dark
+/// wallpaper, a side-by-side with the reference popover, and the settings
+/// row. Opt-in: UNPEEL_MASCOT_SNAPSHOT_DIR plus a private UNPEEL_HOME;
+/// UNPEEL_MASCOT_REFERENCE adds the comparison. Windows are never ordered
+/// on screen. The live popover blurs the desktop (`.popover` material) and
+/// has the native window shadow; an offscreen capture can draw neither, so
+/// renders use a flat stand-in fill and a SwiftUI shadow.
 @MainActor
 final class MascotSnapshotHarnessTests: XCTestCase {
     func testRenderMascot() throws {
@@ -41,31 +46,26 @@ final class MascotSnapshotHarnessTests: XCTestCase {
             try render(strip, size: NSSize(width: 6 * 110, height: 120), dark: dark,
                        to: "\(dir)/mascot-states-\(look).png")
 
-            let mixed = MascotCardContent(activity: Self.mixedActivity)
-            try render(
-                cardOnWallpaper(mixed, dark: dark),
-                size: NSSize(width: 380, height: 360), dark: dark,
-                to: "\(dir)/card-mixed-\(look).png"
-            )
-            try render(
-                cardOnWallpaper(MascotCardContent(activity: .empty), dark: dark),
-                size: NSSize(width: 380, height: 90), dark: dark,
-                to: "\(dir)/card-quiet-\(look).png"
-            )
-
-            // In place: the card to the left of a bottom-right mascot.
-            let scene = ZStack(alignment: .bottomTrailing) {
-                Wallpaper(dark: dark)
-                HStack(alignment: .bottom, spacing: MascotPlacement.cardGap) {
-                    MascotHoverCard(content: mixed) { _ in }
-                    MascotViewRepresentable(frame: 2, attention: true)
-                        .frame(width: 62, height: 62)
-                        .padding(.bottom, 10)
-                }
-                .padding(20)
+            let mixed = Self.mixedActivity
+            let blocked = mixed.blockers[0]
+            let working = mixed.jobs[0]
+            let scenes: [(name: String, model: MascotPopoverModel)] = [
+                ("list-mixed", popoverModel(mixed)),
+                ("list-empty", popoverModel(.empty)),
+                ("chat-working", popoverModel(mixed, chat: working, conversation: Self.workingConversation)),
+                ("chat-blocked", popoverModel(mixed, chat: blocked, conversation: Self.blockedConversation)),
+                ("chat-draft", popoverModel(
+                    mixed, chat: working, conversation: Self.workingConversation,
+                    draft: "Also add a dark-mode screenshot\nand keep the old one"
+                )),
+            ]
+            for scene in scenes {
+                try render(
+                    PopoverScene(model: scene.model, dark: dark),
+                    size: PopoverScene.size(for: scene.model), dark: dark,
+                    to: "\(dir)/\(scene.name)-\(look).png"
+                )
             }
-            try render(scene, size: NSSize(width: 560, height: 420), dark: dark,
-                       to: "\(dir)/scene-\(look).png")
 
             let settings = Form {
                 MascotSettingsSection(preferences: preferences)
@@ -76,25 +76,92 @@ final class MascotSnapshotHarnessTests: XCTestCase {
             try render(settings, size: NSSize(width: 640, height: 150), dark: dark,
                        to: "\(dir)/settings-row-\(look).png")
         }
+
+        if let reference = env["UNPEEL_MASCOT_REFERENCE"],
+           let image = NSImage(contentsOfFile: reference),
+           let ours = NSImage(contentsOfFile: "\(dir)/list-mixed-light.png") {
+            try sideBySide(reference: image, ours: ours, to: "\(dir)/compare-reference.png")
+        }
     }
 
-    private func cardOnWallpaper(_ content: MascotCardContent, dark: Bool) -> some View {
-        ZStack {
-            Wallpaper(dark: dark)
-            MascotHoverCard(content: content) { _ in }
+    private func popoverModel(
+        _ activity: GlobalActivityMenuSessions,
+        chat: GlobalActivityMenuItem? = nil,
+        conversation: MascotConversation = MascotConversation(),
+        draft: String? = nil
+    ) -> MascotPopoverModel {
+        let model = MascotPopoverModel()
+        model.activity = activity
+        model.canMarkAllRead = !activity.finished.isEmpty
+        if let chat {
+            model.page = .chat(chat)
+            model.conversation = conversation
+            if let draft { model.setDraft(draft, for: chat) }
         }
+        return model
+    }
+
+    static let workingConversation = MascotConversation(messages: [
+        .init(id: 0, role: .user, text: "Redesign the settings sidebar: group the panes and drop the icons."),
+        .init(id: 1, role: .agent, text: "Grouped the panes into General, Agents and Advanced, and removed the icons. The window is 40 pt narrower now."),
+        .init(id: 2, role: .user, text: "Looks good. Take light and dark screenshots."),
+        .init(id: 3, role: .agent, text: "Rendering both now. I'll put them under artifacts/settings."),
+    ])
+
+    static let blockedConversation = MascotConversation(messages: [
+        .init(id: 0, role: .user, text: "Plan the billing migration and run it when it's safe."),
+        .init(id: 1, role: .agent, text: "The plan adds two columns and backfills them in batches of 1,000. It needs to run bun run db:migrate. Should I go ahead?"),
+    ])
+
+    private func sideBySide(reference: NSImage, ours: NSImage, to path: String) throws {
+        // Both at the same physical scale: the reference is a 2x capture.
+        let refSize = NSSize(width: reference.size.width / 2, height: reference.size.height / 2)
+        let gap: CGFloat = 24
+        let label: CGFloat = 28
+        let size = NSSize(
+            width: refSize.width + gap + ours.size.width + 32,
+            height: max(refSize.height, ours.size.height) + label + 16
+        )
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: NSColor.darkGray,
+        ]
+        let top = size.height - label
+        ("Reference: menu-bar popover" as NSString).draw(at: NSPoint(x: 16, y: top + 6), withAttributes: attributes)
+        ("Mascot popover (MASCOT-2)" as NSString).draw(
+            at: NSPoint(x: 16 + refSize.width + gap, y: top + 6), withAttributes: attributes
+        )
+        reference.draw(in: NSRect(x: 16, y: top - refSize.height, width: refSize.width, height: refSize.height))
+        ours.draw(in: NSRect(
+            x: 16 + refSize.width + gap, y: top - ours.size.height,
+            width: ours.size.width, height: ours.size.height
+        ))
+        NSGraphicsContext.restoreGraphicsState()
+        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
 
     private static func item(
         _ id: String, _ title: String, command: String, project: String,
-        status: String, alert: String? = nil, workspace: String = "Personal"
+        status: String, alert: String? = nil, workspace: String = "Personal",
+        tint: AppTint = .peel, live: Bool = true
     ) -> GlobalActivityMenuItem {
-        GlobalActivityMenuItem(
-            workspaceKey: workspace, workspaceName: workspace, workspaceTint: .peel,
-            session: WorkspaceActivityMenuSession(
-                sessionID: id, title: title, command: command, projectPath: project,
-                status: status, alertBody: alert
-            )
+        var session = WorkspaceActivityMenuSession(
+            sessionID: id, title: title, command: command, projectPath: project,
+            status: status, alertBody: alert
+        )
+        session.isLive = live
+        return GlobalActivityMenuItem(
+            workspaceKey: workspace, workspaceName: workspace, workspaceTint: tint, session: session
         )
     }
 
@@ -102,18 +169,22 @@ final class MascotSnapshotHarnessTests: XCTestCase {
         var activity = GlobalActivityMenuSessions()
         activity.blockers = [
             item("b1", "Approve the migration plan", command: "claude", project: "billing",
-                 status: "Blocked", alert: "Wants to run bun run db:migrate"),
+                 status: "Blocked", workspace: "Work", tint: .violet),
         ]
         activity.jobs = [
             item("j1", "Redesign the settings sidebar", command: "codex", project: "unpeel", status: "Working"),
             item("j2", "Write the launch post", command: "claude", project: "website", status: "Working"),
-            item("j3", "Sort the receipts folder", command: "gemini", project: "taxes",
-                 status: "Starting", workspace: "Home"),
         ]
         activity.finished = [
-            item("f1", "Fix the flaky upload test", command: "claude", project: "mobile", status: "Done"),
-            item("f2", "Summarize the interviews", command: "codex", project: "research", status: "Done"),
-            item("f3", "Rename the photo exports", command: "claude", project: "notes", status: "Done"),
+            item("f1", "Fix the flaky upload test", command: "claude", project: "mobile", status: "Done",
+                 workspace: "Work", tint: .violet),
+        ]
+        activity.recent = [
+            item("r1", "Worka earnings timer app", command: "claude", project: "worka", status: "Idle"),
+            item("r2", "SIP specs builder", command: "claude", project: "sip", status: "Idle",
+                 workspace: "Work", tint: .violet),
+            item("r3", "Job Details: Jobs for you + tips", command: "codex", project: "sip", status: "Exited",
+                 workspace: "Work", tint: .violet, live: false),
         ]
         return activity
     }
@@ -145,6 +216,40 @@ final class MascotSnapshotHarnessTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
         window.contentView = nil
         window.close()
+    }
+}
+
+/// The popover beside a bottom-right mascot, arrow pointing at it.
+private struct PopoverScene: View {
+    @ObservedObject var model: MascotPopoverModel
+    let dark: Bool
+
+    static func size(for model: MascotPopoverModel) -> NSSize {
+        let popover = NSHostingView(rootView: MascotPopoverView(model: model, flatBackground: .gray)).fittingSize
+        return NSSize(width: popover.width + 62 + 48, height: popover.height + 48)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Wallpaper(dark: dark)
+            HStack(alignment: .bottom, spacing: 0) {
+                MascotPopoverView(
+                    model: model,
+                    flatBackground: dark ? Color(white: 0.19) : Color(white: 0.965)
+                )
+                .shadow(color: .black.opacity(dark ? 0.5 : 0.22), radius: 14, y: 4)
+                MascotViewRepresentable(frame: 2, attention: !model.activity.blockers.isEmpty)
+                    .frame(width: 62, height: 62)
+            }
+            .padding(24)
+        }
+        .onAppear {
+            // Arrow at the mascot's middle, as the presenter places it.
+            let height = NSHostingView(rootView: MascotPopoverView(model: model, flatBackground: .gray)).fittingSize.height
+            model.placement = MascotPopoverPlacement(
+                frame: .zero, arrowEdge: .trailing, arrowY: height - 31
+            )
+        }
     }
 }
 

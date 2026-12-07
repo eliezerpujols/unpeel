@@ -281,13 +281,7 @@ final class MenuBarController: NSObject {
         let activity = activityModel.activity
         let rows = activity.rowCount
         let padding: CGFloat = 12
-        var height: CGFloat
-        if rows == 0 {
-            height = padding + ActivityMenuList.emptyScrollHeight
-        } else {
-            let dividers = CGFloat(max(0, activity.sectionCount - 1)) * 9
-            height = padding + min(CGFloat(rows) * 42 + dividers, 429)
-        }
+        var height = padding + ActivityMenuList.scrollHeight(rows: rows, sections: activity.sectionCount)
         if store.selectedHostScope == .local {
             // The persisted history page is local-only.
             height += 28

@@ -1,16 +1,20 @@
 # Floating mascot (Mac)
 
 While Unpeel is in the background, the 13×13 pixel mascot (the bundled
-`MascotFrame0…3.png`) sits on the desktop. Hover it to see what agents are
-doing. Click it to bring Unpeel back. Settings ▸ Appearance ▸ Window ▸
+`MascotFrame0…3.png`) sits on the desktop. Hover it to peek at what agents
+are doing. Click it to open its popover, where clicking a Session opens a
+mini chat with it. Settings ▸ Appearance ▸ Window ▸
 **Show mascot when Unpeel is in the background** turns it on and off. It is
 on by default and stored per Mac (`AppDefaults.machine`, key
 `mascot_show_in_background`), like Keep on Top.
 
 Code: `Mascot.swift` holds the pure rules, `MascotController.swift` the state
-machine, and `MascotPanel.swift` the AppKit panels, hover card and settings
-row. Tests: `MascotTests`. Offscreen renders: `MascotSnapshotHarnessTests`
-(opt-in with `UNPEEL_MASCOT_SNAPSHOT_DIR` and a private `UNPEEL_HOME`).
+machine and the popover's model, and `MascotPanel.swift` the AppKit panels,
+the popover views and the settings row. Tests: `MascotTests` and
+`GlobalActivityMenuProjectionTests` (ordering). Offscreen renders:
+`MascotSnapshotHarnessTests` (opt-in with `UNPEEL_MASCOT_SNAPSHOT_DIR` and a
+private `UNPEEL_HOME`; `UNPEEL_MASCOT_REFERENCE` adds a side-by-side with a
+reference image).
 
 ## When it shows
 
@@ -37,12 +41,19 @@ Every input is an event, so nothing polls:
 
 ## The panels
 
-The mascot and its hover card are borderless `.nonactivatingPanel` panels
-that can never become key or main. They sit at `.floating` level with
+The mascot and its popover are borderless `.nonactivatingPanel` panels at
+`.floating` level with
 `[.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]` and
-`hidesOnDeactivate = false`. Showing, hovering, dragging and clicking never
-take focus from the app the user is in. Hover uses `.activeAlways` tracking
-areas.
+`hidesOnDeactivate = false`. Hover uses `.activeAlways` tracking areas.
+
+The mascot panel can never become key or main. The popover panel
+(`MascotPopoverPanel`) can become key, but only when its message field takes
+focus (`becomesKeyOnlyIfNeeded`, or the presenter focusing the field after a
+row click). Because the panel is non-activating, Unpeel stays in the
+background and the user stays on their Space: the other app remains
+frontmost while its keyboard goes to the field. Showing, hovering, dragging
+and clicking rows never take focus. Going back to the list or closing the
+popover gives the keyboard back to the app the user was in.
 
 The art is drawn with nearest-neighbor scaling at a whole number of device
 pixels per art pixel: 39 pt at 1× and 45.5 pt at 2×. A soft shadow keeps it
@@ -75,28 +86,116 @@ as the titlebar bell and the menu bar:
 
 The frame timer exists only while the mascot is visible and animating.
 
-## Hover card
+## The popover
 
-After a 0.35 s hover, a card opens beside the mascot. It goes on the side
-facing the screen's center, flips when that side has no room, and is clamped
-on screen.
+### Opening and closing
 
-Rows follow the activity dropdown's order: blocked ("Needs you"), then
-working, then finished and unread. Each row shows the agent icon, title, and
-either the latest alert or the project, plus its state. Rows are named by
-workspace when they span more than one. The card shows at most 5 rows, then
-"+N more". With nothing active it shows "All quiet. No agents working."
+- **Hover** peeks: the popover opens after 0.35 s and closes 0.3 s after the
+  pointer leaves both the mascot and the popover.
+- **Click** (not a drag) opens it at once and makes it sticky: leaving no
+  longer closes it, and neither does typing.
+- It closes on a **second click** of the mascot, on **Esc**, or on a **click
+  outside** it. Outside clicks are watched only while it is sticky: a global
+  mouse-down monitor for other apps (mouse events need no Accessibility
+  permission) and a local one for Unpeel's other windows. Esc works whenever
+  the popover has the keyboard. In a chat, Esc goes back to the list first.
+- **Double-click** the mascot to expand.
+- Dragging the mascot puts the popover away.
 
-Clicking a row calls `openActivitySession`, which shows the window and
-rescopes to that row's workspace.
+The popover sits beside the mascot on the side facing the screen's center,
+flips when that side has no room, is clamped on screen, and its arrow points
+at the mascot's middle (`MascotPlacement.popoverPlacement`). It uses the
+system popover material (`NSVisualEffectView`, `.popover`) masked to the
+bubble shape, the native window shadow, and the user's light or dark
+appearance.
 
-Clicking the mascot or a row brings Unpeel to the user, never the user to
-Unpeel. The window joins the desktop (Space) the user is on instead of
-switching desktops (`showMainWindowOnActiveSpace`). When it is on another
+### Expand
+
+The expand button in the list header brings the window back as it was. The
+one in a chat opens the window on that Session (`openActivitySession`,
+switching workspace when needed). Both bring Unpeel to the user, never the
+user to Unpeel: the window joins the desktop (Space) the user is on instead
+of switching desktops (`showMainWindowOnActiveSpace`). When it is on another
 display, it moves to the display under the pointer, centered and keeping its
 size (shrunk to fit). A full-screen window keeps its own Space and is just
-shown. The card stays open while it is hovered
-and closes 0.3 s after the pointer leaves both panels.
+shown.
+
+### The list
+
+The list is `ActivityMenuList`, the same list and rows as the menu-bar and
+titlebar popovers, with dividers between groups:
+
+1. needs you (blocked or attention);
+2. working;
+3. finished and unread, with **Mark all as read**;
+4. **recent**: the newest other Sessions, any state, at most
+   `GlobalActivityMenuSessions.recentCap` (5). An exited Session has a
+   hollow dot.
+
+Every group covers every workspace and is sorted newest activity first. The
+timestamp is `WorkspaceActivityMenuSession.activityAtMs`:
+
+- for Host-published rows, the Host's Recent stamp `updatedAtUnixMs` (raised
+  by `latestAlertAtUnixMs` and floored by creation);
+- for the foreground scope, `UnpeelStore.activityRecencyMs`: `lifecycleAtMs`
+  under a Host projection, else the disk scan's `sessionRecencyMs`.
+
+Ties keep workspace order, then Session id. The same sort applies to the
+menu-bar and titlebar popovers. The "recent" group is mascot-only: those
+menus are activity indicators whose empty state means "nothing active", and
+they already link the "All recent" page.
+
+The list scrolls past 8 rows. With no Sessions at all it says "No sessions
+yet".
+
+### The mini chat
+
+Clicking a row turns the popover into that Session's chat, with a ‹ back
+button. The header shows the title, `workspace › project`, the state (an
+animated spinner while working, static under Reduce Motion), the agent icon
+and the expand button.
+
+The body shows the newest 12 user prompts and agent replies. They come from
+the Host's transcript render (`session.transcript.markdown`, the same
+Markdown as Copy transcript), parsed by
+`MascotConversation.messages(fromTranscriptMarkdown:)`: `## User` and
+`## Assistant` sections are kept, and `###` sections (tools, reasoning,
+plans, file changes, info) are skipped. Which entries exist follows
+Settings ▸ Transcripts. The transcript is read through:
+
+- this window's Host connection, for the window's own workspace;
+- the bundled Host CLI (`__transcript__ markdown`), before a local Host
+  connects;
+- the workspace pool's read-only connection
+  (`WorkspacePool.transcriptMarkdown`), for another workspace.
+
+A runtime without a readable transcript shows the terminal's last 20 lines
+instead, when the window has that Session mounted. Otherwise it shows the
+latest alert and a pointer to expand. While the Session works, the chat
+re-reads every 2 s; it also re-reads when its activity changes. No timer runs
+otherwise.
+
+The message field is a plain `NSTextView`: ⏎ sends, ⇧⏎ adds a line, and Esc
+goes back. A blocked Session shows a "Waiting for your answer" hint. Agent
+select menus are only detected, not parsed into options, so there are no
+option buttons. An exited Session has no field.
+
+### Sending
+
+⏎ calls `UnpeelStore.sendActivityPrompt`, which uses the side chat's input
+path:
+
+1. Reveal the Session in this window (`revealGlobalActivitySession`, which
+   switches workspace when needed and never activates the app).
+2. Queue a `SideChatInputRequest(.prompt)`.
+
+The pane showing the Session then types the text straight into the session
+input (`SideChatInput`; for Host-managed panes, the Host's
+`session.input.write`), with bracketed paste when the program enabled it,
+and presses Return 0.2 s later. Nothing goes through the pasteboard, and
+nothing writes to a PTY around the app's input path. A Session that never
+mounts frees the queue after 15 s. Unsent drafts are kept per Session while
+the app runs.
 
 ## One mascot per Mac
 
@@ -118,5 +217,5 @@ Known limits:
 
 - The holder evaluates Keep on Top and window visibility for its own window
   only.
-- A click brings back the holder's window, which then rescopes to the
-  Session's workspace.
+- Expanding, and sending from a chat, use the holder's window, which
+  rescopes to the Session's workspace.

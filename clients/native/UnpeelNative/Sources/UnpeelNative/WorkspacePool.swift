@@ -437,6 +437,18 @@ final class WorkspacePool: ObservableObject {
         attentionKeys.contains(key)
     }
 
+    /// One Session's Markdown transcript over this workspace's read-only
+    /// pooled connection (`session.transcript.markdown`, a read like the
+    /// bootstrap; nothing here writes). Nil when the workspace is not
+    /// pooled right now (it is the foreground, or unreachable) or its Host
+    /// lacks the capability.
+    func transcriptMarkdown(forKey key: String, sessionID: String, entries: Int?) async -> String? {
+        guard let backend = self.entries[key]?.pooledBackend?.backend,
+              snapshots[key]?.hostProtocol?.supports("session.transcript.markdown") == true
+        else { return nil }
+        return try? await backend.transcriptMarkdown(sessionID: sessionID, entries: entries).markdown
+    }
+
     // MARK: - Entry loops
 
     private func startEntry(_ target: Target) {
