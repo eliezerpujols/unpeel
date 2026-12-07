@@ -210,7 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
     /// Global palette: bring the window to the desktop the user is on
     /// instead of switching desktops to reach it. A full-screen window has
     /// its own Space and can't move, so it is just shown.
-    func showMainWindowOnActiveSpace() {
+    ///
+    /// `onScreenWithMouse` (the floating mascot): also move the window onto
+    /// the display the pointer is on when it is elsewhere, keeping its size
+    /// (clamped to that display) and centering it there.
+    func showMainWindowOnActiveSpace(onScreenWithMouse: Bool = false) {
         guard let window, !window.styleMask.contains(.fullScreen) else {
             showMainWindow()
             return
@@ -219,12 +223,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
         if !saved.contains(.canJoinAllSpaces) {
             window.collectionBehavior = saved.union(.moveToActiveSpace)
         }
+        if onScreenWithMouse,
+           !window.isMiniaturized,
+           let target = Self.screen(containing: NSEvent.mouseLocation),
+           window.screen != target {
+            window.setFrame(
+                Self.frame(window.frame, centeredIn: target.visibleFrame),
+                display: false
+            )
+        }
         showMainWindow()
         // Restore after the move, so normal ⌘Tab / Dock clicks still go to
         // the window's (new) desktop like any other app.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak window] in
             window?.collectionBehavior = saved
         }
+    }
+
+    static func screen(containing point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
+    }
+
+    /// `frame`'s size (shrunk to fit) centered in `area`.
+    static func frame(_ frame: NSRect, centeredIn area: NSRect) -> NSRect {
+        let width = min(frame.width, area.width)
+        let height = min(frame.height, area.height)
+        return NSRect(
+            x: (area.midX - width / 2).rounded(),
+            y: (area.midY - height / 2).rounded(),
+            width: width,
+            height: height
+        )
     }
 
     func showMainWindow() {
@@ -1147,8 +1176,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
 
     /// Menu-bar global activity click: qualify by workspace before selecting,
     /// since Session ids are Host-local rather than fleet-global.
-    func openActivitySession(_ item: GlobalActivityMenuItem) {
-        showMainWindow()
+    func openActivitySession(_ item: GlobalActivityMenuItem, onActiveSpace: Bool = false) {
+        if onActiveSpace {
+            showMainWindowOnActiveSpace(onScreenWithMouse: true)
+        } else {
+            showMainWindow()
+        }
         DispatchQueue.main.async { [weak self] in
             self?.store?.revealGlobalActivitySession(
                 workspaceKey: item.workspaceKey,
@@ -1178,8 +1211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, SPUU
                 displays: { MascotDisplay.current() }
             ),
             presenter: MascotPanelPresenter(),
-            onOpen: { [weak self] in self?.showMainWindow() },
-            onSelect: { [weak self] item in self?.openActivitySession(item) }
+            // The mascot brings Unpeel to the user, never the user to
+            // Unpeel: the window comes to this desktop and this display.
+            onOpen: { [weak self] in self?.showMainWindowOnActiveSpace(onScreenWithMouse: true) },
+            onSelect: { [weak self] item in self?.openActivitySession(item, onActiveSpace: true) }
         )
         controller.start(
             activityPublisher: store.globalActivityMenu.$activity.eraseToAnyPublisher(),

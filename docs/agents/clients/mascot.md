@@ -88,7 +88,14 @@ workspace when they span more than one. The card shows at most 5 rows, then
 "+N more". With nothing active it shows "All quiet. No agents working."
 
 Clicking a row calls `openActivitySession`, which shows the window and
-rescopes to that row's workspace. The card stays open while it is hovered
+rescopes to that row's workspace.
+
+Clicking the mascot or a row brings Unpeel to the user, never the user to
+Unpeel. The window joins the desktop (Space) the user is on instead of
+switching desktops (`showMainWindowOnActiveSpace`). When it is on another
+display, it moves to the display under the pointer, centered and keeping its
+size (shrunk to fit). A full-screen window keeps its own Space and is just
+shown. The card stays open while it is hovered
 and closes 0.3 s after the pointer leaves both panels.
 
 ## One mascot per Mac

@@ -24,6 +24,20 @@ final class MascotTests: XCTestCase {
 
     // MARK: Show / hide
 
+    /// A mascot click centers the window on the display under the pointer,
+    /// keeping its size and shrinking it only to fit.
+    func testWindowCentersOnTheMascotDisplay() {
+        let area = NSRect(x: 1512, y: 0, width: 1920, height: 1050)
+        XCTAssertEqual(
+            AppDelegate.frame(NSRect(x: 10, y: 20, width: 1200, height: 800), centeredIn: area),
+            NSRect(x: 1512 + 360, y: 125, width: 1200, height: 800)
+        )
+        XCTAssertEqual(
+            AppDelegate.frame(NSRect(x: 0, y: 0, width: 2400, height: 1400), centeredIn: area),
+            area
+        )
+    }
+
     func testShowsOnlyWhenEnabledInBackgroundUnpinnedWithAVisibleWindow() {
         let shown = MascotConditions(
             enabled: true, unpeelActive: false, pinned: false, window: .visible, ownsMascot: true
