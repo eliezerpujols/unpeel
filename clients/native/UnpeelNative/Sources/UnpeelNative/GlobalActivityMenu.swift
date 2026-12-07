@@ -188,7 +188,7 @@ struct GlobalActivityMenuSessions: Equatable {
     var recent: [GlobalActivityMenuItem] = []
 
     static let empty = GlobalActivityMenuSessions()
-    static let recentCap = 5
+    static let recentCap = 8
 
     init() {}
 

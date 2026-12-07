@@ -259,6 +259,7 @@ final class MascotPanelPresenter: MascotPresenting {
     private let mascotPanel = MascotPanel()
     private let mascotView = MascotView()
     private let popoverPanel = MascotPopoverPanel()
+    private let popoverRoot = MascotBubbleEffectView(frame: .zero)
     private var popoverHost: MascotPopoverHostingView<MascotPopoverView>?
     private weak var popoverModel: MascotPopoverModel?
     /// The app that was frontmost when the popover took the keyboard; it
@@ -334,35 +335,12 @@ final class MascotPanelPresenter: MascotPresenting {
     // MARK: Popover
 
     func showPopover(_ model: MascotPopoverModel, beside mascot: NSRect) {
-        let host: MascotPopoverHostingView<MascotPopoverView>
-        if let existing = popoverHost, popoverModel === model {
-            host = existing
-        } else {
-            host = MascotPopoverHostingView(rootView: MascotPopoverView(model: model))
-            host.onHover = { [weak self] hovering in self?.events.popoverHover(hovering) }
-            host.sizingOptions = []
-            popoverHost = host
-            popoverModel = model
-        }
-        // The host has no sizing options (it must never resize the panel by
-        // itself), so its own fittingSize is zero; measure the view apart.
-        let size = Self.popoverSize(model)
-        guard size.width > 0, size.height > 0 else { return }
         let area = NSScreen.screens
             .first { $0.frame.intersects(mascot) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame
             ?? mascot
-        let placement = MascotPlacement.popoverPlacement(size: size, mascot: mascot, area: area)
-        model.placement = placement
-        host.frame = NSRect(origin: .zero, size: placement.frame.size)
-        let wasVisible = popoverPanel.isVisible
-        popoverPanel.setFrame(placement.frame, display: false)
-        if popoverPanel.contentView !== host { popoverPanel.contentView = host }
-        // Recompute the native shadow from the new bubble's shape.
-        host.layoutSubtreeIfNeeded()
-        popoverPanel.display()
-        popoverPanel.invalidateShadow()
-        if !wasVisible {
+        guard preparePopover(model, beside: mascot, in: area) != nil else { return }
+        if !popoverPanel.isVisible {
             popoverPanel.alphaValue = 0
             popoverPanel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { context in
@@ -372,9 +350,54 @@ final class MascotPanelPresenter: MascotPresenting {
         }
     }
 
+    /// Everything but ordering in: size, place, and build the panel's
+    /// content (the material root with the SwiftUI host on top). Tests call
+    /// this directly, so the panel is never put on screen.
+    @discardableResult
+    func preparePopover(
+        _ model: MascotPopoverModel, beside mascot: NSRect, in area: NSRect
+    ) -> MascotPopoverPlacement? {
+        let host: MascotPopoverHostingView<MascotPopoverView>
+        if let existing = popoverHost, popoverModel === model {
+            host = existing
+        } else {
+            host = MascotPopoverHostingView(rootView: MascotPopoverView(model: model))
+            host.onHover = { [weak self] hovering in self?.events.popoverHover(hovering) }
+            host.sizingOptions = []
+            host.autoresizingMask = [.width, .height]
+            popoverHost = host
+            popoverModel = model
+        }
+        // The host has no sizing options (it must never resize the panel by
+        // itself), so its own fittingSize is zero; measure the view apart.
+        let size = Self.popoverSize(model)
+        guard size.width > 0, size.height > 0 else { return nil }
+        let placement = MascotPlacement.popoverPlacement(size: size, mascot: mascot, area: area)
+        model.placement = placement
+        popoverPanel.setFrame(placement.frame, display: false)
+        let bounds = NSRect(origin: .zero, size: placement.frame.size)
+        if popoverPanel.contentView !== popoverRoot { popoverPanel.contentView = popoverRoot }
+        popoverRoot.frame = bounds
+        popoverRoot.shape = MascotBubbleShape(arrowEdge: placement.arrowEdge, arrowY: placement.arrowY)
+        if host.superview !== popoverRoot {
+            popoverRoot.subviews.forEach { $0.removeFromSuperview() }
+            popoverRoot.addSubview(host)
+        }
+        host.frame = bounds
+        popoverRoot.layoutSubtreeIfNeeded()
+        popoverRoot.updateMask()
+        // Recompute the native shadow from the new bubble's shape.
+        popoverPanel.display()
+        popoverPanel.invalidateShadow()
+        return placement
+    }
+
+    /// For tests: the popover window, never ordered in by them.
+    var popoverWindow: NSPanel { popoverPanel }
+
     func hidePopover() {
         popoverPanel.orderOut(nil)
-        popoverPanel.contentView = nil
+        popoverHost?.removeFromSuperview()
         popoverHost = nil
         popoverModel = nil
     }
@@ -440,8 +463,11 @@ final class MascotPanelPresenter: MascotPresenting {
 
 // MARK: - The popover
 
-/// The bubble: a rounded card with an arrow on the edge facing the mascot,
-/// `arrowY` points down from the top.
+/// The bubble: one continuous outline around a rounded card that detours
+/// out through the arrow on the edge facing the mascot, so the fill, the
+/// hairline and the native shadow all read as a single shape. `arrowY`
+/// points down from the top and is kept on the straight part of the edge
+/// (`MascotPopoverPlacement.arrowInset` from either end).
 struct MascotBubbleShape: Shape {
     var arrowEdge: MascotPopoverPlacement.Edge
     var arrowY: CGFloat
@@ -454,51 +480,85 @@ struct MascotBubbleShape: Shape {
         let card = arrowEdge == .leading
             ? CGRect(x: rect.minX + depth, y: rect.minY, width: rect.width - depth, height: rect.height)
             : CGRect(x: rect.minX, y: rect.minY, width: rect.width - depth, height: rect.height)
+        let r = min(radius, card.width / 2, card.height / 2)
         let half = arrowWidth / 2
-        let mid = min(max(arrowY, radius + half), rect.height - radius - half)
-        var path = Path(roundedRect: card, cornerRadius: radius, style: .continuous)
-        var arrow = Path()
-        if arrowEdge == .leading {
-            arrow.move(to: CGPoint(x: card.minX + 1, y: mid - half))
-            arrow.addQuadCurve(to: CGPoint(x: rect.minX, y: mid), control: CGPoint(x: rect.minX + depth * 0.35, y: mid - half * 0.25))
-            arrow.addQuadCurve(to: CGPoint(x: card.minX + 1, y: mid + half), control: CGPoint(x: rect.minX + depth * 0.35, y: mid + half * 0.25))
-        } else {
-            arrow.move(to: CGPoint(x: card.maxX - 1, y: mid - half))
-            arrow.addQuadCurve(to: CGPoint(x: rect.maxX, y: mid), control: CGPoint(x: rect.maxX - depth * 0.35, y: mid - half * 0.25))
-            arrow.addQuadCurve(to: CGPoint(x: card.maxX - 1, y: mid + half), control: CGPoint(x: rect.maxX - depth * 0.35, y: mid + half * 0.25))
+        let mid = MascotPopoverPlacement.clampArrowY(arrowY, height: rect.height)
+        let minX = card.minX, maxX = card.maxX, minY = card.minY, maxY = card.maxY
+
+        var path = Path()
+        // Clockwise in a y-down space, starting after the top-left corner.
+        path.move(to: CGPoint(x: minX + r, y: minY))
+        path.addLine(to: CGPoint(x: maxX - r, y: minY))
+        path.addArc(tangent1End: CGPoint(x: maxX, y: minY), tangent2End: CGPoint(x: maxX, y: minY + r), radius: r)
+        if arrowEdge == .trailing {
+            path.addLine(to: CGPoint(x: maxX, y: mid - half))
+            Self.addArrow(to: &path, baseX: maxX, mid: mid, half: half, depth: depth, direction: 1)
         }
-        arrow.closeSubpath()
-        path.addPath(arrow)
+        path.addLine(to: CGPoint(x: maxX, y: maxY - r))
+        path.addArc(tangent1End: CGPoint(x: maxX, y: maxY), tangent2End: CGPoint(x: maxX - r, y: maxY), radius: r)
+        path.addLine(to: CGPoint(x: minX + r, y: maxY))
+        path.addArc(tangent1End: CGPoint(x: minX, y: maxY), tangent2End: CGPoint(x: minX, y: maxY - r), radius: r)
+        if arrowEdge == .leading {
+            path.addLine(to: CGPoint(x: minX, y: mid + half))
+            Self.addArrow(to: &path, baseX: minX, mid: mid, half: half, depth: depth, direction: -1)
+        }
+        path.addLine(to: CGPoint(x: minX, y: minY + r))
+        path.addArc(tangent1End: CGPoint(x: minX, y: minY), tangent2End: CGPoint(x: minX + r, y: minY), radius: r)
+        path.closeSubpath()
         return path
     }
+
+    /// From the edge out to a softly rounded tip and back. `direction` is
+    /// +1 going down the trailing edge, -1 going up the leading edge.
+    private static func addArrow(
+        to path: inout Path, baseX: CGFloat, mid: CGFloat, half: CGFloat, depth: CGFloat, direction: CGFloat
+    ) {
+        let out: CGFloat = direction > 0 ? 1 : -1 // trailing tips point right
+        let tipX = baseX + out * depth
+        let start = mid - direction * half
+        let end = mid + direction * half
+        // A gentle flare off the edge, straight-ish flanks, a round tip.
+        path.addCurve(
+            to: CGPoint(x: baseX + out * depth * 0.82, y: mid - direction * 2.2),
+            control1: CGPoint(x: baseX + out * depth * 0.30, y: start + direction * half * 0.30),
+            control2: CGPoint(x: baseX + out * depth * 0.62, y: mid - direction * 4.5)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: baseX + out * depth * 0.82, y: mid + direction * 2.2),
+            control: CGPoint(x: tipX, y: mid)
+        )
+        path.addCurve(
+            to: CGPoint(x: baseX, y: end),
+            control1: CGPoint(x: baseX + out * depth * 0.62, y: mid + direction * 4.5),
+            control2: CGPoint(x: baseX + out * depth * 0.30, y: end - direction * half * 0.30)
+        )
+    }
 }
 
-/// The popover material (the system popover's), clipped to the bubble.
-/// Offscreen renders can't capture a live blur, so they pass a flat
-/// stand-in color instead.
-private struct MascotBubbleBackground: NSViewRepresentable {
-    let shape: MascotBubbleShape
-
-    func makeNSView(context _: Context) -> MascotBubbleEffectView {
-        let view = MascotBubbleEffectView()
-        view.material = .popover
-        view.blendingMode = .behindWindow
-        view.state = .active
-        view.shape = shape
-        return view
-    }
-
-    func updateNSView(_ view: MascotBubbleEffectView, context _: Context) {
-        view.shape = shape
-    }
-}
-
-/// Re-masks to the bubble whenever its size or arrow changes.
-private final class MascotBubbleEffectView: NSVisualEffectView {
+/// The popover's window root: the system popover material, masked to the
+/// bubble, owned by AppKit rather than nested in SwiftUI. It blends with
+/// what is behind the window (`.behindWindow`) and stays `.active` because
+/// Unpeel is never the active app while the popover shows.
+final class MascotBubbleEffectView: NSVisualEffectView {
     var shape: MascotBubbleShape? { didSet { needsLayout = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        material = .popover
+        blendingMode = .behindWindow
+        state = .active
+        isEmphasized = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func layout() {
         super.layout()
+        updateMask()
+    }
+
+    func updateMask() {
         let size = bounds.size
         guard let shape, size.width > 0, size.height > 0 else { return }
         let path = shape.path(in: CGRect(origin: .zero, size: size))
@@ -514,7 +574,8 @@ private final class MascotBubbleEffectView: NSVisualEffectView {
 
 struct MascotPopoverView: View {
     @ObservedObject var model: MascotPopoverModel
-    /// Offscreen renders: a flat fill in place of the live blur.
+    /// Offscreen renders: a flat fill in place of the live material, which
+    /// a capture can't draw.
     var flatBackground: Color? = nil
 
     static let width: CGFloat = 360
@@ -536,14 +597,10 @@ struct MascotPopoverView: View {
         }
         .frame(width: Self.width)
         .padding(model.placement.arrowEdge == .leading ? .leading : .trailing, MascotPopoverPlacement.arrowDepth)
-        .background {
-            if let flatBackground {
-                shape.fill(flatBackground)
-            } else {
-                MascotBubbleBackground(shape: shape)
-            }
-        }
-        .overlay(shape.stroke(Theme.foreground.opacity(0.1), lineWidth: 0.5))
+        // Live, the material is the panel's root view (`MascotBubbleEffectView`);
+        // SwiftUI draws only the content and the hairline on top of it.
+        .background { if let flatBackground { shape.fill(flatBackground) } }
+        .overlay(shape.stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         .contentShape(shape)
         .onExitCommand { model.actions.escape() }
     }
@@ -559,7 +616,7 @@ private struct MascotListPage: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(summary(activity))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.mutedForeground)
                 Spacer(minLength: 0)
                 MascotHeaderButton(icon: .expand, help: "Open Unpeel here") {
@@ -779,6 +836,7 @@ struct MascotConversationView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
+                .scrollerStyleOverlay()
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: conversation) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
