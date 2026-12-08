@@ -4238,6 +4238,14 @@ pub fn adopt_caller_identity() -> Option<String> {
 /// Every workspace home a caller may belong to: the current one first, then
 /// the machine home and each registered workspace.
 fn caller_candidate_homes() -> Vec<std::path::PathBuf> {
+    // An explicit UNPEEL_HOME (a scoped workspace, a test's private home) is
+    // binding: identity is never adopted from outside it. Only a caller whose
+    // launcher stripped the variable searches the other homes.
+    let explicit = std::env::var_os("UNPEEL_HOME")
+        .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
+    if explicit {
+        return vec![crate::app_paths::unpeel_home()];
+    }
     let real = crate::app_paths::real_unpeel_home();
     let mut homes = vec![crate::app_paths::unpeel_home(), real.clone()];
     homes.extend(
@@ -4986,6 +4994,14 @@ mod tests {
         let found =
             resolve_external_caller(&[gate, self_pid], &[personal, work.clone()], |_| Vec::new());
         assert_eq!(found, Some(("work-codex".to_string(), work)));
+    }
+
+    #[test]
+    fn explicit_unpeel_home_is_the_only_home_searched() {
+        // Tests run with a private UNPEEL_HOME; the identity search must
+        // never reach the real machine home from there.
+        let homes = caller_candidate_homes();
+        assert_eq!(homes, vec![crate::app_paths::unpeel_home()]);
     }
 
     #[test]
