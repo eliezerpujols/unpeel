@@ -75,6 +75,20 @@ channel semantics.
   start-time-verified `PidIdentity::Matches` ancestor grants identity (fail
   closed on recycled pids and unverifiable legacy manifests). Writing into the
   calling session's own terminal is refused.
+- When the inherited identity is missing or names a Session that no longer
+  exists, the gate and the `unpeel` CLI run `adopt_caller_identity` once at
+  startup. It searches every workspace home (the current one, the machine
+  home, and each `profiles.json` record), so an env-stripped Codex gate in a
+  scoped workspace is found too. It first does the verified ancestry walk, then
+  reads the provider conversation id from an ancestor's command line
+  (`--session-id`, else `--resume`/`-r`, or a `resume`/`fork` subcommand). The
+  Session whose captured conversation (`provider-session.json`) or launch
+  command names that id is the caller; when several live Sessions match, the
+  newest wins. This ties an agent that outlived its Session back to the live
+  one (a Claude Code background agent under Claude's daemon keeps the
+  `UNPEEL_SESSION_ID` of whichever Session first started that daemon). The
+  process then adopts that Session's id and workspace home. Only that
+  Session's own Agent access roles apply.
 - `agents.read_transcript` uses the shared provider transcript API in
   `crates/unpeel-core/src/transcripts/mod.rs`, so adapter/parser changes affect
   MCP and remote clients together. It refuses a transcript when the observed

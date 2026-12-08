@@ -4197,6 +4197,207 @@ fn session_for_ancestors(
     None
 }
 
+/// Settle who is calling before a long-lived MCP process (the gate, the
+/// unified server) starts serving, when its inherited identity is missing or
+/// points at a Session that no longer exists.
+///
+/// Two launch shapes need this:
+/// - launchers that strip their MCP children's environment (Codex), where
+///   the pid-ancestry fallback must also search the other workspace homes,
+///   because the stripped `UNPEEL_HOME` no longer says which one;
+/// - agents that outlive the Session they were started from (a Claude Code
+///   background agent runs under Claude's own daemon and keeps the
+///   `UNPEEL_SESSION_ID` of whatever Session first started that daemon).
+///   They are tied back to a live Session by their provider conversation id:
+///   the Session whose captured conversation, or launch command, names it.
+///
+/// On a match the process adopts that Session and its workspace home
+/// (`UNPEEL_SESSION_ID` / `UNPEEL_HOME`), so every later call — identity,
+/// roles, the Host it talks to — is that Session's. The adopted Session's own
+/// Agent access roles apply; nothing is granted beyond them. Call it once,
+/// at startup, before any thread is spawned.
+pub fn adopt_caller_identity() -> Option<String> {
+    if let Some(id) = env_session_id() {
+        if session_host::load_manifest(&id).is_some() {
+            return None;
+        }
+    }
+    let homes = caller_candidate_homes();
+    let chain = ancestor_chain(std::process::id(), parent_pid_of);
+    let (id, home) = resolve_external_caller(&chain, &homes, process_args_of)?;
+    std::env::set_var("UNPEEL_HOME", &home);
+    std::env::set_var("UNPEEL_SESSION_ID", &id);
+    trace(&format!(
+        "adopted caller identity self={id} home={} pid={}",
+        home.display(),
+        std::process::id()
+    ));
+    Some(id)
+}
+
+/// Every workspace home a caller may belong to: the current one first, then
+/// the machine home and each registered workspace.
+fn caller_candidate_homes() -> Vec<std::path::PathBuf> {
+    let real = crate::app_paths::real_unpeel_home();
+    let mut homes = vec![crate::app_paths::unpeel_home(), real.clone()];
+    homes.extend(
+        crate::app_paths::read_workspace_registry(&real)
+            .into_iter()
+            .map(|record| record.home),
+    );
+    let mut seen = HashSet::new();
+    homes.retain(|home| seen.insert(home.clone()));
+    homes
+}
+
+fn ancestor_chain(start: u32, parent_of: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
+    const MAX_ANCESTOR_HOPS: usize = 12;
+    let mut chain = vec![start];
+    let mut current = start;
+    while chain.len() < MAX_ANCESTOR_HOPS {
+        match parent_of(current) {
+            Some(parent) if parent > 1 => {
+                chain.push(parent);
+                current = parent;
+            }
+            _ => break,
+        }
+    }
+    chain
+}
+
+fn process_args_of(pid: u32) -> Vec<String> {
+    std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn running_manifests_in(
+    home: &std::path::Path,
+) -> Vec<(HostedSessionManifest, std::path::PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(home.join("app-sessions")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let dir = entry.path();
+            let raw = std::fs::read(dir.join("manifest.json")).ok()?;
+            let manifest = serde_json::from_slice::<HostedSessionManifest>(&raw).ok()?;
+            (manifest.state == HostedSessionState::Running).then_some((manifest, dir))
+        })
+        .collect()
+}
+
+/// (Session id, workspace home) for a caller whose environment did not name
+/// a live Session: a verified pid ancestor first (in any home), then the
+/// provider conversation named on an ancestor's command line.
+fn resolve_external_caller(
+    chain: &[u32],
+    homes: &[std::path::PathBuf],
+    args_of: impl Fn(u32) -> Vec<String>,
+) -> Option<(String, std::path::PathBuf)> {
+    let per_home: Vec<_> = homes
+        .iter()
+        .map(|home| (home.clone(), running_manifests_in(home)))
+        .collect();
+    for (home, sessions) in &per_home {
+        let manifests: Vec<_> = sessions
+            .iter()
+            .map(|(manifest, _)| manifest.clone())
+            .collect();
+        let parents: HashMap<u32, u32> = chain.windows(2).map(|pair| (pair[0], pair[1])).collect();
+        if let Some(id) =
+            session_for_ancestors(chain[0], |pid| parents.get(&pid).copied(), &manifests)
+        {
+            return Some((id, home.clone()));
+        }
+    }
+    for pid in chain {
+        for conversation in conversation_ids_in_args(&args_of(*pid)) {
+            let mut matches: Vec<(u64, String, std::path::PathBuf)> = Vec::new();
+            for (home, sessions) in &per_home {
+                for (manifest, dir) in sessions {
+                    let captured = crate::session_ops::provider_session_marker_at(dir).0;
+                    let launched = conversation_ids_in_args(
+                        &manifest
+                            .session
+                            .command
+                            .split_whitespace()
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>(),
+                    );
+                    if captured.as_deref() == Some(conversation.as_str())
+                        || launched.contains(&conversation)
+                    {
+                        matches.push((
+                            manifest.session.created_at,
+                            manifest.session.id.clone(),
+                            home.clone(),
+                        ));
+                    }
+                }
+            }
+            // Several live Sessions on one conversation: the newest is the
+            // one the user is working in.
+            if let Some((_, id, home)) = matches.into_iter().max_by_key(|entry| entry.0) {
+                return Some((id, home));
+            }
+        }
+    }
+    None
+}
+
+/// Provider conversation ids named on a command line: the value of
+/// `--session-id`, else `--resume`/`-r`, or the id after a `resume`/`fork`
+/// subcommand (Codex). Only UUID-shaped values count; quotes are stripped.
+fn conversation_ids_in_args(args: &[String]) -> Vec<String> {
+    fn uuid(token: &str) -> Option<String> {
+        let token = token.trim_matches(|c| c == '\'' || c == '"');
+        let token = token.split_once('=').map_or(token, |(_, value)| value);
+        let shaped = token.len() == 36
+            && token.chars().enumerate().all(|(index, c)| {
+                if matches!(index, 8 | 13 | 18 | 23) {
+                    c == '-'
+                } else {
+                    c.is_ascii_hexdigit()
+                }
+            });
+        shaped.then(|| token.to_ascii_lowercase())
+    }
+    let mut explicit = Vec::new();
+    let mut resumed = Vec::new();
+    for (index, arg) in args.iter().enumerate() {
+        let next = args.get(index + 1).map(String::as_str).unwrap_or_default();
+        let flag = arg.split('=').next().unwrap_or_default();
+        let value = if arg.contains('=') {
+            arg.as_str()
+        } else {
+            next
+        };
+        match flag {
+            "--session-id" => explicit.extend(uuid(value)),
+            "--resume" | "-r" => resumed.extend(uuid(value)),
+            "resume" | "fork" => resumed.extend(uuid(next)),
+            _ => {}
+        }
+    }
+    // A forked launch names its new conversation with --session-id and the
+    // one it forked from with --resume: the new one is who is calling.
+    if explicit.is_empty() {
+        resumed
+    } else {
+        explicit
+    }
+}
+
 fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key)
         .and_then(Value::as_str)
@@ -4655,6 +4856,136 @@ mod tests {
             transcript_binding_json(&bound)["bound_to_active_agent"],
             true
         );
+    }
+
+    fn write_session(home: &Path, manifest: &HostedSessionManifest, captured: Option<&str>) {
+        let dir = home.join("app-sessions").join(&manifest.session.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec(manifest).unwrap(),
+        )
+        .unwrap();
+        if let Some(conversation) = captured {
+            crate::session_ops::set_provider_session_at(
+                &dir,
+                Some(conversation),
+                None,
+                Some("claude"),
+            )
+            .unwrap();
+        }
+    }
+
+    fn argv(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    const CONV_A: &str = "33f1fdf0-2565-4f3d-bca6-9dce0507e814";
+    const CONV_B: &str = "03597fb9-1bd3-4759-845b-0645007f0402";
+
+    #[test]
+    fn conversation_ids_prefer_the_new_session_id_of_a_fork() {
+        let forked = argv(&format!(
+            "/x/claude/versions/2.1.336 --session-id {CONV_A} --fork-session --resume /p/3be.jsonl"
+        ));
+        assert_eq!(conversation_ids_in_args(&forked), vec![CONV_A.to_string()]);
+        let quoted = argv(&format!("claude --resume '{CONV_A}'"));
+        assert_eq!(conversation_ids_in_args(&quoted), vec![CONV_A.to_string()]);
+        let codex = argv(&format!(
+            "codex resume {CONV_B} --dangerously-bypass-approvals-and-sandbox"
+        ));
+        assert_eq!(conversation_ids_in_args(&codex), vec![CONV_B.to_string()]);
+        let equals = argv(&format!("claude --session-id={CONV_B}"));
+        assert_eq!(conversation_ids_in_args(&equals), vec![CONV_B.to_string()]);
+        assert!(conversation_ids_in_args(&argv("claude --resume not-a-uuid")).is_empty());
+        assert!(conversation_ids_in_args(&argv("zsh -l -i")).is_empty());
+    }
+
+    #[test]
+    fn background_agent_is_tied_to_the_session_resuming_its_conversation() {
+        let temp = tempfile::tempdir().unwrap();
+        let personal = temp.path().join("p");
+        let work = temp.path().join("w");
+        let orch = test_manifest(
+            "orch",
+            "p",
+            Path::new("/tmp"),
+            &format!("claude --resume '{CONV_A}'"),
+        );
+        write_session(&work, &orch, Some(CONV_B));
+        let other = test_manifest("other", "p", Path::new("/tmp"), "claude");
+        write_session(
+            &personal,
+            &other,
+            Some("11111111-1111-1111-1111-111111111111"),
+        );
+        // gate -> claude (bg conversation A) -> claude daemon pty host
+        let chain = vec![900, 901, 902];
+        let found =
+            resolve_external_caller(&chain, &[personal.clone(), work.clone()], |pid| match pid {
+                901 => argv(&format!(
+                    "claude --session-id {CONV_A} --fork-session --resume /x.jsonl"
+                )),
+                _ => Vec::new(),
+            });
+        assert_eq!(found, Some(("orch".to_string(), work)));
+    }
+
+    #[test]
+    fn captured_conversation_matches_and_newest_live_session_wins() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("h");
+        let mut old = test_manifest("old", "p", Path::new("/tmp"), "claude");
+        old.session.created_at = 10;
+        write_session(&home, &old, Some(CONV_B));
+        let mut new = test_manifest("new", "p", Path::new("/tmp"), "claude");
+        new.session.created_at = 20;
+        write_session(&home, &new, Some(CONV_B));
+        let mut exited = test_manifest("exited", "p", Path::new("/tmp"), "claude");
+        exited.session.created_at = 30;
+        exited.state = HostedSessionState::Exited;
+        write_session(&home, &exited, Some(CONV_B));
+        let found = resolve_external_caller(&[7, 8], std::slice::from_ref(&home), |pid| {
+            if pid == 8 {
+                argv(&format!("claude --resume {CONV_B}"))
+            } else {
+                Vec::new()
+            }
+        });
+        assert_eq!(found, Some(("new".to_string(), home)));
+    }
+
+    #[test]
+    fn unknown_conversation_stays_unknown() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("h");
+        write_session(
+            &home,
+            &test_manifest("s", "p", Path::new("/tmp"), "claude"),
+            Some(CONV_B),
+        );
+        let found = resolve_external_caller(&[7, 8], &[home], |_| {
+            argv(&format!("claude --session-id {CONV_A}"))
+        });
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn stripped_env_ancestry_is_found_in_another_workspace_home() {
+        let temp = tempfile::tempdir().unwrap();
+        let personal = temp.path().join("p");
+        let work = temp.path().join("w");
+        std::fs::create_dir_all(personal.join("app-sessions")).unwrap();
+        let self_pid = std::process::id();
+        let mut shell = test_manifest("work-codex", "p", Path::new("/tmp"), "codex");
+        shell.pid = Some(self_pid);
+        shell.pid_started_at = session_host::process_start_time_ms(self_pid);
+        write_session(&work, &shell, None);
+        let gate = u32::MAX;
+        let found =
+            resolve_external_caller(&[gate, self_pid], &[personal, work.clone()], |_| Vec::new());
+        assert_eq!(found, Some(("work-codex".to_string(), work)));
     }
 
     #[test]
@@ -5528,7 +5859,10 @@ mod tests {
             "mcp_default_access": { "role": "send", "reach": "project" },
         }));
         assert_eq!(writers.effective_role(Some(&child)), McpRole::Write);
-        assert_eq!(current_session_access_json(&writers, &child)["can_create_sessions"], false);
+        assert_eq!(
+            current_session_access_json(&writers, &child)["can_create_sessions"],
+            false
+        );
 
         // A fresh install (no key) keeps Read.
         let fresh = security_from_state(&json!({}));

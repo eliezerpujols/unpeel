@@ -31,7 +31,14 @@ fn main() {
                 std::process::exit(2);
             }
         }
-        Ok(None) => {}
+        Ok(None) => {
+            // An agent whose inherited Session is gone (a background agent
+            // that outlived it) is tied back to its live Session before any
+            // verb runs, so identity and workspace are that Session's.
+            if std::env::var_os("UNPEEL_SESSION_ID").is_some() {
+                unpeel_core::mcp_host::adopt_caller_identity();
+            }
+        }
         Err(error) => {
             eprintln!("unpeel: {error}");
             std::process::exit(2);
