@@ -118,6 +118,9 @@ pub struct Integration {
     /// The runtime's own user skills folder, where the integration writes
     /// Unpeel's native skills (`native_skills`).
     pub skills_dir: Option<SkillsDirFn>,
+    /// Lists the runtime's own background agents and opens one in a terminal
+    /// (`adapter/agents.rs`), so Unpeel can adopt them as Sessions.
+    pub background_agents: Option<crate::external_agents::BackgroundAgentsAdapter>,
 }
 
 impl Integration {
@@ -130,7 +133,16 @@ impl Integration {
             full_permissions: None,
             trust_folder: None,
             skills_dir: None,
+            background_agents: None,
         }
+    }
+
+    pub const fn with_background_agents(
+        mut self,
+        adapter: crate::external_agents::BackgroundAgentsAdapter,
+    ) -> Self {
+        self.background_agents = Some(adapter);
+        self
     }
 
     pub const fn with_full_permissions(mut self, full_permissions: fn(&str) -> String) -> Self {
@@ -138,10 +150,7 @@ impl Integration {
         self
     }
 
-    pub const fn with_trust_folder(
-        mut self,
-        trust_folder: TrustFolderFn,
-    ) -> Self {
+    pub const fn with_trust_folder(mut self, trust_folder: TrustFolderFn) -> Self {
         self.trust_folder = Some(trust_folder);
         self
     }
@@ -174,6 +183,21 @@ include!(concat!(
     env!("OUT_DIR"),
     "/integration_adapters_generated.rs"
 ));
+
+/// Every runtime that can list its background agents, by legacy slug.
+pub fn background_agent_adapters() -> Vec<(
+    &'static str,
+    crate::external_agents::BackgroundAgentsAdapter,
+)> {
+    INTEGRATIONS
+        .iter()
+        .filter_map(|(slug, integration)| {
+            integration
+                .background_agents
+                .map(|adapter| (*slug, adapter))
+        })
+        .collect()
+}
 
 pub(crate) fn integration_for_id(tool: &str) -> Option<&'static Integration> {
     let normalized = tool.trim();

@@ -18,6 +18,7 @@ runtimes/<slug>/
 │   ├── resume.rs         # optional: `ADAPTER` — resume/fresh recipes from hook-captured ids
 │   ├── folders.rs        # optional: `extra_dirs` — workspace-dir flags for opt-in multi-folder projects
 │   ├── transcript.rs     # optional: transcript discovery and parsing
+│   ├── agents.rs         # optional: `ADAPTER` — list the provider's background agents and attach to one
 │   └── tests.rs          # optional: the package's own conformance tests
 ├── assets/
 │   ├── icon.svg          # optional client-embedded runtime mark
@@ -174,7 +175,15 @@ The recipe is five files, each optional after the first:
    (`docs/agents/clients/project-folders.md`); omit the file when the
    provider has no such flag.
 5. `adapter/transcript.rs` — normalized records from provider storage.
-6. `adapter/tests.rs` — the package's conformance tests; shared fixtures come
+6. `adapter/agents.rs` — `pub(super) const ADAPTER: BackgroundAgentsAdapter`
+   for a provider that runs agents outside any terminal (Claude Code's
+   `claude --bg`): `list` reads them non-interactively (read-only, e.g.
+   `claude agents --json`) and `attach_command` names the command that opens
+   one in a terminal. Each workspace worker adopts every listed agent once as
+   a Session running that command (`crates/unpeel-core/src/external_agents.rs`,
+   `docs/agents/sessions-mcp.md`). Omit it when the provider has no such
+   listing.
+7. `adapter/tests.rs` — the package's conformance tests; shared fixtures come
    from `crate::hook_assets::test_support::*`.
 
 A runtime with no safe hook or resume primitive omits that capability
