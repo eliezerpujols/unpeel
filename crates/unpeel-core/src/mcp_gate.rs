@@ -30,6 +30,9 @@ pub const COMPUTER_ENABLED_ENV: &str = "UNPEEL_COMPUTER_MCP_ENABLED";
 const PROTOCOL_VERSION_FALLBACK: &str = "2025-06-18";
 
 pub fn run_stdio(kind: &str) -> Result<(), String> {
+    // A stripped or stale inherited identity is settled first (other
+    // workspace homes, background agents tied back by conversation id).
+    crate::mcp_host::adopt_caller_identity();
     // The calling Session's manifest is the authority for a shim-based
     // registration. The generic environment grants remain honored for
     // configurations older builds scoped around a launch.
