@@ -1168,6 +1168,9 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
                 include("folders.rs")
             ));
         }
+        if has("agents.rs") {
+            output.push_str(&format!("    mod agents {{ {} }}\n", include("agents.rs")));
+        }
         let permissions_source = std::fs::read_to_string(adapter_dir.join("permissions.rs"));
         let has_trust_folder = permissions_source
             .as_deref()
@@ -1205,6 +1208,9 @@ pub fn generated_integration_source(descriptors: &[DiscoveredRuntimeDescriptor])
         }
         if has_skills_dir {
             output.push_str("\n        .with_skills_dir(setup::user_skills_dir)");
+        }
+        if has("agents.rs") {
+            output.push_str("\n        .with_background_agents(agents::ADAPTER)");
         }
         output.push_str(";\n");
         if has("tests.rs") {
@@ -1630,10 +1636,11 @@ attention_reliable = true
         let mut static_slugs = Vec::new();
         for entry in std::fs::read_dir(&root).unwrap().flatten() {
             let path = entry.path().join("runtime.toml");
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             let slug = entry.file_name().to_string_lossy().to_string();
-            let parsed =
-                parse_runtime_descriptor(&slug, path.clone(), &text).unwrap();
+            let parsed = parse_runtime_descriptor(&slug, path.clone(), &text).unwrap();
             if !parsed.descriptor.display.follows_live_color_scheme {
                 static_slugs.push(slug);
             }

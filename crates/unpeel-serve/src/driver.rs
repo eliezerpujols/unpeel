@@ -629,6 +629,13 @@ pub struct HostRuntime {
     retention: crate::retention::Retention,
     /// Last Host-wide sweep of abandoned resumable uploads.
     last_upload_sweep: Option<Instant>,
+    /// Background agents of other runtimes adopted as Sessions
+    /// (`unpeel_core::external_agents`): the in-flight pass, when the last
+    /// one started, and the state last fed to the activity engine per
+    /// adopted Session.
+    external_pass: Option<mpsc::Receiver<unpeel_core::external_agents::PassReport>>,
+    last_external_pass: Option<Instant>,
+    external_states: HashMap<String, (unpeel_core::external_agents::ListedState, Instant)>,
     last_activity_state_signature: Option<crate::activity_snapshot::ActivityStateSignature>,
     snapshot: SharedSnapshot,
     approvals: Arc<ApprovalHub>,
@@ -776,6 +783,9 @@ impl HostRuntime {
             auto_stop: crate::auto_stop::Sweeper::default(),
             retention: crate::retention::Retention::default(),
             last_upload_sweep: None,
+            external_pass: None,
+            last_external_pass: None,
+            external_states: HashMap::new(),
             browser_engine_rx: if browser_engine_install_enabled() {
                 Some(spawn_browser_engine_install(&home))
             } else {
@@ -852,35 +862,13 @@ impl HostRuntime {
                 dirty = true;
                 continue;
             }
-            let canonical = crate::activity::normalize_event_name(&message.event_name);
-            let runtime = runtime_launch_metadata(&message.session_id);
-            let accepted = if let Some(generation) = runtime.0 {
-                self.engine
-                    .observe_runtime_launch(&message.session_id, generation, runtime.1);
-                self.engine.sync_cancellation_from_disk(
-                    &message.session_id,
-                    &unpeel_core::app_paths::app_sessions_root().join(&message.session_id),
-                    generation,
-                );
-                self.engine.apply_hook_event_for_runtime(
-                    &message.session_id,
-                    &canonical,
-                    message.tool_name.as_deref(),
-                    message.received_at,
-                    message.runtime_generation,
-                    generation,
-                    runtime.1,
-                )
-            } else {
-                self.engine.apply_hook_event(
-                    &message.session_id,
-                    &canonical,
-                    message.tool_name.as_deref(),
-                    message.received_at,
-                );
-                true
-            };
-            dirty |= accepted;
+            dirty |= self.apply_activity_event(
+                &message.session_id,
+                &message.event_name,
+                message.tool_name.as_deref(),
+                message.received_at,
+                message.runtime_generation,
+            );
         }
         while let Ok(session_id) = self.mark_read_rx.try_recv() {
             let _ = unpeel_core::session_ops::mark_read(&session_id);
@@ -917,6 +905,9 @@ impl HostRuntime {
             self.sweep_auto_stop(&mut emitted);
             self.sweep_retention(&mut emitted);
             self.sweep_incomplete_uploads();
+            if self.sweep_external_agents() {
+                self.status_dirty = true;
+            }
         }
         self.reconcile_link(&mut emitted);
         self.supervise_streamer(&mut emitted);
@@ -1089,6 +1080,116 @@ impl HostRuntime {
     /// Expire abandoned resumable uploads Host-wide. The upload path only
     /// sweeps a Session when another chunk arrives, so this tick covers the
     /// Sessions that never hear from their uploader again.
+    /// One lifecycle event into the activity engine — a hook post, or the
+    /// state an adopted background agent's runtime reported.
+    fn apply_activity_event(
+        &mut self,
+        session_id: &str,
+        event_name: &str,
+        tool_name: Option<&str>,
+        received_at: std::time::SystemTime,
+        runtime_generation: Option<u64>,
+    ) -> bool {
+        let canonical = crate::activity::normalize_event_name(event_name);
+        let runtime = runtime_launch_metadata(session_id);
+        if let Some(generation) = runtime.0 {
+            self.engine
+                .observe_runtime_launch(session_id, generation, runtime.1);
+            self.engine.sync_cancellation_from_disk(
+                session_id,
+                &unpeel_core::app_paths::app_sessions_root().join(session_id),
+                generation,
+            );
+            self.engine.apply_hook_event_for_runtime(
+                session_id,
+                &canonical,
+                tool_name,
+                received_at,
+                runtime_generation,
+                generation,
+                runtime.1,
+            )
+        } else {
+            self.engine
+                .apply_hook_event(session_id, &canonical, tool_name, received_at);
+            true
+        }
+    }
+
+    /// Adopt other runtimes' background agents as Sessions and mirror their
+    /// reported state. The pass runs the runtimes' list commands, so it runs
+    /// on its own thread; this tick only starts it and applies its report.
+    fn sweep_external_agents(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        const INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+        let mut dirty = false;
+        if let Some(pass) = &self.external_pass {
+            match pass.try_recv() {
+                Ok(report) => {
+                    self.external_pass = None;
+                    dirty |= !report.adopted.is_empty();
+                    dirty |= self.apply_external_states(&report);
+                }
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => self.external_pass = None,
+            }
+        }
+        if self
+            .last_external_pass
+            .is_some_and(|last| last.elapsed() < INTERVAL)
+        {
+            return dirty;
+        }
+        self.last_external_pass = Some(Instant::now());
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("external-agents".into())
+            .spawn(move || {
+                let _ = tx.send(unpeel_core::external_agents::adoption_pass());
+            });
+        if spawned.is_ok() {
+            self.external_pass = Some(rx);
+        }
+        dirty
+    }
+
+    /// Feed each adopted Session's reported state to the activity engine on
+    /// a change (and refresh a long Working before the hook idle timeout).
+    /// A first sighting never announces a finish: an agent that was already
+    /// done when adopted is not news.
+    fn apply_external_states(&mut self, report: &unpeel_core::external_agents::PassReport) -> bool {
+        use unpeel_core::external_agents::ListedState;
+        const REFRESH: std::time::Duration = std::time::Duration::from_secs(120);
+        let mut dirty = false;
+        for adopted in &report.states {
+            let previous = self.external_states.get(&adopted.session_id).copied();
+            let changed = previous.map(|(state, _)| state) != Some(adopted.state);
+            let stale_working = adopted.state == ListedState::Working
+                && previous.is_some_and(|(_, at)| at.elapsed() >= REFRESH);
+            if !changed && !stale_working {
+                continue;
+            }
+            let event = match adopted.state {
+                ListedState::Working => Some("UserPromptSubmit"),
+                ListedState::Blocked => Some("PermissionRequest"),
+                ListedState::Done if previous.is_some() => Some("Stop"),
+                ListedState::Done => None,
+            };
+            self.external_states
+                .insert(adopted.session_id.clone(), (adopted.state, Instant::now()));
+            if let Some(event) = event {
+                dirty |= self.apply_activity_event(
+                    &adopted.session_id,
+                    event,
+                    None,
+                    std::time::SystemTime::now(),
+                    None,
+                );
+            }
+        }
+        dirty
+    }
+
     fn sweep_incomplete_uploads(&mut self) {
         const INTERVAL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
         if self

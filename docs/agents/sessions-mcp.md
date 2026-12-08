@@ -89,6 +89,30 @@ channel semantics.
   `UNPEEL_SESSION_ID` of whichever Session first started that daemon). The
   process then adopts that Session's id and workspace home. Only that
   Session's own Agent access roles apply.
+- Agents running outside Unpeel are adopted as Sessions
+  (`crates/unpeel-core/src/external_agents.rs`). A runtime whose package
+  ships `adapter/agents.rs` (Claude Code: `claude agents --json`, `claude
+  attach <id>`) lists its background agents, and every ~10 s each workspace
+  worker adopts, on its own thread, the listed agents whose cwd lies in one of
+  its projects (the most specific project folder across all workspaces wins;
+  no match goes to the machine home with no project).
+  - An adopted agent becomes a Session running the attach command, labelled
+    with the agent's name, with `spawned_by: "external:<runtime>"`. Its
+    conversation is recorded as the Session's provider conversation, so
+    transcripts and caller identity resolve to it.
+  - It is never adopted when a live Session already holds the conversation
+    (captured, or named on its launch command), and each conversation is
+    adopted once (`~/.unpeel/external-agents.json`, under
+    `external-agents.lock`), so a Session the user stops or removes stays
+    that way.
+  - The agent's own hooks carry a stale Session id, so the worker mirrors the
+    listed state into the activity engine on each change (working →
+    UserPromptSubmit, blocked → PermissionRequest, done → Stop, never a
+    Stop on first sighting).
+  - Only the machine home and registered workspace homes adopt
+    (`UNPEEL_EXTERNAL_AGENTS=0` turns it off); a private `UNPEEL_HOME` never
+    sees the user's real agents. Adopted Sessions get no Agent access role
+    until the user grants one.
 - `agents.read_transcript` uses the shared provider transcript API in
   `crates/unpeel-core/src/transcripts/mod.rs`, so adapter/parser changes affect
   MCP and remote clients together. It refuses a transcript when the observed

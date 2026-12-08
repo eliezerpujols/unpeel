@@ -4363,6 +4363,16 @@ fn resolve_external_caller(
     None
 }
 
+/// [`conversation_ids_in_args`] for a stored shell command string.
+pub fn conversation_ids_in_command(command: &str) -> Vec<String> {
+    conversation_ids_in_args(
+        &command
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+    )
+}
+
 /// Provider conversation ids named on a command line: the value of
 /// `--session-id`, else `--resume`/`-r`, or the id after a `resume`/`fork`
 /// subcommand (Codex). Only UUID-shaped values count; quotes are stripped.
