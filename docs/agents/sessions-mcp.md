@@ -91,9 +91,19 @@ channel semantics.
   Session's own Agent access roles apply.
 - Agents running outside Unpeel are adopted as Sessions
   (`crates/unpeel-core/src/external_agents.rs`). A runtime whose package
-  ships `adapter/agents.rs` (Claude Code: `claude agents --json`, `claude
-  attach <id>`) lists its background agents, and every ~10 s each workspace
-  worker adopts, on its own thread, the listed agents whose cwd lies in one of
+  ships `adapter/agents.rs` lists its background agents:
+  - Claude Code: `claude agents --json`, opened with `claude attach <id>`.
+  - Codex: the threads loaded in its local app-server daemon. They are read
+    over `$CODEX_HOME/app-server-control/app-server-control.sock` with
+    `codex app-server proxy` (`initialize`, then `thread/loaded/list`, then
+    `thread/read`), and opened with `codex resume <id> --remote unix://`.
+    Without a running daemon nothing is spawned. Sub-agent and ephemeral
+    threads are skipped. The Codex desktop app's own threads live in its
+    private stdio app-server, which no socket reaches, so they are not
+    adoptable.
+  - Gemini CLI has no background mode, so there is nothing to adopt.
+
+  Every ~10 s each workspace worker adopts, on its own thread, the listed agents whose cwd lies in one of
   its projects (the most specific project folder across all workspaces wins;
   no match goes to the machine home with no project).
   - An adopted agent becomes a Session running the attach command, labelled
