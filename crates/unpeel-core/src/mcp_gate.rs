@@ -33,33 +33,25 @@ pub fn run_stdio(kind: &str) -> Result<(), String> {
     // A stripped or stale inherited identity is settled first (other
     // workspace homes, background agents tied back by conversation id).
     crate::mcp_host::adopt_caller_identity();
+    // A Codex app-server daemon shares this process among all its threads:
+    // the unified server is advertised and each tool call runs as the Session
+    // holding the thread it names, with that Session's grants
+    // (`mcp_host::run_as_caller`). A thread no Session holds is refused.
+    if kind == UNIFIED_KIND
+        && crate::mcp_host::self_session_id().is_none()
+        && crate::mcp_host::caller_is_shared_codex_daemon()
+    {
+        crate::mcp_host::serve_shared_callers();
+        return crate::mcp_host::run_stdio_with_domains(crate::mcp_host::McpDomainMask::ALL);
+    }
     // The calling Session's manifest is the authority for a shim-based
     // registration. The generic environment grants remain honored for
     // configurations older builds scoped around a launch.
     let manifest =
         crate::mcp_host::self_session_id().and_then(|id| crate::session_host::load_manifest(&id));
-    let manifest_sessions = manifest
-        .as_ref()
-        .is_some_and(|manifest| manifest.sessions_mcp_enabled());
-    let manifest_browser = manifest
-        .as_ref()
-        .is_some_and(|manifest| manifest.browser_mcp_enabled());
-    let sessions_granted = manifest_sessions || env_grant(SESSIONS_ENABLED_ENV);
-    let browser_granted = manifest_browser || env_grant(BROWSER_ENABLED_ENV);
-    let unified_domains = crate::mcp_host::McpDomainMask {
-        sessions: sessions_granted,
-        agents: sessions_granted,
-        workspace: sessions_granted,
-        artifacts: sessions_granted,
-        browser: browser_granted,
-        computer: manifest
-            .as_ref()
-            .is_some_and(crate::computer_mcp::session_has_integration),
-        // Apps discovery rides any granted domain: it is read-only manifest
-        // discovery, present by default wherever the unified server is live.
-        apps: sessions_granted || browser_granted,
-        skills: sessions_granted || browser_granted,
-    };
+    let unified_domains = manifest_domains(manifest.as_ref());
+    let sessions_granted = unified_domains.sessions;
+    let browser_granted = unified_domains.browser;
     let (granted, server_name) = match kind {
         UNIFIED_KIND => (sessions_granted || browser_granted, "unpeel"),
         SESSIONS_KIND => (sessions_granted, "unpeel-sessions"),
@@ -92,6 +84,29 @@ pub fn run_stdio(kind: &str) -> Result<(), String> {
     }
 
     run_empty_stdio(server_name)
+}
+
+/// The unified domains a Session's manifest grants (plus the environment
+/// grants older configurations exported).
+pub(crate) fn manifest_domains(
+    manifest: Option<&crate::session_host::HostedSessionManifest>,
+) -> crate::mcp_host::McpDomainMask {
+    let sessions_granted = manifest.is_some_and(|manifest| manifest.sessions_mcp_enabled())
+        || env_grant(SESSIONS_ENABLED_ENV);
+    let browser_granted = manifest.is_some_and(|manifest| manifest.browser_mcp_enabled())
+        || env_grant(BROWSER_ENABLED_ENV);
+    crate::mcp_host::McpDomainMask {
+        sessions: sessions_granted,
+        agents: sessions_granted,
+        workspace: sessions_granted,
+        artifacts: sessions_granted,
+        browser: browser_granted,
+        computer: manifest.is_some_and(crate::computer_mcp::session_has_integration),
+        // Apps discovery rides any granted domain: it is read-only manifest
+        // discovery, present by default wherever the unified server is live.
+        apps: sessions_granted || browser_granted,
+        skills: sessions_granted || browser_granted,
+    }
 }
 
 fn env_grant(name: &str) -> bool {
