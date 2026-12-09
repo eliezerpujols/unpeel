@@ -50,6 +50,20 @@ pub struct McpDomainMask {
 }
 
 impl McpDomainMask {
+    /// Domains both masks allow.
+    pub fn intersect(self, other: Self) -> Self {
+        Self {
+            sessions: self.sessions && other.sessions,
+            agents: self.agents && other.agents,
+            workspace: self.workspace && other.workspace,
+            artifacts: self.artifacts && other.artifacts,
+            browser: self.browser && other.browser,
+            computer: self.computer && other.computer,
+            apps: self.apps && other.apps,
+            skills: self.skills && other.skills,
+        }
+    }
+
     pub const ALL: Self = Self {
         sessions: true,
         agents: true,
@@ -313,7 +327,11 @@ fn tool_call_worker(
             None
         } else {
             let _guard = crate::mcp_cancel::install(call.token.clone());
-            handle_message_with_domains(&call.message, domains)
+            if SHARED_CALLERS.load(Ordering::SeqCst) {
+                run_as_caller(&call.message, domains)
+            } else {
+                handle_message_with_domains(&call.message, domains)
+            }
         };
         tokens.lock().unwrap().remove(&call.key);
         if call.token.is_cancelled() {
@@ -4109,7 +4127,107 @@ fn send_initial_text_to_session(session_id: &str, text: &str, submit: bool) -> R
 }
 
 pub fn self_session_id() -> Option<String> {
+    if let Some((id, _)) = crate::app_paths::caller_scope() {
+        return Some(id);
+    }
     env_session_id().or_else(ancestral_session_id)
+}
+
+/// Set when this MCP process is shared by many agents (a Codex app-server
+/// daemon runs one per server for all its threads): identity is then settled
+/// per tool call from the thread the call names, never once at startup.
+static SHARED_CALLERS: AtomicBool = AtomicBool::new(false);
+
+pub fn serve_shared_callers() {
+    SHARED_CALLERS.store(true, Ordering::SeqCst);
+}
+
+/// Whether an ancestor is a Codex app-server daemon listening on its control
+/// socket (`codex app-server --listen unix://…`). The desktop app's private
+/// stdio app-server is not one: its threads never become Sessions.
+pub fn caller_is_shared_codex_daemon() -> bool {
+    let chain = ancestor_chain(std::process::id(), parent_pid_of);
+    chain
+        .iter()
+        .skip(1)
+        .any(|pid| is_codex_daemon_command(&process_args_of(*pid)))
+}
+
+fn is_codex_daemon_command(args: &[String]) -> bool {
+    let codex = args.first().is_some_and(|program| {
+        let name = std::path::Path::new(program)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        name == "codex"
+    });
+    let server = args.iter().any(|arg| arg == "app-server");
+    let socket = args
+        .iter()
+        .any(|arg| arg.starts_with("unix://") || arg.starts_with("--listen=unix://"));
+    codex && server && socket
+}
+
+/// The provider conversation a shared-server tool call comes from: Codex
+/// attaches its turn metadata (`thread_id`, `parent_thread_id` for a
+/// sub-agent) to every MCP request's `_meta`.
+fn calling_conversations(params: &Value) -> Vec<String> {
+    let Some(meta) = params.get("_meta") else {
+        return Vec::new();
+    };
+    let turn = meta.get("x-codex-turn-metadata");
+    let mut ids = Vec::new();
+    for value in [
+        turn.and_then(|turn| turn.get("thread_id")),
+        meta.get("threadId"),
+        turn.and_then(|turn| turn.get("parent_thread_id")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(id) = value.as_str().map(|id| id.trim().to_ascii_lowercase()) {
+            let uuid_shaped =
+                id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+            if uuid_shaped && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// Runs one tool call of a shared server as the Session holding the calling
+/// thread, with that Session's own grants. A thread no Session holds is
+/// refused with a reason.
+fn run_as_caller(message: &Value, domains: McpDomainMask) -> Option<Value> {
+    let params = message.get("params").cloned().unwrap_or(Value::Null);
+    let homes = caller_candidate_homes();
+    let per_home: Vec<_> = homes
+        .iter()
+        .map(|home| (home.clone(), running_manifests_in(home)))
+        .collect();
+    let caller = calling_conversations(&params)
+        .iter()
+        .find_map(|conversation| session_for_conversation(conversation, &per_home));
+    let Some((id, home)) = caller else {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let text = "This Codex thread is not an Unpeel Session yet. Unpeel adopts the \
+                    Codex daemon's threads within a few seconds of their start; retry \
+                    shortly, or run Codex inside an Unpeel Session.";
+        return Some(json!({"jsonrpc": "2.0", "id": id, "result": {
+            "content": [{"type": "text", "text": text}], "isError": true
+        }}));
+    };
+    let manifest = per_home
+        .iter()
+        .flat_map(|(_, sessions)| sessions)
+        .find(|(manifest, _)| manifest.session.id == id)
+        .map(|(manifest, _)| manifest.clone());
+    let granted = crate::mcp_gate::manifest_domains(manifest.as_ref());
+    crate::app_paths::set_caller_scope(Some((id, home)));
+    let response = handle_message_with_domains(message, domains.intersect(granted));
+    crate::app_paths::set_caller_scope(None);
+    response
 }
 
 fn env_session_id() -> Option<String> {
@@ -4330,37 +4448,50 @@ fn resolve_external_caller(
     }
     for pid in chain {
         for conversation in conversation_ids_in_args(&args_of(*pid)) {
-            let mut matches: Vec<(u64, String, std::path::PathBuf)> = Vec::new();
-            for (home, sessions) in &per_home {
-                for (manifest, dir) in sessions {
-                    let captured = crate::session_ops::provider_session_marker_at(dir).0;
-                    let launched = conversation_ids_in_args(
-                        &manifest
-                            .session
-                            .command
-                            .split_whitespace()
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>(),
-                    );
-                    if captured.as_deref() == Some(conversation.as_str())
-                        || launched.contains(&conversation)
-                    {
-                        matches.push((
-                            manifest.session.created_at,
-                            manifest.session.id.clone(),
-                            home.clone(),
-                        ));
-                    }
-                }
-            }
-            // Several live Sessions on one conversation: the newest is the
-            // one the user is working in.
-            if let Some((_, id, home)) = matches.into_iter().max_by_key(|entry| entry.0) {
-                return Some((id, home));
+            if let Some(found) = session_for_conversation(&conversation, &per_home) {
+                return Some(found);
             }
         }
     }
     None
+}
+
+type HomeSessions = (
+    std::path::PathBuf,
+    Vec<(HostedSessionManifest, std::path::PathBuf)>,
+);
+
+/// The live Session holding a provider conversation, captured or named on its
+/// launch command. Several on one conversation: the newest is the one the
+/// user is working in.
+fn session_for_conversation(
+    conversation: &str,
+    per_home: &[HomeSessions],
+) -> Option<(String, std::path::PathBuf)> {
+    let mut matches: Vec<(u64, String, std::path::PathBuf)> = Vec::new();
+    for (home, sessions) in per_home {
+        for (manifest, dir) in sessions {
+            let captured = crate::session_ops::provider_session_marker_at(dir).0;
+            let launched = conversation_ids_in_command(&manifest.session.command);
+            let held = captured
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(conversation))
+                || launched
+                    .iter()
+                    .any(|id| id.eq_ignore_ascii_case(conversation));
+            if held {
+                matches.push((
+                    manifest.session.created_at,
+                    manifest.session.id.clone(),
+                    home.clone(),
+                ));
+            }
+        }
+    }
+    matches
+        .into_iter()
+        .max_by_key(|entry| entry.0)
+        .map(|(_, id, home)| (id, home))
 }
 
 /// [`conversation_ids_in_args`] for a stored shell command string.
@@ -4948,6 +5079,73 @@ mod tests {
                 _ => Vec::new(),
             });
         assert_eq!(found, Some(("orch".to_string(), work)));
+    }
+
+    #[test]
+    fn only_a_codex_daemon_on_its_socket_shares_one_server() {
+        assert!(is_codex_daemon_command(&argv(
+            "/x/releases/0.174.0/bin/codex app-server --listen unix:// --analytics-default-enabled"
+        )));
+        // The desktop app's private stdio app-server, and other programs.
+        assert!(!is_codex_daemon_command(&argv(
+            "/Applications/ChatGPT.app/Contents/MacOS/codex -c features.x=true app-server --analytics-default-enabled"
+        )));
+        assert!(!is_codex_daemon_command(&argv(
+            "codex resume abc --remote unix://"
+        )));
+        assert!(!is_codex_daemon_command(&argv(
+            "node app-server --listen unix://"
+        )));
+    }
+
+    #[test]
+    fn calling_thread_comes_from_codex_turn_metadata() {
+        let params = json!({"name": "sessions", "_meta": {
+            "x-codex-turn-metadata": {"thread_id": CONV_A.to_uppercase(), "parent_thread_id": CONV_B},
+            "callId": "c1"
+        }});
+        assert_eq!(
+            calling_conversations(&params),
+            vec![CONV_A.to_string(), CONV_B.to_string()]
+        );
+        assert!(calling_conversations(&json!({"name": "sessions"})).is_empty());
+        let junk = json!({"_meta": {"x-codex-turn-metadata": {"thread_id": "x; rm -rf /"}}});
+        assert!(calling_conversations(&junk).is_empty());
+    }
+
+    #[test]
+    fn a_thread_no_session_holds_is_refused_with_a_reason() {
+        let message = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+            "name": "sessions", "arguments": {"action": "list"},
+            "_meta": {"x-codex-turn-metadata": {"thread_id": "99999999-9999-4999-8999-999999999999"}}
+        }});
+        let response = run_as_caller(&message, McpDomainMask::ALL).unwrap();
+        assert_eq!(response["id"], 4);
+        assert_eq!(response["result"]["isError"], true);
+        assert!(response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("not an Unpeel Session"));
+        assert!(crate::app_paths::caller_scope().is_none());
+    }
+
+    #[test]
+    fn a_daemon_thread_resolves_to_the_session_attached_to_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let work = temp.path().join("w");
+        let adopted = test_manifest(
+            "adopted",
+            "p",
+            Path::new("/tmp"),
+            &format!("command codex resume {CONV_A} --remote unix://"),
+        );
+        write_session(&work, &adopted, None);
+        let per_home = vec![(work.clone(), running_manifests_in(&work))];
+        assert_eq!(
+            session_for_conversation(&CONV_A.to_uppercase(), &per_home),
+            Some(("adopted".to_string(), work))
+        );
+        assert_eq!(session_for_conversation(CONV_B, &per_home), None);
     }
 
     #[test]

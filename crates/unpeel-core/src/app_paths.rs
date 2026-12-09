@@ -115,7 +115,29 @@ pub fn machine_home_from(own_home: PathBuf, real_home: PathBuf, registered: bool
     }
 }
 
+/// The Session a shared MCP server is answering for right now, and its
+/// workspace home (`mcp_host::run_as_caller`). One MCP process can serve
+/// several agents (a Codex app-server daemon shares one per server across all
+/// its threads); tool calls run one at a time, each scoped to its caller.
+static CALLER_SCOPE: std::sync::RwLock<Option<(String, PathBuf)>> = std::sync::RwLock::new(None);
+
+pub fn caller_scope() -> Option<(String, PathBuf)> {
+    CALLER_SCOPE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+pub fn set_caller_scope(scope: Option<(String, PathBuf)>) {
+    *CALLER_SCOPE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = scope;
+}
+
 pub fn unpeel_home() -> PathBuf {
+    if let Some((_, home)) = caller_scope() {
+        return home;
+    }
     if let Some(override_dir) = std::env::var_os("UNPEEL_HOME") {
         let trimmed = override_dir.to_string_lossy().trim().to_string();
         if !trimmed.is_empty() {

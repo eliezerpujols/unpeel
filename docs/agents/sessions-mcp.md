@@ -98,7 +98,14 @@ channel semantics.
     `codex app-server proxy` (`initialize`, then `thread/loaded/list`, then
     `thread/read`), and opened with `codex resume <id> --remote unix://`.
     Without a running daemon nothing is spawned. Sub-agent and ephemeral
-    threads are skipped. The Codex desktop app's own threads live in its
+    threads are skipped. The daemon runs one MCP server process for all its
+    threads, so the gate under `codex app-server --listen unix://` advertises
+    the unified server and settles identity per tool call
+    (`mcp_host::run_as_caller`): Codex puts the calling thread in every
+    request's `_meta["x-codex-turn-metadata"].thread_id` (then
+    `parent_thread_id` for a sub-agent), the call runs as the live Session
+    holding that conversation, in its workspace home, with that Session's own
+    grants, and a thread no Session holds is refused with a reason. The Codex desktop app's own threads live in its
     private stdio app-server, which no socket reaches, so they are not
     adoptable.
   - Gemini CLI has no background mode, so there is nothing to adopt.
