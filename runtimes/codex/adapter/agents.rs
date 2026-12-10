@@ -53,7 +53,10 @@ fn converse(child: &mut std::process::Child) -> Result<Vec<ListedAgent>, String>
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let (tx, rx) = std::sync::mpsc::channel::<serde_json::Value>();
     std::thread::spawn(move || {
-        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
                 if tx.send(value).is_err() {
                     break;
@@ -70,7 +73,9 @@ fn converse(child: &mut std::process::Child) -> Result<Vec<ListedAgent>, String>
             let left = DEADLINE
                 .checked_sub(started.elapsed())
                 .ok_or("codex app-server did not answer in time")?;
-            let message = rx.recv_timeout(left).map_err(|_| "codex app-server did not answer")?;
+            let message = rx
+                .recv_timeout(left)
+                .map_err(|_| "codex app-server did not answer")?;
             if message.get("id").and_then(|v| v.as_u64()) == Some(id) {
                 return message
                     .get("result")
@@ -79,9 +84,11 @@ fn converse(child: &mut std::process::Child) -> Result<Vec<ListedAgent>, String>
             }
         }
     };
-    send(serde_json::json!({"id": 1, "method": "initialize", "params": {
-        "clientInfo": {"name": "unpeel", "version": env!("CARGO_PKG_VERSION")}
-    }}))?;
+    send(
+        serde_json::json!({"id": 1, "method": "initialize", "params": {
+            "clientInfo": {"name": "unpeel", "version": env!("CARGO_PKG_VERSION")}
+        }}),
+    )?;
     wait(1)?;
     send(serde_json::json!({"method": "initialized"}))?;
     send(serde_json::json!({"id": 2, "method": "thread/loaded/list", "params": {}}))?;
@@ -95,9 +102,11 @@ fn converse(child: &mut std::process::Child) -> Result<Vec<ListedAgent>, String>
     let mut agents = Vec::new();
     for (offset, thread_id) in ids.iter().enumerate() {
         let id = 3 + offset as u64;
-        send(serde_json::json!({"id": id, "method": "thread/read", "params": {
-            "threadId": thread_id, "includeTurns": false
-        }}))?;
+        send(
+            serde_json::json!({"id": id, "method": "thread/read", "params": {
+                "threadId": thread_id, "includeTurns": false
+            }}),
+        )?;
         if let Some(agent) = wait(id).ok().and_then(|result| parse_thread(&result)) {
             agents.push(agent);
         }
@@ -153,6 +162,7 @@ pub(super) fn parse_thread(result: &serde_json::Value) -> Option<ListedAgent> {
         name,
         cwd,
         state,
+        derived_from: Vec::new(),
     })
 }
 
@@ -194,9 +204,11 @@ mod agent_tests {
         let ephemeral = json!({"thread": {"id": ID, "cwd": "/u", "ephemeral": true,
             "status": {"type": "idle"}}});
         assert!(parse_thread(&ephemeral).is_none());
-        let not_loaded = json!({"thread": {"id": ID, "cwd": "/u", "status": {"type": "notLoaded"}}});
+        let not_loaded =
+            json!({"thread": {"id": ID, "cwd": "/u", "status": {"type": "notLoaded"}}});
         assert!(parse_thread(&not_loaded).is_none());
-        let bad_id = json!({"thread": {"id": "x; rm -rf", "cwd": "/u", "status": {"type": "idle"}}});
+        let bad_id =
+            json!({"thread": {"id": "x; rm -rf", "cwd": "/u", "status": {"type": "idle"}}});
         assert!(parse_thread(&bad_id).is_none());
     }
 
