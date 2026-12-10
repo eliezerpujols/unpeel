@@ -122,6 +122,13 @@ resume recipes never carry the flags, so turning the toggle off takes effect
 on the next launch. When the flags were appended the Session also gets
 `UNPEEL_PROJECT_FOLDERS_ACCESS=1`; otherwise that variable is unset.
 
+Whenever the flags are appended, the Host also pre-trusts each of those
+folders in the runtime's own config (`integrations::trust_folder_access_dirs`,
+through the adapter's `trust_folder`; for Claude,
+`projects[<dir>].hasTrustDialogAccepted` in `~/.claude.json`). Otherwise
+Claude asks "Adding a new directory… Is this a directory you trust?" in
+every new Session. The write is idempotent and never fails a launch.
+
 Claude Code's SessionStart hook (`runtimes/claude-code/assets/hooks/
 lifecycle.sh`) prints `{"hookSpecificOutput":{"hookEventName":"SessionStart",
 "additionalContext":"…"}}` when `UNPEEL_PROJECT_FOLDERS` is set: the folder

@@ -53,6 +53,41 @@ pub fn folder_access_exec_command(
     (injected != command).then_some(injected)
 }
 
+/// Pre-trusts every folder [`folder_access_exec_command`] hands the agent,
+/// in its runtime's own config, so Claude's "Adding a new directory" prompt
+/// does not come back in each new Session. Turning folder access on is the
+/// user's grant of those folders to agents. Never fails a launch.
+pub fn trust_folder_access_dirs(
+    command: &str,
+    cwd: &str,
+    folders: &crate::state::ProjectFolderLaunch,
+) {
+    if folder_access_exec_command(command, cwd, folders).is_none() {
+        return;
+    }
+    let trimmed = command.trim();
+    let Some(trust_folder) =
+        integration_for_command(trimmed).and_then(|integration| integration.trust_folder)
+    else {
+        return;
+    };
+    let cwd = crate::state::normalize_project_folder_path(cwd);
+    for folder in folders
+        .folders
+        .iter()
+        .filter(|folder| crate::state::normalize_project_folder_path(folder) != cwd)
+    {
+        let path = full_permissions::trust_path(std::path::Path::new(folder));
+        if let Err(error) = trust_folder(&path) {
+            log::warn!(
+                "folder access: could not pre-trust {} for {}: {error}",
+                path.display(),
+                shared::command_head(trimmed)
+            );
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct BuiltinPresetDefinition {
     pub id: &'static str,
