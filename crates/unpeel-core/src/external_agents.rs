@@ -30,6 +30,10 @@ pub struct ListedAgent {
     pub name: String,
     pub cwd: String,
     pub state: ListedState,
+    /// Conversations this one was forked from (a session the user sent to
+    /// the background continues as a fork). A Session holding any of them
+    /// already shows this agent's origin, so it is not adopted again.
+    pub derived_from: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -245,11 +249,17 @@ pub fn plan(
     let mut plan = Plan::default();
     for (runtime, agent, attach) in listed {
         let conversation = agent.conversation_id.to_ascii_lowercase();
+        let origins: Vec<String> = agent
+            .derived_from
+            .iter()
+            .map(|id| id.to_ascii_lowercase())
+            .collect();
         let holder = live
             .iter()
             .filter(|session| {
                 session.command.trim() == attach.trim()
                     || session.conversations.contains(&conversation)
+                    || origins.iter().any(|id| session.conversations.contains(id))
             })
             // Prefer the Session this pass adopted (its attach command) over
             // one that only resumed the same conversation.
@@ -518,6 +528,7 @@ mod tests {
             name: "Biteen app".into(),
             cwd: cwd.into(),
             state: ListedState::Working,
+            derived_from: Vec::new(),
         }
     }
 
@@ -594,6 +605,30 @@ mod tests {
         );
         assert_eq!(personal.adopt.len(), 1);
         assert_eq!(personal.adopt[0].2, "");
+    }
+
+    #[test]
+    fn an_agent_forked_from_a_session_conversation_is_not_adopted() {
+        const ORIGIN: &str = "5ca3b02b-9cee-42c1-bcb0-27f71e62dd5a";
+        let mut forked = agent(CONV, "/u/x");
+        forked.derived_from = vec![ORIGIN.to_ascii_uppercase()];
+        let listed = vec![("claude".into(), forked, "claude attach 0a867631".into())];
+        let origin = LiveSession {
+            home: PathBuf::from("/p"),
+            session_id: "edge".into(),
+            command: "claude".into(),
+            conversations: vec![ORIGIN.into()],
+        };
+        let result = plan(
+            Path::new("/p"),
+            &listed,
+            &[origin],
+            &[],
+            Path::new("/p"),
+            &Default::default(),
+        );
+        assert!(result.adopt.is_empty());
+        assert!(result.states.is_empty());
     }
 
     #[test]

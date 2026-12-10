@@ -20,7 +20,54 @@ fn list() -> Result<Vec<ListedAgent>, String> {
     if !output.status.success() {
         return Err(format!("claude agents exited with {}", output.status));
     }
-    Ok(parse(&output.stdout))
+    let mut agents = parse(&output.stdout);
+    for agent in &mut agents {
+        agent.derived_from = transcript_head(&agent.conversation_id)
+            .map(|head| derived_from(&head))
+            .unwrap_or_default();
+    }
+    Ok(agents)
+}
+
+/// The first part of a conversation's transcript, where Claude writes the
+/// `derived-from` record of a conversation forked off another one.
+fn transcript_head(conversation: &str) -> Option<String> {
+    use std::io::Read;
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".claude")))?;
+    let name = format!("{conversation}.jsonl");
+    let path = std::fs::read_dir(config.join("projects"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join(&name))
+        .find(|path| path.is_file())?;
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(256 * 1024)
+        .read_to_end(&mut head)
+        .ok()?;
+    Some(String::from_utf8_lossy(&head).into_owned())
+}
+
+/// The conversations a `derived-from` record names: a session sent to the
+/// background continues as a fork of the one its terminal was showing.
+pub(super) fn derived_from(transcript_head: &str) -> Vec<String> {
+    transcript_head
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|record| record.get("type").and_then(|v| v.as_str()) == Some("derived-from"))
+        .flat_map(|record| {
+            record
+                .get("sessions")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|source| source.get("id").and_then(|v| v.as_str()).map(str::to_owned))
+        .collect()
 }
 
 /// Background entries only: interactive ones already run in a terminal,
@@ -65,6 +112,7 @@ pub(super) fn parse(raw: &[u8]) -> Vec<ListedAgent> {
                 name: text("name").unwrap_or_default(),
                 cwd,
                 state,
+                derived_from: Vec::new(),
             })
         })
         .collect()
@@ -92,11 +140,30 @@ mod agent_tests {
         let agents = parse(raw);
         assert_eq!(agents.len(), 3);
         assert_eq!(agents[0].handle, "33f1fdf0");
-        assert_eq!(agents[0].conversation_id, "33f1fdf0-2565-4f3d-bca6-9dce0507e814");
+        assert_eq!(
+            agents[0].conversation_id,
+            "33f1fdf0-2565-4f3d-bca6-9dce0507e814"
+        );
         assert_eq!(agents[0].state, ListedState::Working);
         assert_eq!(agents[1].state, ListedState::Blocked);
         assert_eq!(agents[2].state, ListedState::Done);
         assert_eq!(attach_command("33f1fdf0"), "command claude attach 33f1fdf0");
+    }
+
+    #[test]
+    fn a_forked_conversation_names_its_origin() {
+        let head = concat!(
+            r#"{"type":"ai-title","aiTitle":"Edge prototype","sessionId":"ed86420b"}"#,
+            "\n",
+            "not json\n",
+            r#"{"type":"derived-from","v":"1","sessionId":"ed86420b","sessions":[{"type":"claude_code_session","id":"5ca3b02b-9cee-42c1-bcb0-27f71e62dd5a","via":"fork"}]}"#,
+            "\n",
+        );
+        assert_eq!(
+            derived_from(head),
+            vec!["5ca3b02b-9cee-42c1-bcb0-27f71e62dd5a"]
+        );
+        assert!(derived_from(r#"{"type":"user"}"#).is_empty());
     }
 
     #[test]
