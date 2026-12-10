@@ -118,7 +118,8 @@ makes sense for coding, it does not belong here.
   flags at exec time only, never stored in the Session command, manifest,
   or resume recipe: a project's `agent_folder_access` (multi-folder
   projects) adds the workspace-dir flags (`runtimes/<slug>/adapter/folders.rs`,
-  e.g. `--add-dir`; `docs/agents/clients/project-folders.md`), and the
+  e.g. `--add-dir`, and pre-trusts those folders in the runtime's own
+  config; `docs/agents/clients/project-folders.md`), and the
   app-wide `agents_full_permissions` adds the runtime's skip-approvals flag
   and pre-trusts the launch folder in Claude's and Codex's own config
   (`runtimes/<slug>/adapter/permissions.rs`;

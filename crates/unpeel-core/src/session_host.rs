@@ -2458,6 +2458,7 @@ fn build_startup_shell_script(
 #[cfg(unix)]
 fn folder_access_relaunch_command(command: &str, project_id: &str, cwd: &str) -> String {
     let folders = crate::state::project_folder_launch_from_disk(project_id);
+    integrations::trust_folder_access_dirs(command, cwd, &folders);
     folder_access_relaunch_command_for(command, cwd, &folders)
 }
 
@@ -6339,6 +6340,7 @@ pub(crate) fn start_host(
             &launch.cwd,
             &project_folders,
         );
+        integrations::trust_folder_access_dirs(base_command, &launch.cwd, &project_folders);
         integrations::configure_host_command_with_folders(
             &launch,
             &mut cmd,
