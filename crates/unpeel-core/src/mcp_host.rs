@@ -4342,7 +4342,9 @@ pub fn adopt_caller_identity() -> Option<String> {
     }
     let homes = caller_candidate_homes();
     let chain = ancestor_chain(std::process::id(), parent_pid_of);
-    let (id, home) = resolve_external_caller(&chain, &homes, process_args_of)?;
+    let own_conversation = std::env::var("CLAUDE_CODE_SESSION_ID").ok();
+    let (id, home) =
+        resolve_external_caller(&chain, &homes, own_conversation.as_deref(), process_args_of)?;
     std::env::set_var("UNPEEL_HOME", &home);
     std::env::set_var("UNPEEL_SESSION_ID", &id);
     trace(&format!(
@@ -4425,9 +4427,15 @@ fn running_manifests_in(
 /// (Session id, workspace home) for a caller whose environment did not name
 /// a live Session: a verified pid ancestor first (in any home), then the
 /// provider conversation named on an ancestor's command line.
+/// `own_conversation` is the conversation the launching agent exports to its
+/// MCP children (Claude's `CLAUDE_CODE_SESSION_ID`). A Claude background
+/// agent runs in a pre-started `bg-spare` process whose arguments never name
+/// its conversation, so this is the only way to tie it to the Session that
+/// adopted it.
 fn resolve_external_caller(
     chain: &[u32],
     homes: &[std::path::PathBuf],
+    own_conversation: Option<&str>,
     args_of: impl Fn(u32) -> Vec<String>,
 ) -> Option<(String, std::path::PathBuf)> {
     let per_home: Vec<_> = homes
@@ -4444,6 +4452,15 @@ fn resolve_external_caller(
             session_for_ancestors(chain[0], |pid| parents.get(&pid).copied(), &manifests)
         {
             return Some((id, home.clone()));
+        }
+    }
+    let own = own_conversation
+        .map(|value| vec!["--session-id".to_string(), value.trim().to_string()])
+        .map(|args| conversation_ids_in_args(&args))
+        .unwrap_or_default();
+    for conversation in own {
+        if let Some(found) = session_for_conversation(&conversation, &per_home) {
+            return Some(found);
         }
     }
     for pid in chain {
@@ -5071,13 +5088,17 @@ mod tests {
         );
         // gate -> claude (bg conversation A) -> claude daemon pty host
         let chain = vec![900, 901, 902];
-        let found =
-            resolve_external_caller(&chain, &[personal.clone(), work.clone()], |pid| match pid {
+        let found = resolve_external_caller(
+            &chain,
+            &[personal.clone(), work.clone()],
+            None,
+            |pid| match pid {
                 901 => argv(&format!(
                     "claude --session-id {CONV_A} --fork-session --resume /x.jsonl"
                 )),
                 _ => Vec::new(),
-            });
+            },
+        );
         assert_eq!(found, Some(("orch".to_string(), work)));
     }
 
@@ -5162,7 +5183,7 @@ mod tests {
         exited.session.created_at = 30;
         exited.state = HostedSessionState::Exited;
         write_session(&home, &exited, Some(CONV_B));
-        let found = resolve_external_caller(&[7, 8], std::slice::from_ref(&home), |pid| {
+        let found = resolve_external_caller(&[7, 8], std::slice::from_ref(&home), None, |pid| {
             if pid == 8 {
                 argv(&format!("claude --resume {CONV_B}"))
             } else {
@@ -5170,6 +5191,26 @@ mod tests {
             }
         });
         assert_eq!(found, Some(("new".to_string(), home)));
+    }
+
+    #[test]
+    fn a_background_agent_is_found_by_its_exported_conversation() {
+        // Claude's bg-spare process names no conversation in its arguments.
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("h");
+        write_session(
+            &home,
+            &test_manifest("adopted", "p", Path::new("/tmp"), "claude"),
+            Some(CONV_B),
+        );
+        let spare = |_: u32| argv("claude bg-spare --bg-spare /tmp/spare.claim.sock");
+        let found =
+            resolve_external_caller(&[7, 8], std::slice::from_ref(&home), Some(CONV_B), spare);
+        assert_eq!(found, Some(("adopted".to_string(), home.clone())));
+        assert_eq!(
+            resolve_external_caller(&[7, 8], &[home], Some(CONV_A), spare),
+            None
+        );
     }
 
     #[test]
@@ -5181,7 +5222,7 @@ mod tests {
             &test_manifest("s", "p", Path::new("/tmp"), "claude"),
             Some(CONV_B),
         );
-        let found = resolve_external_caller(&[7, 8], &[home], |_| {
+        let found = resolve_external_caller(&[7, 8], &[home], None, |_| {
             argv(&format!("claude --session-id {CONV_A}"))
         });
         assert_eq!(found, None);
@@ -5200,7 +5241,9 @@ mod tests {
         write_session(&work, &shell, None);
         let gate = u32::MAX;
         let found =
-            resolve_external_caller(&[gate, self_pid], &[personal, work.clone()], |_| Vec::new());
+            resolve_external_caller(&[gate, self_pid], &[personal, work.clone()], None, |_| {
+                Vec::new()
+            });
         assert_eq!(found, Some(("work-codex".to_string(), work)));
     }
 
