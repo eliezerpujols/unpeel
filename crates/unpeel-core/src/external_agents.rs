@@ -371,6 +371,68 @@ pub fn adoption_pass() -> PassReport {
     report
 }
 
+/// A background agent Unpeel adopted before asks for Unpeel tools, but no
+/// live Session holds it any more (its Session was closed or removed). Adopt
+/// it again into the workspace it lived in, so it keeps its tools: an agent
+/// still calling Unpeel is one the user is still using. Anything never
+/// adopted (a Claude in a plain terminal) returns at once, before any listing.
+/// True once a Session holds the conversation.
+pub fn readopt_for_caller(conversation: &str) -> bool {
+    let conversation = conversation.trim().to_ascii_lowercase();
+    if conversation.is_empty() || !adoption_enabled() {
+        return false;
+    }
+    let machine = crate::app_paths::real_unpeel_home();
+    let Some(home) = AdoptionRecord::load(&machine).home_of(&conversation) else {
+        return false;
+    };
+    if !home.join("app-sessions").is_dir() {
+        return false;
+    }
+    let listed = list_all();
+    let Some((runtime, agent, attach)) = listed
+        .into_iter()
+        .find(|(_, agent, _)| agent.conversation_id.eq_ignore_ascii_case(&conversation))
+    else {
+        return false;
+    };
+    let _guard = AdoptionLock::acquire(&machine);
+    let homes = workspace_homes();
+    let held = homes
+        .iter()
+        .flat_map(|home| live_sessions(home))
+        .any(|session| {
+            session.command.trim() == attach.trim() || session.conversations.contains(&conversation)
+        });
+    if held {
+        return true;
+    }
+    let project_id = project_folders(&home)
+        .into_iter()
+        .filter(|folder| same_dir(&folder.home, &home))
+        .collect::<Vec<_>>();
+    let project_id = owning_project(&agent.cwd, &project_id)
+        .map(|folder| folder.project_id.clone())
+        .unwrap_or_default();
+    // Sessions are spawned under the process's Unpeel home.
+    std::env::set_var("UNPEEL_HOME", &home);
+    match adopt(&runtime, &agent, &attach, &project_id) {
+        Ok(id) => {
+            let mut record = AdoptionRecord::load(&machine);
+            record.insert(&conversation, &id, &home);
+            record.save(&machine);
+            trace(&format!(
+                "re-adopted {conversation} as {id}: its agent asked for Unpeel tools"
+            ));
+            true
+        }
+        Err(error) => {
+            trace(&format!("re-adopting {conversation} failed: {error}"));
+            false
+        }
+    }
+}
+
 fn adopt(
     runtime: &str,
     agent: &ListedAgent,
@@ -449,6 +511,14 @@ impl AdoptionRecord {
             .and_then(|value| value.get("adopted").and_then(|v| v.as_object()).cloned())
             .map(Self)
             .unwrap_or_default()
+    }
+
+    fn home_of(&self, conversation: &str) -> Option<PathBuf> {
+        self.0
+            .get(conversation)
+            .and_then(|entry| entry.get("home"))
+            .and_then(|home| home.as_str())
+            .map(PathBuf::from)
     }
 
     fn conversations(&self) -> std::collections::HashSet<String> {
@@ -709,9 +779,11 @@ mod tests {
         assert!(record.conversations().is_empty());
         record.insert(&CONV.to_uppercase(), "s1", Path::new("/p"));
         record.save(temp.path());
-        assert!(AdoptionRecord::load(temp.path())
-            .conversations()
-            .contains(CONV));
+        let loaded = AdoptionRecord::load(temp.path());
+        assert!(loaded.conversations().contains(CONV));
+        // A closed Session's agent is re-adopted into the home it lived in.
+        assert_eq!(loaded.home_of(CONV), Some(PathBuf::from("/p")));
+        assert_eq!(loaded.home_of("other"), None);
     }
 
     #[test]

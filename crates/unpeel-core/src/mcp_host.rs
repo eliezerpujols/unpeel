@@ -4343,8 +4343,27 @@ pub fn adopt_caller_identity() -> Option<String> {
     let homes = caller_candidate_homes();
     let chain = ancestor_chain(std::process::id(), parent_pid_of);
     let own_conversation = std::env::var("CLAUDE_CODE_SESSION_ID").ok();
-    let (id, home) =
-        resolve_external_caller(&chain, &homes, own_conversation.as_deref(), process_args_of)?;
+    let resolve = |homes: &[std::path::PathBuf]| {
+        resolve_external_caller(&chain, homes, own_conversation.as_deref(), process_args_of)
+    };
+    let (id, home) = match resolve(&homes) {
+        Some(found) => found,
+        // A background agent whose Session was closed: bring the Session back
+        // (`external_agents::readopt_for_caller`) and run as it.
+        None => {
+            let conversation = own_conversation.as_deref()?;
+            if !crate::external_agents::readopt_for_caller(conversation) {
+                return None;
+            }
+            let homes = caller_candidate_homes();
+            (0..30).find_map(|_| {
+                resolve(&homes).or_else(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    None
+                })
+            })?
+        }
+    };
     std::env::set_var("UNPEEL_HOME", &home);
     std::env::set_var("UNPEEL_SESSION_ID", &id);
     trace(&format!(
