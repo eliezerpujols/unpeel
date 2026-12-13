@@ -1831,6 +1831,12 @@ final class UnpeelStore: ObservableObject {
                     // Terminal launcher or bounce selection to the prior row.
                     return
                 }
+                // Delivered a tick late: a value the runtime has already moved
+                // past is stale. Applying it would push it back into the
+                // runtime, whose own queued newer value would then bounce
+                // back again — selection ping-ponging between two rows and a
+                // new Session's focus snapping back to the previous one.
+                guard sessionID == self.remoteHostRuntime.selectedSessionID else { return }
                 if self.selectedSessionID != sessionID {
                     self.selectedSessionID = sessionID
                 }
